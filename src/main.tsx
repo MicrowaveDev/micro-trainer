@@ -2,6 +2,28 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
+import { Icon, Picker, Tool, choices, topics, elapsed } from "./controls";
+const themes = { system: "System", light: "Light", dark: "Dark" };
+const languages = { auto: "Auto language", en: "English", ru: "Русский" };
+function preference(key: string, fallback: string) {
+  try {
+    return localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+function save(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* Display preferences are optional. */
+  }
+}
+function restoredTag(cards: Card[]) {
+  const tag = preference("topic", "");
+  return cards.some((c) => c.tags.includes(tag)) ? tag : "";
+}
+
 type Card = {
   documentKey: string;
   blockKey: string;
@@ -31,6 +53,7 @@ type Snapshot = {
   error?: string;
 };
 type Init = {
+  demo?: boolean;
   probe?: string;
   provider?: string;
   root: string;
@@ -59,14 +82,17 @@ const providers = {
   off: "Record only",
 };
 function App() {
+  const [sessionGpt, setSessionGpt] = useState(false);
   const [gpt, enableGpt] = useState(false),
     [apiKey, changeKey] = useState("");
   const [info, setInfo] = useState<Init>(),
     [cfg, set] = useState({
-      language: "auto",
+      language: Object.hasOwn(languages, preference("language", ""))
+        ? preference("language", "")
+        : "auto",
       translator: "",
       root: "",
-      mode: "demo",
+      mode: "device",
       provider: "fixture",
       model: "",
       silero: "",
@@ -84,11 +110,33 @@ function App() {
     [devices, list] = useState<string[]>([]),
     [tab, show] = useState(0),
     [filter, search] = useState(""),
-    [font, size] = useState(17),
+    [font, size] = useState(() =>
+      Math.max(13, Math.min(32, Number(preference("font", "17")) || 17)),
+    ),
+    [theme, setTheme] = useState(() =>
+      Object.hasOwn(themes, preference("theme", ""))
+        ? preference("theme", "")
+        : "system",
+    ),
+    [pinned, pin] = useState(false),
     [question, type] = useState("");
   const [held, hold] = useState(""),
     [variants, pick] = useState<Record<string, number>>({}),
     [seen, read] = useState("");
+  const find = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const system = matchMedia("(prefers-color-scheme: dark)");
+    function applyTheme() {
+      document.documentElement.dataset.theme =
+        theme === "system" ? (system.matches ? "dark" : "light") : theme;
+    }
+    applyTheme();
+    system.addEventListener("change", applyTheme);
+    save("theme", theme);
+    save("font", String(font));
+    save("language", cfg.language);
+    return () => system.removeEventListener("change", applyTheme);
+  }, [theme, font, cfg.language]);
   const live = useRef<HTMLDivElement>(null),
     positions = useRef<Record<string, number>>({}),
     auth = useRef<HTMLFormElement>(null);
@@ -138,8 +186,13 @@ function App() {
           update({ ...empty, status: "Preparing", sessionId: v.probe });
           return;
         }
-        const root = localStorage.getItem("interviews") || v.root || "";
-        set((c) => ({ ...c, root }));
+        const root = preference("interviews", "") || v.root || "";
+        set((c) => ({
+          ...c,
+          root,
+          mode: v.demo ? "demo" : "device",
+          tag: restoredTag(v.cards),
+        }));
         return recovery(root);
       })
       .catch(report);
@@ -171,9 +224,10 @@ function App() {
     };
   }, [active, s.sessionId]);
   useEffect(() => {
-    if (!tab && last) read(last.turnId + ":" + last.revision);
-  }, [tab, last?.turnId, last?.revision]);
+    if (!settings && !tab && last) read(last.turnId + ":" + last.revision);
+  }, [settings, tab, last?.turnId, last?.revision]);
   useEffect(() => {
+    if (settings || tab) return;
     if (live.current)
       live.current.scrollTop = positions.current[id + ":" + index] ?? 0;
     if (recording && !tab && card) {
@@ -190,9 +244,9 @@ function App() {
       );
       return () => cancelAnimationFrame(frame);
     }
-  }, [id, index, tab, current?.revision, card?.blockKey, recording]);
+  }, [settings, id, index, tab, current?.revision, card?.blockKey, recording]);
   function move(d: number) {
-    if (!current) return;
+    if (!current || current.cards.length < 2) return;
     hold(id);
     pick({
       ...variants,
@@ -200,6 +254,7 @@ function App() {
     });
   }
   function ask() {
+    if (!recording || !question.trim()) return;
     void control("ask", question);
     type("");
     hold("");
@@ -207,8 +262,24 @@ function App() {
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      if (settings) {
+        if (e.key === "Escape" && !busy) toggle(false);
+        return;
+      }
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key === "Enter" && recording) {
+      if (mod && e.key === "f" && find.current) {
+        e.preventDefault();
+        show(1);
+        requestAnimationFrame(() => find.current?.select());
+        return;
+      }
+      if (mod && e.key === "Enter" && recording && !tab) {
         e.preventDefault();
         ask();
         return;
@@ -216,8 +287,7 @@ function App() {
       if (
         (e.target as HTMLElement)?.closest(
           "input,textarea,select,[contenteditable]",
-        ) ||
-        settings
+        )
       )
         return;
       if (mod && ["1", "2"].includes(e.key)) {
@@ -248,10 +318,11 @@ function App() {
       const sessionId = await invoke<string>("start", {
         options: { ...cfg, mic: cfg.mic || null, gpt, key: gpt ? apiKey : "" },
       });
+      setSessionGpt(gpt);
       enableGpt(false);
       changeKey("");
       update({ ...empty, status: "Preparing", sessionId });
-      localStorage.setItem("interviews", cfg.root);
+
       hold("");
       pick({});
       positions.current = {};
@@ -271,15 +342,14 @@ function App() {
     fail("");
     loaded(undefined);
     try {
-      loaded(
-        await invoke<Card[]>("load", {
-          origin: values.get("origin") || "",
-          password: values.get("password") || "",
-          token: values.get("token") || "",
-          import: data,
-        }),
-      );
-      set({ ...cfg, tag: "" });
+      const dataCards = await invoke<Card[]>("load", {
+        origin: values.get("origin") || "",
+        password: values.get("password") || "",
+        token: values.get("token") || "",
+        import: data,
+      });
+      loaded(dataCards);
+      set((c) => ({ ...c, tag: restoredTag(dataCards), allow: false }));
     } catch (e) {
       report(e);
     } finally {
@@ -287,6 +357,18 @@ function App() {
       auth.current?.reset();
     }
   }
+  const tags = React.useMemo(() => topics(cards ?? []), [cards]);
+  const matches = React.useMemo(
+    () =>
+      cards?.filter(
+        (c) =>
+          (!cfg.tag || c.tags.includes(cfg.tag)) &&
+          (c.question + " " + c.answer)
+            .toLowerCase()
+            .includes(filter.trim().toLowerCase()),
+      ) ?? [],
+    [cards, cfg.tag, filter],
+  );
   if (["Saved", "Partial"].includes(s.status))
     return (
       <main className="saved">
@@ -306,6 +388,7 @@ function App() {
           aria-label="New session"
           title="New session"
           onClick={() => {
+            toggle(false);
             update(empty);
             fail("");
           }}
@@ -316,315 +399,492 @@ function App() {
     );
   const memora = cfg.provider === "connected" || cfg.provider === "browse";
   const warning = error || s.error;
+  const mode =
+    cfg.mode === "demo"
+      ? "Demo"
+      : cfg.mode === "replay"
+        ? "WAV"
+        : "Live session";
+  function changeMode(mode: string) {
+    if (mode === cfg.mode) return;
+    set({ ...cfg, mode, consent: false, allow: false });
+    enableGpt(false);
+    changeKey("");
+  }
+  const action =
+    cfg.mode === "demo"
+      ? "Start demo"
+      : cfg.mode === "replay"
+        ? "Play replay"
+        : cfg.provider === "off"
+          ? "Record"
+          : "Start session";
+  const audioNotice =
+    cfg.mode === "demo"
+      ? "Saves demo audio only. Your mic is off."
+      : cfg.mode === "replay"
+        ? "Saves WAV replay only. Your mic is off."
+        : "Saves system audio and mic separately.";
+  const source = providers[cfg.provider as keyof typeof providers];
+  const noSpeech = cfg.mode !== "demo" && !cfg.model.trim();
+  const needsSetup = !info
+    ? "Loading…"
+    : !cards
+      ? "Load a library"
+      : !cfg.root.trim()
+        ? "Choose an interview folder"
+        : cfg.mode === "replay" && !cfg.replay.trim()
+          ? "Choose a WAV folder"
+          : gpt && !apiKey.trim()
+            ? "Add the OpenAI API key"
+            : "";
+  const needsConsent =
+    (cfg.mode === "device" && !cfg.consent) ||
+    (cfg.provider === "connected" && !cfg.allow);
+  const reason = needsSetup || (needsConsent ? "Review permissions" : "");
+  function selectTag(tag: string) {
+    set({ ...cfg, tag });
+    save("topic", tag);
+    search("");
+  }
+  const startButton = (
+    <button
+      className={"primary" + (active ? " stop" : "")}
+      data-testid="toggle"
+      disabled={busy || s.status === "Finalizing" || (!active && !!reason)}
+      onClick={() => (active ? control("stop") : start())}
+    >
+      <Icon name={active ? "stop" : "play"} />
+      {active ? "Stop" : action}
+    </button>
+  );
   return (
     <main style={{ "--reading": font + "px" } as React.CSSProperties}>
       <header>
-        <img src="/mark.svg" width="30" height="30" />
-        <strong>Micro Trainer</strong>
-        <button
-          className="icon"
-          aria-label="Decrease font"
-          onClick={() => size(Math.max(13, font - 1))}
-        >
-          A−
-        </button>
-        <button
-          className="icon"
-          aria-label="Increase font"
-          onClick={() => size(Math.min(32, font + 1))}
-        >
-          A+
-        </button>
-        <button disabled={active || busy} onClick={() => toggle(!settings)}>
-          {settings ? "Done" : "Settings"}
-        </button>
+        <strong>
+          <img src="/mark.svg" width="23" height="23" alt="" />
+          Micro Trainer
+        </strong>
+        <Tool
+          icon={settings ? "check" : "settings"}
+          label={settings ? "Done" : "Settings"}
+          disabled={busy || !info}
+          onClick={() => toggle(!settings)}
+        />
       </header>
       {warning && (
         <div role="alert" onClick={() => fail("")}>
           {warning}
         </div>
       )}
-      {settings ? (
+      {active && (
+        <div className="bar levels">
+          {recording ? (
+            <>
+              <time aria-label="Recording">● {elapsed(s.elapsedMs)}</time>
+              {["Call", "Mic"].map((n, i) => (
+                <span key={n}>
+                  <meter value={Math.sqrt(s.levels[i])} aria-label={n} />
+                  {n}
+                </span>
+              ))}
+            </>
+          ) : (
+            <b>{s.status}…</b>
+          )}
+          {startButton}
+        </div>
+      )}
+      {settings && (
         <section className="settings">
-          <label>
-            Input
-            <select
-              value={cfg.mode}
-              onChange={(e) =>
-                set({ ...cfg, mode: e.target.value, consent: false })
-              }
-            >
-              {Object.entries(modes).map(([v, t]) => (
-                <option key={v} value={v}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </label>
-          {cfg.mode === "device" && (
-            <>
-              <button
-                onClick={() =>
-                  invoke<string[]>("devices").then(list).catch(report)
-                }
-              >
-                Check microphones
-              </button>
-              <select
-                aria-label="Mic"
-                value={cfg.mic}
-                onChange={(e) => set({ ...cfg, mic: e.target.value })}
-              >
-                <option value="">Default at start</option>
-                {devices.map((d) => (
-                  <option key={d}>{d}</option>
-                ))}
-              </select>
-            </>
-          )}
-          {cfg.mode === "replay" && (
-            <input
-              placeholder="Folder with Call.wav and Mic.wav"
-              value={cfg.replay}
-              onChange={(e) => set({ ...cfg, replay: e.target.value })}
-            />
-          )}
-          {cfg.mode !== "demo" &&
-            (info?.speech ? (
-              <>
-                <small>Leave blank for audio only. Models run locally.</small>
-                <input
-                  placeholder="Whisper model path"
-                  value={cfg.model}
-                  onChange={(e) => set({ ...cfg, model: e.target.value })}
-                />
-                <input
-                  placeholder="Silero model path"
-                  value={cfg.silero}
-                  onChange={(e) => set({ ...cfg, silero: e.target.value })}
-                />
-              </>
-            ) : (
-              <small>Audio only build · enable whisper for local speech.</small>
-            ))}
-          <label>
-            Local translation model
-            <input
-              placeholder="Ollama model, e.g. qwen2.5:1.5b"
-              value={cfg.translator}
-              onChange={(e) =>
-                set({ ...cfg, translator: e.target.value.trim() })
-              }
-            />
-          </label>
-          <small>
-            Optional. Russian questions and English card answers go to local
-            Ollama only. Disable Ollama cloud. Auto and Russian speech require
-            multilingual Whisper.
-          </small>
-          <label>
-            Knowledge
-            <select
-              disabled={busy}
-              value={cfg.provider}
-              onChange={(e) => {
-                set({
-                  ...cfg,
-                  provider: e.target.value,
-                  allow: false,
-                  tag: "",
-                });
-                loaded(undefined);
-                enableGpt(false);
-                changeKey("");
-              }}
-            >
-              {Object.entries(providers).map(([v, t]) => (
-                <option key={v} value={v}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </label>
-          {cfg.provider === "import" && (
-            <input
-              type="file"
-              accept=".json"
-              onChange={(e) =>
-                e.target.files?.[0]?.text().then(load).catch(report)
-              }
-            />
-          )}
-          {memora && (
-            <form
-              ref={auth}
-              onSubmit={(e) => {
-                e.preventDefault();
-                void load(null);
-              }}
-              autoComplete="off"
-            >
-              <input
-                required
-                type="url"
-                name="origin"
-                placeholder="https://memora.example"
+          <h2>{active ? "Display" : "Settings"}</h2>
+          <div className="tile">
+            <div className="line">
+              Theme
+              <Picker
+                label="Theme"
+                icon="display"
+                value={theme}
+                items={choices(themes)}
+                onChange={setTheme}
               />
-              <input
-                required
-                name="password"
-                type="password"
-                placeholder="Viewer password"
+            </div>
+            <div className="line">
+              Reading size
+              <Tool
+                icon="minus"
+                label="Decrease font"
+                disabled={font <= 13}
+                onClick={() => size(font - 1)}
               />
-              {cfg.provider === "connected" && (
-                <input
-                  required
-                  name="token"
-                  type="password"
-                  placeholder="Search bearer"
-                />
-              )}
-              <button disabled={busy}>Load library</button>
-            </form>
-          )}
-          <small>
-            {cards
-              ? cards.length + " cards"
-              : "Load a library or choose Record only"}
-          </small>
-          {cfg.provider !== "browse" && cfg.provider !== "off" && (
+              {font} px
+              <Tool
+                icon="plus"
+                label="Increase font"
+                disabled={font >= 32}
+                onClick={() => size(font + 1)}
+              />
+            </div>
+            <label>
+              <input
+                type="checkbox"
+                checked={pinned}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  invoke("pin", { on })
+                    .then(() => pin(on))
+                    .catch(report);
+                }}
+              />{" "}
+              Keep above other windows
+            </label>
+          </div>
+          {!active && (
             <>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={gpt}
-                  onChange={(e) => {
-                    enableGpt(e.target.checked);
-                    changeKey("");
-                  }}
-                />{" "}
-                Ask GPT when the library finds no match
-              </label>
-              {gpt && (
-                <>
-                  <small>
-                    Send unmatched Call and typed questions to OpenAI. Includes
-                    WAV replay. Charges may apply. No audio or history is sent.
-                  </small>
+              <div className="tile">
+                <strong>Input</strong>
+                <Picker
+                  icon="audio"
+                  label="Input"
+                  items={choices(modes)}
+                  value={cfg.mode}
+                  onChange={changeMode}
+                />
+                {cfg.mode === "device" && (
+                  <>
+                    <button
+                      onClick={() =>
+                        invoke<string[]>("devices").then(list).catch(report)
+                      }
+                    >
+                      Check microphones
+                    </button>
+                    <Picker
+                      label="Mic"
+                      icon="audio"
+                      items={[
+                        { value: "", label: "Default at start" },
+                        ...devices.map((d) => ({ label: d, value: d })),
+                      ]}
+                      value={cfg.mic}
+                      onChange={(mic) => set({ ...cfg, mic, consent: false })}
+                    />
+                  </>
+                )}
+                {cfg.mode === "replay" && (
                   <input
-                    aria-label="OpenAI API key"
-                    placeholder="OpenAI API key · this session only"
-                    type="password"
-                    autoComplete="off"
-                    value={apiKey}
-                    onChange={(e) => changeKey(e.target.value)}
+                    id="wav"
+                    placeholder="Folder with Call.wav and Mic.wav"
+                    value={cfg.replay}
+                    onChange={(e) => set({ ...cfg, replay: e.target.value })}
                   />
-                </>
-              )}
+                )}
+                {cfg.mode !== "demo" &&
+                  (info?.speech ? (
+                    <>
+                      <small>
+                        Leave blank for audio only. Models run locally.
+                      </small>
+                      <input
+                        id="whisper"
+                        placeholder="Whisper model path"
+                        value={cfg.model}
+                        onChange={(e) => set({ ...cfg, model: e.target.value })}
+                      />
+                      <input
+                        placeholder="Silero model path"
+                        value={cfg.silero}
+                        onChange={(e) =>
+                          set({ ...cfg, silero: e.target.value })
+                        }
+                      />
+                    </>
+                  ) : (
+                    <small>
+                      Audio only build · enable whisper for local speech.
+                    </small>
+                  ))}
+                <label>
+                  Local translation model
+                  <input
+                    placeholder="Ollama model, e.g. qwen2.5:1.5b"
+                    value={cfg.translator}
+                    onChange={(e) =>
+                      set({ ...cfg, translator: e.target.value.trim() })
+                    }
+                  />
+                </label>
+                <small>
+                  Optional. Russian questions and English card answers go to
+                  local Ollama only. Disable Ollama cloud. Auto and Russian
+                  speech require multilingual Whisper.
+                </small>
+              </div>
+              <div className="tile">
+                <strong>Knowledge</strong>
+                <Picker
+                  label="Knowledge"
+                  icon="book"
+                  disabled={busy}
+                  value={cfg.provider}
+                  items={choices(providers)}
+                  onChange={(provider) => {
+                    if (provider === cfg.provider) return;
+                    set({
+                      ...cfg,
+                      provider,
+                      allow: false,
+                      tag: "",
+                      consent: false,
+                    });
+                    loaded(undefined);
+                    enableGpt(false);
+                    changeKey("");
+                    search("");
+                  }}
+                />
+                {cfg.provider === "import" && (
+                  <input
+                    type="file"
+                    disabled={busy}
+                    accept=".json"
+                    onChange={(e) =>
+                      e.target.files?.[0]?.text().then(load).catch(report)
+                    }
+                  />
+                )}
+                {memora && (
+                  <form
+                    ref={auth}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void load(null);
+                    }}
+                    autoComplete="off"
+                  >
+                    <input
+                      required
+                      type="url"
+                      name="origin"
+                      placeholder="https://memora.example"
+                    />
+                    <input
+                      required
+                      name="password"
+                      type="password"
+                      placeholder="Viewer password"
+                    />
+                    {cfg.provider === "connected" && (
+                      <input
+                        required
+                        name="token"
+                        type="password"
+                        placeholder="Search bearer"
+                      />
+                    )}
+                    <button disabled={busy}>Load library</button>
+                  </form>
+                )}
+                <small>
+                  {cards
+                    ? cards.length + " cards"
+                    : "Load a library or choose Record only"}
+                </small>
+                {cfg.provider !== "browse" && cfg.provider !== "off" && (
+                  <>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={gpt}
+                        onChange={(e) => {
+                          enableGpt(e.target.checked);
+                          changeKey("");
+                        }}
+                      />{" "}
+                      Ask GPT when the library finds no match
+                    </label>
+                    {gpt && (
+                      <>
+                        <small>
+                          Send unmatched Call and typed questions to OpenAI.
+                          Includes WAV replay. Charges may apply. No audio or
+                          history is sent.
+                        </small>
+                        <input
+                          aria-label="OpenAI API key"
+                          placeholder="OpenAI API key · this session only"
+                          type="password"
+                          autoComplete="off"
+                          value={apiKey}
+                          onChange={(e) => changeKey(e.target.value)}
+                        />
+                      </>
+                    )}
+                  </>
+                )}
+                <label>
+                  Interview folder
+                  <input
+                    id="folder"
+                    value={cfg.root}
+                    onChange={(e) => set({ ...cfg, root: e.target.value })}
+                    onBlur={() => recovery(cfg.root).catch(report)}
+                  />
+                </label>
+              </div>
             </>
           )}
-          <label>
-            Interview folder
-            <input
-              value={cfg.root}
-              onChange={(e) => set({ ...cfg, root: e.target.value })}
-              onBlur={() => recovery(cfg.root).catch(report)}
-            />
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              onChange={(e) =>
-                invoke("pin", { on: e.target.checked }).catch(report)
-              }
-            />{" "}
-            Keep above other windows
-          </label>
           <small>
-            ⌘ / Ctrl 1 and 2 switch views. ← → answers, ↑ ↓ scroll, Alt ↑ ↓
-            history. ⌘ / Ctrl Enter submits.
+            ⌘ / Ctrl F searches. ⌘ / Ctrl 1 and 2 switch views. ← → answers, ↑ ↓
+            scroll, Alt ↑ ↓ history. ⌘ / Ctrl Enter submits.
           </small>
         </section>
-      ) : (
-        <>
+      )}
+      <div className="workspace" hidden={settings}>
+        {!active && (
           <div className="bar">
-            {active ? (
-              <>
-                <b className={recording ? "red" : ""}>
-                  {recording ? "● REC" : s.status}
-                </b>
-                <time>{new Date(s.elapsedMs).toISOString().slice(14, 19)}</time>
-                {["Call", "Mic"].map((n, i) => (
-                  <label key={n}>
-                    {n}
-                    <meter value={Math.sqrt(s.levels[i])} />
-                  </label>
-                ))}
-              </>
-            ) : (
-              <>
-                <select
-                  aria-label="Interview language"
-                  value={cfg.language}
-                  onChange={(e) => set({ ...cfg, language: e.target.value })}
-                >
-                  <option value="auto">Auto</option>
-                  <option value="en">English</option>
-                  <option value="ru">Русский</option>
-                </select>
-                <select
-                  aria-label="Topic"
-                  value={cfg.tag}
-                  onChange={(e) => set({ ...cfg, tag: e.target.value })}
-                >
-                  <option value="">All topics</option>
-                  {[...new Set(cards?.flatMap((c) => c.tags))]
-                    .sort()
-                    .map((t) => (
-                      <option key={t}>{t}</option>
-                    ))}
-                </select>
-              </>
-            )}
-            <button
-              className="primary"
-              data-testid="toggle"
-              disabled={
-                busy ||
-                s.status === "Finalizing" ||
-                (!active &&
-                  (!cards ||
-                    (gpt && !apiKey.trim()) ||
-                    !cfg.root ||
-                    (cfg.mode === "device" && !cfg.consent) ||
-                    (cfg.provider === "connected" && !cfg.allow)))
-              }
-              onClick={() => (active ? control("stop") : start())}
-            >
-              {active ? "Stop" : "Start"}
-            </button>
+            <Picker
+              label="Company, role or topic"
+              icon="tag"
+              value={cfg.tag}
+              items={tags}
+              onChange={selectTag}
+              disabled={busy}
+            />
+            <Picker
+              label="Interview language"
+              icon="globe"
+              value={cfg.language}
+              items={choices(languages)}
+              onChange={(language) => set({ ...cfg, language })}
+              hint="Auto follows the interviewer’s language. Library originals stay unchanged. Russian translation needs a local model."
+              disabled={busy}
+            />
+            {startButton}
           </div>
-          <nav>
-            <button aria-selected={!tab} onClick={() => show(0)}>
-              Live{" "}
-              {tab && last && seen !== last.turnId + ":" + last.revision
-                ? "●"
-                : ""}
-            </button>
-            <button aria-selected={!!tab} onClick={() => show(1)}>
-              All Q&amp;A
-            </button>
-          </nav>
-          <section hidden={!!tab} className="panel">
-            {!active ? (
-              <div className="intro">
-                <small>SESSION SETUP</small>
-                <h2>{modes[cfg.mode as keyof typeof modes]}</h2>
-                <p>
-                  {providers[cfg.provider as keyof typeof providers]} ·{" "}
-                  {cards?.length ?? 0} cards
-                </p>
-                {cfg.provider !== "off" && cfg.provider !== "browse" && (
+        )}
+        <nav aria-label="Interview views">
+          <button aria-pressed={!tab} onClick={() => show(0)}>
+            Live{" "}
+            {tab && last && seen !== last.turnId + ":" + last.revision
+              ? "●"
+              : ""}
+          </button>
+          <button aria-pressed={!!tab} onClick={() => show(1)}>
+            All Q&amp;A{" "}
+            <span className="badge" aria-hidden="true">
+              {matches.length}
+            </span>
+          </button>
+          <small>
+            {active ? (
+              <span>{mode} ·</span>
+            ) : (
+              <Picker
+                label="Audio input"
+                icon="audio"
+                value={cfg.mode}
+                compact={mode}
+                items={choices({
+                  demo: "Demo · Synthetic audio",
+                  device: "Live session · Call + Mic",
+                  replay: "WAV replay",
+                })}
+                onChange={changeMode}
+                disabled={busy || !info}
+              />
+            )}
+            <span>
+              {source}
+              {(active ? sessionGpt : gpt) ? " · GPT" : ""}
+            </span>
+          </small>
+        </nav>
+        {!active && reason && (
+          <button
+            className="notice"
+            disabled={!info}
+            onClick={() => {
+              if (needsSetup) {
+                toggle(true);
+                const target = !cards
+                  ? cfg.provider === "import"
+                    ? 'input[type="file"]'
+                    : 'input[name="origin"]'
+                  : !cfg.root.trim()
+                    ? "#folder"
+                    : cfg.mode === "replay" && !cfg.replay.trim()
+                      ? "#wav"
+                      : '[aria-label="OpenAI API key"]';
+                requestAnimationFrame(() =>
+                  document.querySelector<HTMLInputElement>(target)?.focus(),
+                );
+              } else {
+                show(0);
+                requestAnimationFrame(() =>
+                  document
+                    .querySelector<HTMLInputElement>(
+                      ".intro input:not(:checked)",
+                    )
+                    ?.focus(),
+                );
+              }
+            }}
+          >
+            {reason} <Icon name="next" />
+          </button>
+        )}
+        {!active && !!tab && noSpeech && (
+          <small className="speech-note">
+            No speech model · Automatic transcription off
+          </small>
+        )}
+        {!active && !!tab && !reason && (
+          <button
+            className="privacy"
+            title={audioNotice + " " + cfg.root}
+            onClick={() => show(0)}
+          >
+            {audioNotice} <Icon name="next" />
+          </button>
+        )}
+        <section hidden={!!tab} className="panel">
+          {!active ? (
+            <div className="intro tile">
+              <small>{mode} · Setup</small>
+              <h2>
+                {cfg.mode === "demo"
+                  ? "Practice with sample questions"
+                  : cfg.mode === "replay"
+                    ? "Replay a recorded interview"
+                    : "System audio + microphone"}
+              </h2>
+              <p>
+                {providers[cfg.provider as keyof typeof providers]} ·{" "}
+                {cards?.length ?? 0} cards
+              </p>
+              {noSpeech && (
+                <button
+                  className="speech"
+                  onClick={() => {
+                    toggle(true);
+                    requestAnimationFrame(() =>
+                      document
+                        .querySelector<HTMLInputElement>("#whisper")
+                        ?.focus(),
+                    );
+                  }}
+                >
+                  <Icon name="audio" />
+                  {info?.speech
+                    ? "No speech model · Transcription off"
+                    : "Audio only · Whisper unavailable"}
+                  <Icon name="next" />
+                </button>
+              )}
+              {!noSpeech &&
+                cfg.provider !== "off" &&
+                cfg.provider !== "browse" && (
                   <p>
                     {cfg.translator
                       ? "Local translation · " + cfg.translator
@@ -633,55 +893,48 @@ function App() {
                         : "English originals"}
                   </p>
                 )}
+              <p>{audioNotice} Your folder may sync via iCloud or OneDrive.</p>
+              {gpt && (
                 <p>
-                  Call and Mic are saved separately. Your folder may sync via
-                  iCloud or OneDrive.
+                  <b>GPT enabled.</b> Unmatched questions can go to OpenAI and
+                  incur charges.
+                  {!apiKey.trim() && " Add an API key in Settings."}
                 </p>
-                {gpt && (
-                  <p>
-                    <b>GPT enabled.</b> Unmatched questions can go to OpenAI and
-                    incur charges.
-                    {!apiKey.trim() && " Add an API key in Settings."}
-                  </p>
-                )}
-                <code>{cfg.root || "Select a folder in Settings"}</code>
-                {cfg.mode === "device" && (
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={cfg.consent}
-                      onChange={(e) =>
-                        set({ ...cfg, consent: e.target.checked })
-                      }
-                    />{" "}
-                    Everyone agrees to recording all system sound and my mic.
-                    Assistance is permitted.
-                  </label>
-                )}
-                {cfg.provider === "connected" ? (
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={cfg.allow}
-                      onChange={(e) => set({ ...cfg, allow: e.target.checked })}
-                    />{" "}
-                    Send Call questions and typed queries to Memora, including
-                    possible external embeddings.
-                  </label>
-                ) : (
-                  !gpt && <p>Queries stay on this device.</p>
-                )}
-              </div>
-            ) : (
-              <>
+              )}
+              <code>{cfg.root || "Select a folder in Settings"}</code>
+              {cfg.mode === "device" && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={cfg.consent}
+                    onChange={(e) => set({ ...cfg, consent: e.target.checked })}
+                  />{" "}
+                  Everyone agrees to recording all system sound and my mic.
+                  Assistance is permitted.
+                </label>
+              )}
+              {cfg.provider === "connected" ? (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={cfg.allow}
+                    onChange={(e) => set({ ...cfg, allow: e.target.checked })}
+                  />{" "}
+                  Send Call questions and typed queries to Memora, including
+                  possible external embeddings.
+                </label>
+              ) : (
+                !gpt &&
+                cfg.provider !== "off" &&
+                cfg.provider !== "browse" && <p>Queries stay on this device.</p>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="tile reader">
                 <div className="sub">
-                  <small>
-                    {cfg.mode === "demo"
-                      ? "SCRIPTED REPLAY"
-                      : cfg.mode === "replay"
-                        ? "WAV REPLAY"
-                        : "SYSTEM + MIC"}{" "}
-                    · {cfg.tag || "ALL"} ·{" "}
+                  <small title={cfg.tag}>
+                    {tags.find((t) => t.value === cfg.tag)?.label} ·{" "}
                     {(current?.language || cfg.language).toUpperCase()}
                   </small>
                   {held && (
@@ -694,6 +947,7 @@ function App() {
                   className="reading"
                   ref={live}
                   onWheel={() => id && hold(id)}
+                  onPointerDown={() => id && hold(id)}
                   onScroll={(e) => {
                     positions.current[id + ":" + index] =
                       e.currentTarget.scrollTop;
@@ -709,27 +963,27 @@ function App() {
                     </>
                   ) : card ? (
                     <>
-                      <div className="sub">
+                      <div className="sub source">
                         <small>
-                          {current?.translated
-                            ? "ЛОКАЛЬНЫЙ ПЕРЕВОД"
-                            : "FROM LIBRARY"}
+                          {current?.translated ? "Translated" : "Library"}
                         </small>
-                        <button
-                          aria-label="Previous answer"
-                          disabled={!index}
-                          onClick={() => move(-1)}
-                        >
-                          ←
-                        </button>
-                        {index + 1} / {current!.cards.length}
-                        <button
-                          aria-label="Next answer"
-                          disabled={index + 1 === current!.cards.length}
-                          onClick={() => move(1)}
-                        >
-                          →
-                        </button>
+                        {current!.cards.length > 1 && (
+                          <>
+                            {index + 1} / {current!.cards.length}
+                            <Tool
+                              label="Previous answer"
+                              icon="prev"
+                              disabled={!index}
+                              onClick={() => move(-1)}
+                            />
+                            <Tool
+                              label="Next answer"
+                              icon="next"
+                              disabled={index + 1 === current!.cards.length}
+                              onClick={() => move(1)}
+                            />
+                          </>
+                        )}
                       </div>
                       <article>{card.answer}</article>
                     </>
@@ -744,51 +998,84 @@ function App() {
                     </p>
                   )}
                 </div>
-                <form
-                  className="ask"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    ask();
-                  }}
-                >
-                  <input
-                    aria-label="Question"
-                    maxLength={2000}
-                    value={question}
-                    onChange={(e) => type(e.target.value)}
-                    placeholder="Type a question…"
-                  />
-                  <button disabled={!recording}>Ask ↵</button>
-                </form>
-              </>
-            )}
-          </section>
-          <section className="panel" hidden={!tab}>
+              </div>
+              <form
+                className="ask"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  ask();
+                }}
+              >
+                <input
+                  aria-label="Question"
+                  maxLength={2000}
+                  value={question}
+                  onChange={(e) => type(e.target.value)}
+                  placeholder="Type a question…"
+                />
+                <button disabled={!recording || !question.trim()}>Ask ↵</button>
+              </form>
+            </>
+          )}
+        </section>
+        <section className="panel" hidden={!tab}>
+          <div className="search">
+            <Icon name="search" />
             <input
+              ref={find}
               type="search"
+              aria-label="Search questions and answers"
               placeholder="Search questions and answers"
               value={filter}
               onChange={(e) => search(e.target.value)}
             />
-            <div className="reading" data-testid="library">
-              {cards
-                ?.filter(
-                  (c) =>
-                    (!cfg.tag || c.tags.includes(cfg.tag)) &&
-                    (c.question + " " + c.answer)
-                      .toLowerCase()
-                      .includes(filter.toLowerCase()),
-                )
-                .map((c) => (
+            {filter ? (
+              <Tool
+                label="Clear search"
+                icon="close"
+                onClick={() => {
+                  search("");
+                  find.current?.focus();
+                }}
+              />
+            ) : (
+              <kbd>{navigator.platform.includes("Mac") ? "⌘" : "Ctrl+"}F</kbd>
+            )}
+          </div>
+          <div className="library" data-testid="library">
+            {matches.length ? (
+              <div className="tile">
+                {matches.map((c) => (
                   <details key={JSON.stringify([c.documentKey, c.blockKey])}>
-                    <summary>{c.question}</summary>
+                    <summary>
+                      {c.question}
+                      <Icon name="down" />
+                    </summary>
                     <article>{c.answer || "Answer not prepared"}</article>
                   </details>
                 ))}
-            </div>
-          </section>
-        </>
-      )}
+              </div>
+            ) : (
+              <div className="tile blank">
+                {filter
+                  ? "No matching questions"
+                  : cfg.provider === "off"
+                    ? "Record only · No library"
+                    : "No cards available"}
+                {filter && (
+                  <button onClick={() => search("")}>Show all results</button>
+                )}
+                {!active && cfg.tag && (
+                  <button onClick={() => selectTag("")}>All topics</button>
+                )}
+                {!active && !filter && (
+                  <button onClick={() => toggle(true)}>Choose a library</button>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
     </main>
   );
 }

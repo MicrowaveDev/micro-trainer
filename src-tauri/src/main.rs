@@ -11,6 +11,18 @@ use std::{
 };
 use tauri::{Manager, State};
 type Store = Mutex<Hub>;
+fn demo_requested(args: impl Iterator<Item = std::ffi::OsString>) -> bool {
+    args.skip(1).any(|arg| arg == "--demo")
+}
+
+#[test]
+fn demo_requires_an_exact_argument() {
+    let demo = |args: &[&str]| demo_requested(args.iter().map(std::ffi::OsString::from));
+    assert!(!demo(&["micro-trainer"]));
+    assert!(!demo(&["--demo", "--demo=false", "--demonstrate"]));
+    assert!(demo(&["micro-trainer", "--demo"]));
+}
+
 #[tauri::command]
 fn init(app: tauri::AppHandle) -> Value {
     #[cfg(debug_assertions)]
@@ -22,7 +34,12 @@ fn init(app: tauri::AppHandle) -> Value {
         .document_dir()
         .ok()
         .map(|p| p.join("Micro Trainer/Interviews"));
-    json!({"root":root,"cards":*fixture().cards,"speech":cfg!(feature="whisper")})
+    json!({
+        "root":root,
+        "cards":*fixture().cards,
+        "speech":cfg!(feature="whisper"),
+        "demo":demo_requested(std::env::args_os())
+    })
 }
 #[tauri::command]
 fn recover(root: PathBuf) -> Result<Vec<(PathBuf, String)>, String> {
@@ -148,10 +165,10 @@ fn control(
 fn main() {
     tauri::Builder::default()
         .manage(Store::default())
-        .setup(|app| {
+        .setup(|_app| {
             #[cfg(debug_assertions)]
             if std::env::args().nth(1).as_deref() == Some("--synthetic-replay") {
-                probe(app)?;
+                probe(_app)?;
             }
             Ok(())
         })

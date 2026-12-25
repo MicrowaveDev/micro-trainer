@@ -1,0 +1,36 @@
+# Interview window
+
+A normal launch opens **Live session · Call + Mic** with Start session disabled. No device discovery or recording begins on launch. Confirm the meeting rules and everyone’s consent before pressing Start. The default library contains sample cards. Without a local speech model, automatic transcription is off. Type questions manually or configure Whisper and Silero in Settings.
+
+The audio menu beside All Q&A changes input independently of Knowledge in Settings. Changing input clears recording and external processing permissions and the GPT key. It never starts capture.
+
+| Input | Action | Saved audio |
+| --- | --- | --- |
+| Live session | Start session, or Record with Record only | System sound and microphone |
+| Demo | Start demo | Synthetic tracks with scripted questions |
+| WAV replay | Play replay | Local Call.wav and Mic.wav from the chosen folder |
+
+Demo and replay leave the physical microphone off. Network options still apply to supported questions. Review the folder and any external processing before starting. After a successful stop, select the path to copy it or click to open the folder. The plus button starts a fresh setup. A partial archive also shows the failure reason.
+
+## Launching demo
+
+From the checkout after `npm ci`, run `npm run demo`. To start a new instance of the packaged macOS build from the checkout, run
+
+```sh
+open -n "src-tauri/target/release/bundle/macos/Micro Trainer.app" --args --demo
+```
+
+Only the exact argument `--demo` selects demo on startup. It leaves Start demo idle. The debug synthetic replay probe keeps its separate launch path.
+
+## Navigation and privacy
+
+- Cmd/Ctrl+1 and 2 switch views outside text fields. Cmd/Ctrl+F searches questions and answers. Use arrows and Enter in pickers, Escape to close.
+- Left and right change answers, up and down scroll, Alt/Option+Up and Down navigate question history. Reading pins the question. Use New question or Follow live to resume. Enter or Cmd/Ctrl+Enter submits the typed question.
+- Tags such as `company:fern`, `role:backend_engineer` and `topic:cache` are grouped by prefix. Unprefixed tags appear under Topics. Filtering and session requests use the original tag. Each count includes a card at most once.
+- During a session Settings exposes only appearance, reading size and always-on-top. Stop stays available.
+- The UI writes only theme, reading size, language and the selected topic to local storage. A saved topic applies only if present in the loaded library. Input mode, permissions, credentials, queries and answers are never written to preferences. Previously saved interview roots are still read for recovery. Re-enter a new custom folder in Settings after restarting to scan it for interrupted sessions.
+- JetBrains Mono ships locally with its SIL Open Font License in `public/JetBrainsMono-LICENSE.txt`. Answer text uses the system font.
+
+## Offline verification
+
+Run `npm run build` then `npm test` with Playwright Chromium installed or set `MT_BROWSER` to a Chrome executable. Mock IPC tests save synthetic screenshots under `.local/`. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml` for the startup argument and session tests. Use `npm run tauri -- build --features whisper --bundles app` on macOS with Rust and CMake installed. A bundle build does not verify physical devices or permissions.

@@ -12,6 +12,7 @@
     "windows": [
       {
         "title": "Micro Trainer",
+        "hiddenTitle": true,
         "width": 440,
         "height": 540,
         "minWidth": 360,
