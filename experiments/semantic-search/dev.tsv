@@ -1,0 +1,20 @@
+en	guide/b0	Why keep a temporary copy of frequently requested data?
+en	guide/b1	When a remote call fails briefly how should I try again?
+en	guide/b2	What makes looking up a row by key faster and what does it cost?
+en	practice/x5	What benchmark informed your decision to enable compression?
+ru	guide/b0	Зачем сохранять результат вычисления для повторных обращений?
+ru	guide/b1	Как повторять запрос при временной ошибке сервиса?
+ru	guide/b2	Как устроен индекс таблицы и чем приходится платить за ускорение чтения?
+ru	practice/x5	Как вы проверяли выгоду от сжатия данных?
+asr	guide/b0	whats a cash in computing
+asr	guide/b1	how do you deal with re tries
+asr	guide/b2	uh database in decks what's that
+asr	practice/x5	how did you value wait compression
+near	-	What command flushes a Redis cache?
+near	-	Сколько попыток по умолчанию делает клиент AWS?
+near	-	Which SQL statement drops an index?
+near	-	How did you evaluate encryption?
+near	-	Какую степень сжатия даёт gzip?
+near	-	How do I calculate a stock market index?
+far	-	What is photosynthesis?
+far	-	А который час?

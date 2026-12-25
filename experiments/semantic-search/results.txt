@@ -1,0 +1,70 @@
+Load and index ms 944
+Thresholds { rust: null, vector: 0.872, hybrid: 0.872 }
+dev rust {"positives":12,"negatives":8,"top1":1,"top3":1,"misses":11,"empty":10,"falseHits":2,"p50":0.016,"p95":0.018,"groups":{"en":{"positives":4,"negatives":0,"top1":0,"top3":0,"misses":4,"empty":4,"falseHits":0},"ru":{"positives":4,"negatives":0,"top1":0,"top3":0,"misses":4,"empty":4,"falseHits":0},"asr":{"positives":4,"negatives":0,"top1":1,"top3":1,"misses":3,"empty":2,"falseHits":0},"near":{"positives":0,"negatives":6,"top1":0,"top3":0,"misses":0,"empty":0,"falseHits":2},"far":{"positives":0,"negatives":2,"top1":0,"top3":0,"misses":0,"empty":0,"falseHits":0}}}
+dev vector {"positives":12,"negatives":8,"top1":2,"top3":2,"misses":10,"empty":10,"falseHits":0,"p50":3.006,"p95":4.919,"groups":{"en":{"positives":4,"negatives":0,"top1":1,"top3":1,"misses":3,"empty":3,"falseHits":0},"ru":{"positives":4,"negatives":0,"top1":0,"top3":0,"misses":4,"empty":4,"falseHits":0},"asr":{"positives":4,"negatives":0,"top1":1,"top3":1,"misses":3,"empty":3,"falseHits":0},"near":{"positives":0,"negatives":6,"top1":0,"top3":0,"misses":0,"empty":0,"falseHits":0},"far":{"positives":0,"negatives":2,"top1":0,"top3":0,"misses":0,"empty":0,"falseHits":0}}}
+dev hybrid {"positives":12,"negatives":8,"top1":2,"top3":2,"misses":10,"empty":10,"falseHits":0,"p50":3.024,"p95":4.925,"groups":{"en":{"positives":4,"negatives":0,"top1":1,"top3":1,"misses":3,"empty":3,"falseHits":0},"ru":{"positives":4,"negatives":0,"top1":0,"top3":0,"misses":4,"empty":4,"falseHits":0},"asr":{"positives":4,"negatives":0,"top1":1,"top3":1,"misses":3,"empty":3,"falseHits":0},"near":{"positives":0,"negatives":6,"top1":0,"top3":0,"misses":0,"empty":0,"falseHits":0},"far":{"positives":0,"negatives":2,"top1":0,"top3":0,"misses":0,"empty":0,"falseHits":0}}}
+dev vector before threshold {"raw":{"positives":12,"negatives":8,"top1":7,"top3":10,"misses":2,"empty":0,"falseHits":8},"ru":{"positives":4,"negatives":0,"top1":1,"top3":2,"misses":2,"empty":0,"falseHits":0}}
+dev hybrid before threshold {"raw":{"positives":12,"negatives":8,"top1":6,"top3":10,"misses":2,"empty":0,"falseHits":8},"ru":{"positives":4,"negatives":0,"top1":1,"top3":2,"misses":2,"empty":0,"falseHits":0}}
+split	group	query	gold	rust	vector	hybrid	vectorMax	hybridMax	vectorRaw	hybridRaw
+dev	en	Why keep a temporary copy of frequently requested data?	guide/b0	-	-	-	0.82072	0.82072	guide/b4,guide/b0,practice/x20	guide/b4,guide/b0,practice/x20
+dev	en	When a remote call fails briefly how should I try again?	guide/b1	-	-	-	0.85639	0.85639	guide/b4,guide/b1,practice/alt	guide/b4,guide/b1,practice/alt
+dev	en	What makes looking up a row by key faster and what does it cost?	guide/b2	-	guide/b2	guide/b2	0.87204	0.87204	guide/b2,practice/x41,practice/x37	guide/b2,practice/x41,practice/x37
+dev	en	What benchmark informed your decision to enable compression?	practice/x5	-	-	-	0.84642	0.84642	practice/x5,practice/x40,practice/x28	practice/x5,practice/x40,practice/x28
+dev	ru	Зачем сохранять результат вычисления для повторных обращений?	guide/b0	-	-	-	0.79536	0.79536	practice/x20,practice/x11,guide/b0	practice/x20,practice/x11,guide/b0
+dev	ru	Как повторять запрос при временной ошибке сервиса?	guide/b1	-	-	-	0.78022	0.78022	guide/b4,guide/b6,guide/b7	guide/b4,guide/b6,guide/b7
+dev	ru	Как устроен индекс таблицы и чем приходится платить за ускорение чтения?	guide/b2	-	-	-	0.81248	0.81248	guide/b2,practice/x20,practice/x33	guide/b2,practice/x20,practice/x33
+dev	ru	Как вы проверяли выгоду от сжатия данных?	practice/x5	-	-	-	0.81712	0.81712	practice/x12,practice/x26,practice/x20	practice/x12,practice/x26,practice/x20
+dev	asr	whats a cash in computing	guide/b0	practice/x5	-	-	0.82735	0.83121	guide/b0,practice/x5,practice/x32	practice/x5,guide/b0,practice/x32
+dev	asr	how do you deal with re tries	guide/b1	-	-	-	0.86076	0.86076	guide/b1,guide/b4,practice/x22	guide/b1,guide/b4,practice/x22
+dev	asr	uh database in decks what's that	guide/b2	-	-	-	0.83382	0.83382	guide/b2,guide/b0,guide/b3	guide/b2,guide/b0,guide/b3
+dev	asr	how did you value wait compression	practice/x5	practice/x5	practice/x5	practice/x5	0.87708	0.89208	practice/x5,practice/x40,practice/x20	practice/x5,practice/x40,practice/x20
+dev	near	What command flushes a Redis cache?	-	guide/b0	-	-	0.79822	0.81322	guide/b0,guide/b1,guide/b4	guide/b0,guide/b1,guide/b4
+dev	near	Сколько попыток по умолчанию делает клиент AWS?	-	-	-	-	0.77620	0.77620	guide/b4,guide/b7,practice/x22	guide/b4,guide/b7,practice/x22
+dev	near	Which SQL statement drops an index?	-	-	-	-	0.84664	0.84664	guide/b2,guide/b4,guide/b7	guide/b2,guide/b4,guide/b7
+dev	near	How did you evaluate encryption?	-	practice/x1,practice/x2,practice/x3	-	-	0.86347	0.86347	practice/x41,practice/x22,practice/x31	practice/x41,practice/x22,practice/x31
+dev	near	Какую степень сжатия даёт gzip?	-	-	-	-	0.74431	0.74431	practice/alt,practice/x5,practice/x26	practice/alt,practice/x5,practice/x26
+dev	near	How do I calculate a stock market index?	-	-	-	-	0.83900	0.83900	guide/b2,practice/x29,practice/x10	guide/b2,practice/x29,practice/x10
+dev	far	What is photosynthesis?	-	-	-	-	0.77582	0.77582	practice/alt,guide/b7,guide/b1	practice/alt,guide/b7,guide/b1
+dev	far	А который час?	-	-	-	-	0.81969	0.81969	practice/alt,practice/x41,practice/x15	practice/alt,practice/x41,practice/x15
+test rust {"positives":24,"negatives":12,"top1":8,"top3":8,"misses":16,"empty":15,"falseHits":5,"p50":0.016,"p95":0.022,"groups":{"en":{"positives":8,"negatives":0,"top1":1,"top3":1,"misses":7,"empty":7,"falseHits":0},"ru":{"positives":8,"negatives":0,"top1":0,"top3":0,"misses":8,"empty":8,"falseHits":0},"asr":{"positives":8,"negatives":0,"top1":7,"top3":7,"misses":1,"empty":0,"falseHits":0},"near":{"positives":0,"negatives":10,"top1":0,"top3":0,"misses":0,"empty":0,"falseHits":5},"far":{"positives":0,"negatives":2,"top1":0,"top3":0,"misses":0,"empty":0,"falseHits":0}}}
+test vector {"positives":24,"negatives":12,"top1":3,"top3":3,"misses":21,"empty":21,"falseHits":2,"p50":2.947,"p95":4.832,"groups":{"en":{"positives":8,"negatives":0,"top1":1,"top3":1,"misses":7,"empty":7,"falseHits":0},"ru":{"positives":8,"negatives":0,"top1":0,"top3":0,"misses":8,"empty":8,"falseHits":0},"asr":{"positives":8,"negatives":0,"top1":2,"top3":2,"misses":6,"empty":6,"falseHits":0},"near":{"positives":0,"negatives":10,"top1":0,"top3":0,"misses":0,"empty":0,"falseHits":2},"far":{"positives":0,"negatives":2,"top1":0,"top3":0,"misses":0,"empty":0,"falseHits":0}}}
+test hybrid {"positives":24,"negatives":12,"top1":6,"top3":6,"misses":18,"empty":18,"falseHits":3,"p50":2.959,"p95":4.846,"groups":{"en":{"positives":8,"negatives":0,"top1":1,"top3":1,"misses":7,"empty":7,"falseHits":0},"ru":{"positives":8,"negatives":0,"top1":0,"top3":0,"misses":8,"empty":8,"falseHits":0},"asr":{"positives":8,"negatives":0,"top1":5,"top3":5,"misses":3,"empty":3,"falseHits":0},"near":{"positives":0,"negatives":10,"top1":0,"top3":0,"misses":0,"empty":0,"falseHits":3},"far":{"positives":0,"negatives":2,"top1":0,"top3":0,"misses":0,"empty":0,"falseHits":0}}}
+test vector before threshold {"raw":{"positives":24,"negatives":12,"top1":19,"top3":21,"misses":3,"empty":0,"falseHits":12},"ru":{"positives":8,"negatives":0,"top1":5,"top3":6,"misses":2,"empty":0,"falseHits":0}}
+test hybrid before threshold {"raw":{"positives":24,"negatives":12,"top1":20,"top3":21,"misses":3,"empty":0,"falseHits":12},"ru":{"positives":8,"negatives":0,"top1":5,"top3":6,"misses":2,"empty":0,"falseHits":0}}
+split	group	query	gold	rust	vector	hybrid	vectorMax	hybridMax	vectorRaw	hybridRaw
+test	en	How can incoming traffic be spread among several working servers?	guide/b3	-	-	-	0.83313	0.83313	guide/b5,guide/b7,guide/b4	guide/b5,guide/b7,guide/b4
+test	en	How would you limit the impact of a bad software rollout?	guide/b4	-	-	-	0.86459	0.86459	guide/b4,practice/x41,practice/x39	guide/b4,practice/x41,practice/x39
+test	en	What lets producers hand off jobs to slower consumers asynchronously?	guide/b5	-	-	-	0.79625	0.79625	guide/b5,practice/x42,practice/x41	guide/b5,practice/x42,practice/x41
+test	en	How can we tell if the slowest requests are meeting our response time target?	guide/b6	-	-	-	0.86422	0.86422	guide/b6,practice/alt,practice/x40	guide/b6,practice/alt,practice/x40
+test	en	Why might two simultaneous writes produce different outcomes depending on timing?	guide/b7	-	-	-	0.82531	0.82531	guide/b7,guide/b1,practice/x41	guide/b7,guide/b1,practice/x41
+test	en	Which response time metric should the Orbit team compare across locations?	practice/alt	-	-	-	0.82569	0.82569	practice/alt,guide/b6,guide/b4	practice/alt,guide/b6,guide/b4
+test	en	How did you assess the overhead of backups?	practice/x25	practice/x25	practice/x25,practice/x27	practice/x25,practice/x27	0.90016	0.91516	practice/x25,practice/x27,practice/x22	practice/x25,practice/x27,practice/x22
+test	en	What did you measure before adopting tracing?	practice/x8	-	-	-	0.86781	0.86781	practice/x8,practice/x41,practice/x29	practice/x8,practice/x41,practice/x29
+test	ru	Как распределить поток клиентов между несколькими исправными узлами?	guide/b3	-	-	-	0.77678	0.77678	guide/b4,practice/x22,practice/x38	guide/b4,practice/x22,practice/x38
+test	ru	Как выкатить новую версию с минимальным риском для пользователей?	guide/b4	-	-	-	0.79602	0.79602	guide/b4,practice/x21,practice/x22	guide/b4,practice/x21,practice/x22
+test	ru	Для чего нужна очередь сообщений между отправителем и обработчиком?	guide/b5	-	-	-	0.76909	0.76909	guide/b4,guide/b7,guide/b5	guide/b4,guide/b7,guide/b5
+test	ru	Как следить за задержками обработки запросов в сервисе?	guide/b6	-	-	-	0.82585	0.82585	guide/b6,practice/alt,guide/b4	guide/b6,practice/alt,guide/b4
+test	ru	Что такое состояние гонки и как защитить общие данные?	guide/b7	-	-	-	0.79306	0.79306	guide/b7,guide/b4,practice/alt	guide/b7,guide/b4,practice/alt
+test	ru	Как в проекте Orbit отслеживают время отклика по регионам?	practice/alt	-	-	-	0.80077	0.80077	practice/alt,guide/b6,guide/b4	practice/alt,guide/b6,guide/b4
+test	ru	Как оценивали затраты на резервное копирование?	practice/x25	-	-	-	0.78617	0.78617	practice/x20,practice/x22,practice/x5	practice/x20,practice/x22,practice/x5
+test	ru	Как вы определили стоимость трассировки?	practice/x8	-	-	-	0.82979	0.82979	practice/x8,practice/x29,practice/x2	practice/x8,practice/x29,practice/x2
+test	asr	how does low balancing work	guide/b3	guide/b3	-	guide/b3	0.86203	0.87703	guide/b3,practice/x41,practice/x37	guide/b3,practice/x41,practice/x37
+test	asr	how do you deep loy safely	guide/b4	guide/b4	-	-	0.84168	0.85668	guide/b4,practice/x7,guide/b1	guide/b4,practice/x7,guide/b1
+test	asr	what is a message cue	guide/b5	guide/b5	-	guide/b5	0.86722	0.88222	guide/b5,guide/b4,guide/b0	guide/b5,guide/b4,guide/b0
+test	asr	how do you monitor late and see	guide/b6	guide/b6,practice/alt	-	guide/b6,practice/alt	0.86638	0.88037	practice/alt,guide/b6,guide/b4	guide/b6,practice/alt,guide/b4
+test	asr	what is a raise condition	guide/b7	guide/b7	-	-	0.83154	0.84654	guide/b7,guide/b0,practice/x10	guide/b7,guide/b0,practice/x10
+test	asr	how do you monitor late n c on orbit	practice/alt	practice/alt,guide/b6	practice/alt	practice/alt	0.89520	0.91020	practice/alt,guide/b6,guide/b4	practice/alt,guide/b6,guide/b4
+test	asr	how did you evaluate back ups	practice/x25	practice/x25,practice/x1,practice/x2	practice/x25	practice/x25	0.88325	0.89825	practice/x25,practice/x39,practice/x38	practice/x25,practice/x39,practice/x38
+test	asr	how did you evaluate tray sing	practice/x8	practice/x1,practice/x2,practice/x3	-	-	0.84127	0.84127	practice/x8,practice/x37,practice/x31	practice/x8,practice/x37,practice/x31
+test	near	How did you evaluate compaction?	-	practice/x5,practice/x1,practice/x2	-	practice/x5	0.87065	0.88565	practice/x5,practice/x2,practice/x38	practice/x5,practice/x2,practice/x38
+test	near	Which port does the load balancer listen on?	-	guide/b3	-	-	0.82349	0.83849	guide/b3,practice/alt,guide/b4	guide/b3,practice/alt,guide/b4
+test	near	What was Orbit's actual p99 latency yesterday?	-	practice/alt	practice/alt	practice/alt	0.89601	0.91101	practice/alt,guide/b4,guide/b6	practice/alt,guide/b4,guide/b6
+test	near	Как настроить авторизацию в очереди сообщений?	-	-	-	-	0.78361	0.78361	guide/b4,practice/alt,guide/b7	guide/b4,practice/alt,guide/b7
+test	near	What is the retention period for backups?	-	practice/x25	-	-	0.81768	0.82121	guide/b1,practice/x25,practice/x22	practice/x25,guide/b1,practice/x22
+test	near	Как установить агент трассировки?	-	-	-	-	0.77018	0.77018	guide/b4,guide/b7,practice/x8	guide/b4,guide/b7,practice/x8
+test	near	Which command deploys a Helm chart?	-	-	-	-	0.77381	0.77381	guide/b4,practice/alt,guide/b6	guide/b4,practice/alt,guide/b6
+test	near	Какой инструмент в Go обнаруживает гонки данных?	-	-	-	-	0.74950	0.74950	guide/b2,practice/alt,guide/b6	guide/b2,practice/alt,guide/b6
+test	near	How did you evaluate authentication?	-	practice/x1,practice/x2,practice/x3	practice/x31	practice/x31	0.87535	0.87535	practice/x31,practice/x20,practice/x38	practice/x31,practice/x20,practice/x38
+test	near	Как восстановить базу из резервной копии?	-	-	-	-	0.78356	0.78356	guide/b4,practice/x25,guide/b1	guide/b4,practice/x25,guide/b1
+test	far	Where do penguins live?	-	-	-	-	0.75583	0.75583	practice/alt,guide/b4,practice/x4	practice/alt,guide/b4,practice/x4
+test	far	Кто написал Евгения Онегина?	-	-	-	-	0.67943	0.67943	practice/alt,guide/b1,practice/x35	practice/alt,guide/b1,practice/x35
