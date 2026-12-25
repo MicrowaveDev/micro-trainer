@@ -1,0 +1,513 @@
+[
+  {
+    "documentKey": "guide",
+    "blockKey": "b0",
+    "question": "What is a cache?",
+    "answer": "A cache stores reusable results close to readers. Set a size limit and an expiry policy to control stale reads.",
+    "tags": [
+      "fern"
+    ]
+  },
+  {
+    "documentKey": "guide",
+    "blockKey": "b1",
+    "question": "How do you handle retries?",
+    "answer": "Retry transient failures with bounded exponential backoff and jitter. Make writes idempotent first.",
+    "tags": [
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "guide",
+    "blockKey": "b2",
+    "question": "What is a database index?",
+    "answer": "An index maps keys to rows. It speeds selective reads at the cost of storage and write work.",
+    "tags": [
+      "fern"
+    ]
+  },
+  {
+    "documentKey": "guide",
+    "blockKey": "b3",
+    "question": "How does load balancing work?",
+    "answer": "A balancer distributes requests across healthy instances. Round robin is simple when requests have similar costs.",
+    "tags": [
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "guide",
+    "blockKey": "b4",
+    "question": "How do you deploy safely?",
+    "answer": "Release to a small cohort, compare error rates and latency, then expand or roll back.",
+    "tags": [
+      "fern"
+    ]
+  },
+  {
+    "documentKey": "guide",
+    "blockKey": "b5",
+    "question": "What is a message queue?",
+    "answer": "A queue buffers work between producers and consumers. Bound its depth and monitor the oldest message.",
+    "tags": [
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "guide",
+    "blockKey": "b6",
+    "question": "How do you monitor latency?",
+    "answer": "Track request duration histograms by route. Compare tail percentiles with a service objective.",
+    "tags": [
+      "fern"
+    ]
+  },
+  {
+    "documentKey": "guide",
+    "blockKey": "b7",
+    "question": "What is a race condition?",
+    "answer": "The outcome depends on the order of concurrent operations. Protect shared updates with a lock or atomic operation.",
+    "tags": [
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x0",
+    "question": "How did you evaluate compaction?",
+    "answer": "",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x1",
+    "question": "How did you evaluate migration?",
+    "answer": "We compared the cost of migration on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x2",
+    "question": "How did you evaluate partitioning?",
+    "answer": "We compared the cost of partitioning on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x3",
+    "question": "How did you evaluate sharding?",
+    "answer": "We compared the cost of sharding on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x4",
+    "question": "How did you evaluate pagination?",
+    "answer": "We compared the cost of pagination on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x5",
+    "question": "How did you evaluate compression?",
+    "answer": "We compared the cost of compression on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x6",
+    "question": "How did you evaluate routing?",
+    "answer": "We compared the cost of routing on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x7",
+    "question": "How did you evaluate logging?",
+    "answer": "We compared the cost of logging on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x8",
+    "question": "How did you evaluate tracing?",
+    "answer": "We compared the cost of tracing on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x9",
+    "question": "How did you evaluate profiling?",
+    "answer": "We compared the cost of profiling on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x10",
+    "question": "How did you evaluate allocation?",
+    "answer": "We compared the cost of allocation on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x11",
+    "question": "How did you evaluate sampling?",
+    "answer": "We compared the cost of sampling on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x12",
+    "question": "How did you evaluate testing?",
+    "answer": "We compared the cost of testing on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x13",
+    "question": "How did you evaluate linting?",
+    "answer": "We compared the cost of linting on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x14",
+    "question": "How did you evaluate rendering?",
+    "answer": "We compared the cost of rendering on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x15",
+    "question": "How did you evaluate scheduling?",
+    "answer": "We compared the cost of scheduling on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x16",
+    "question": "How did you evaluate concurrency?",
+    "answer": "We compared the cost of concurrency on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x17",
+    "question": "How did you evaluate normalization?",
+    "answer": "We compared the cost of normalization on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x18",
+    "question": "How did you evaluate refactoring?",
+    "answer": "We compared the cost of refactoring on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x19",
+    "question": "How did you evaluate debugging?",
+    "answer": "We compared the cost of debugging on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x20",
+    "question": "How did you evaluate serialization?",
+    "answer": "We compared the cost of serialization on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x21",
+    "question": "How did you evaluate versioning?",
+    "answer": "We compared the cost of versioning on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x22",
+    "question": "How did you evaluate replication?",
+    "answer": "We compared the cost of replication on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x23",
+    "question": "How did you evaluate failover?",
+    "answer": "We compared the cost of failover on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x24",
+    "question": "How did you evaluate snapshots?",
+    "answer": "We compared the cost of snapshots on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x25",
+    "question": "How did you evaluate backups?",
+    "answer": "We compared the cost of backups on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x26",
+    "question": "How did you evaluate streaming?",
+    "answer": "We compared the cost of streaming on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x27",
+    "question": "How did you evaluate buffering?",
+    "answer": "We compared the cost of buffering on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x28",
+    "question": "How did you evaluate batching?",
+    "answer": "We compared the cost of batching on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x29",
+    "question": "How did you evaluate multiplexing?",
+    "answer": "We compared the cost of multiplexing on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x30",
+    "question": "How did you evaluate pooling?",
+    "answer": "We compared the cost of pooling on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x31",
+    "question": "How did you evaluate validation?",
+    "answer": "We compared the cost of validation on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x32",
+    "question": "How did you evaluate parsing?",
+    "answer": "We compared the cost of parsing on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x33",
+    "question": "How did you evaluate sorting?",
+    "answer": "We compared the cost of sorting on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x34",
+    "question": "How did you evaluate filtering?",
+    "answer": "We compared the cost of filtering on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x35",
+    "question": "How did you evaluate grouping?",
+    "answer": "We compared the cost of grouping on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x36",
+    "question": "How did you evaluate aggregation?",
+    "answer": "We compared the cost of aggregation on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x37",
+    "question": "How did you evaluate scanning?",
+    "answer": "We compared the cost of scanning on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x38",
+    "question": "How did you evaluate joins?",
+    "answer": "We compared the cost of joins on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x39",
+    "question": "How did you evaluate rollbacks?",
+    "answer": "We compared the cost of rollbacks on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x40",
+    "question": "How did you evaluate commits?",
+    "answer": "We compared the cost of commits on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x41",
+    "question": "How did you evaluate locking?",
+    "answer": "We compared the cost of locking on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "x42",
+    "question": "How did you evaluate isolation?",
+    "answer": "We compared the cost of isolation on a fixed workload before changing the default.",
+    "tags": [
+      "fern",
+      "orbit"
+    ]
+  },
+  {
+    "documentKey": "practice",
+    "blockKey": "alt",
+    "question": "How do you monitor latency on orbit?",
+    "answer": "Compare p99 by region.",
+    "tags": [
+      "orbit"
+    ]
+  }
+]

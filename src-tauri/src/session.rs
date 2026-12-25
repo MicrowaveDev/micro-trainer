@@ -1,0 +1,657 @@
+use mt_archive::Archive;
+use mt_audio::{tone, Capture, Channel, Frame};
+use mt_memora_client::{local_search, Card, Client};
+use mt_transcription::{should_query, Speech, Turn};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering::SeqCst},
+        mpsc::{self, Receiver, Sender, SyncSender},
+        Arc, Mutex,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+
+#[derive(Clone, Deserialize, Default)]
+#[serde(default)]
+pub struct Options {
+    pub root: PathBuf,
+    mode: String,
+    tag: String,
+    consent: bool,
+    mic: Option<String>,
+    model: String,
+    silero: String,
+    replay: PathBuf,
+    provider: String,
+    allow: bool,
+}
+#[derive(Clone)]
+pub struct Library {
+    pub cards: Arc<Vec<Card>>,
+    pub client: Option<Client>,
+}
+pub fn fixture() -> Library {
+    Library {
+        cards: Arc::new(serde_json::from_str(include_str!("../../contracts/cards.json")).unwrap()),
+        client: None,
+    }
+}
+#[derive(Default)]
+pub struct Hub {
+    pub library: Option<Library>,
+    pub active: Option<Handle>,
+}
+pub struct Handle {
+    pub id: String,
+    pub snapshot: Arc<Mutex<Value>>,
+    pub stop: Arc<AtomicBool>,
+    pub commands: Sender<Command>,
+    pub done: Arc<AtomicBool>,
+}
+pub enum Command {
+    Ask(String),
+    Shown(String, u32, usize),
+    Answer(String, u32, Result<Vec<Card>, String>),
+    Speech(Result<Vec<Turn>, String>),
+}
+impl Hub {
+    pub fn start(&mut self, opts: Options) -> Result<String, String> {
+        if self.busy() {
+            return Err("Already running".into());
+        }
+        if !opts.root.is_absolute() {
+            return Err("Choose an absolute archive folder".into());
+        }
+        if opts.mode == "device" && !opts.consent {
+            return Err("Confirm recording consent first".into());
+        }
+        let lib = match opts.provider.as_str() {
+            "fixture" => fixture(),
+            "off" => Library {
+                client: None,
+                cards: Arc::new(vec![]),
+            },
+            "connected" | "browse" | "import" => self.library.clone().ok_or("Load Memora first")?,
+            _ => return Err("Choose a library".into()),
+        };
+        if (opts.provider == "import" && lib.client.is_some())
+            || (opts.provider == "connected" && lib.client.is_none())
+        {
+            return Err("Reload the selected provider".into());
+        }
+        if opts.provider == "connected" && !opts.allow {
+            return Err("Question processing needs consent".into());
+        }
+        let id = Uuid::new_v4().to_string();
+        let (tx, rx) = mpsc::channel();
+        let state = Arc::new(Mutex::new(
+            json!({"sessionId":id,"sequence":0,"elapsedMs":0,"status":"Preparing","turns":[],"levels":[0,0]}),
+        ));
+        let stop = Arc::new(AtomicBool::new(false));
+        let done = Arc::new(AtomicBool::new(false));
+        self.active = Some(Handle {
+            id: id.clone(),
+            snapshot: state.clone(),
+            stop: stop.clone(),
+            commands: tx.clone(),
+            done: done.clone(),
+        });
+        let sid = id.clone();
+        thread::spawn(move || {
+            let mut job = Job {
+                opts,
+                lib,
+                state,
+                stop,
+                tx,
+                rx,
+                start: Instant::now(),
+                reason: None,
+                network_down: Arc::new(AtomicBool::new(false)),
+            };
+            if let Err(e) = job.run(&sid) {
+                job.update(|s| {
+                    s["status"] = json!("Failed");
+                    s["error"] = json!(e);
+                });
+            }
+            done.store(true, SeqCst);
+        });
+        Ok(id)
+    }
+    pub fn busy(&self) -> bool {
+        self.active.as_ref().is_some_and(|h| !h.done.load(SeqCst))
+    }
+    pub fn stop(&self) {
+        if let Some(h) = &self.active {
+            h.stop.store(true, SeqCst)
+        }
+    }
+}
+struct Job {
+    opts: Options,
+    lib: Library,
+    state: Arc<Mutex<Value>>,
+    stop: Arc<AtomicBool>,
+    tx: Sender<Command>,
+    rx: Receiver<Command>,
+    start: Instant,
+    reason: Option<String>,
+    network_down: Arc<AtomicBool>,
+}
+fn err(e: impl ToString) -> String {
+    e.to_string()
+}
+fn name(ch: Channel) -> &'static str {
+    if ch == Channel::Call {
+        "Call"
+    } else {
+        "Mic"
+    }
+}
+type Wav = hound::WavReader<std::io::BufReader<std::fs::File>>;
+fn wav(path: PathBuf) -> Result<Wav, String> {
+    let r = hound::WavReader::open(path).map_err(err)?;
+    let s = r.spec();
+    if s.channels != 1
+        || s.sample_rate != 16000
+        || s.bits_per_sample != 16
+        || s.sample_format != hound::SampleFormat::Int
+    {
+        return Err("Expected mono PCM16 16 kHz".into());
+    }
+    Ok(r)
+}
+struct Decoder {
+    call: SyncSender<Frame>,
+    mic: SyncSender<Frame>,
+    done: Receiver<()>,
+}
+fn decoder(mut model: Speech, tx: Sender<Command>) -> Decoder {
+    let (call, c) = mpsc::sync_channel::<Frame>(100);
+    let (mic, m) = mpsc::sync_channel::<Frame>(32);
+    let (end, done) = mpsc::channel();
+    thread::spawn(move || {
+        loop {
+            let f = match c.try_recv() {
+                Ok(f) => f,
+                Err(status) => match m.recv_timeout(Duration::from_millis(5)) {
+                    Ok(f) => f,
+                    Err(mpsc::RecvTimeoutError::Disconnected)
+                        if status == mpsc::TryRecvError::Disconnected =>
+                    {
+                        break
+                    }
+                    _ => continue,
+                },
+            };
+            let out = model.push(name(f.channel), f.at_ms, &f.samples);
+            let failed = out.is_err();
+            if !matches!(&out,Ok(x) if x.is_empty()) && tx.send(Command::Speech(out)).is_err() {
+                return;
+            }
+            if failed {
+                return;
+            }
+        }
+        let _ = tx.send(Command::Speech(model.finish()));
+        let _ = end.send(());
+    });
+    Decoder { call, mic, done }
+}
+impl Job {
+    fn ms(&self) -> u64 {
+        self.start.elapsed().as_millis() as u64
+    }
+    fn update(&self, f: impl FnOnce(&mut Value)) {
+        let mut s = self.state.lock().unwrap();
+        f(&mut s);
+        s["sequence"] = json!(s["sequence"].as_u64().unwrap() + 1);
+        s["elapsedMs"] = json!(self.ms())
+    }
+    fn stopped(&self) -> bool {
+        self.stop.load(SeqCst)
+    }
+    fn run(&mut self, id: &str) -> Result<(), String> {
+        let mut files = match self.opts.mode.as_str() {
+            "replay" => Some([
+                wav(self.opts.replay.join("Call.wav"))?,
+                wav(self.opts.replay.join("Mic.wav"))?,
+            ]),
+            "demo" | "device" => None,
+            _ => return Err("Unknown input".into()),
+        };
+        let decoder = if self.opts.mode != "demo" && !self.opts.model.is_empty() {
+            Some(decoder(
+                Speech::load(&self.opts.model, &self.opts.silero)?,
+                self.tx.clone(),
+            ))
+        } else {
+            None
+        };
+        if self.stopped() {
+            self.update(|s| s["status"] = json!("Idle"));
+            return Ok(());
+        }
+        let mut a =
+            Archive::start(&self.opts.root, id, &self.opts.tag, &self.opts.mode).map_err(err)?;
+        let dir = a.dir.clone();
+        a.meta["transcription"] = json!(decoder.is_some());
+        let (tx, frames) = mpsc::sync_channel(256);
+        let lost = Arc::new(AtomicBool::new(false));
+        let flag = lost.clone();
+        let capture = if self.opts.mode == "device" {
+            match Capture::start(self.opts.mic.clone(), move |f| {
+                if tx.try_send(f).is_err() {
+                    flag.store(true, SeqCst)
+                }
+            }) {
+                Ok(c) => Some(c),
+                Err(e) => {
+                    drop(a);
+                    let _ = std::fs::remove_dir_all(dir);
+                    return Err(e);
+                }
+            }
+        } else {
+            None
+        };
+        if self.stopped() {
+            drop(capture);
+            drop(a);
+            let _ = std::fs::remove_dir_all(dir);
+            self.update(|s| s["status"] = json!("Idle"));
+            return Ok(());
+        }
+        a.checkpoint("Recording").map_err(err)?;
+        self.start = Instant::now();
+        self.update(|s| {
+            s["status"] = json!("Recording");
+            s["path"] = json!(dir)
+        });
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../../contracts/cases.json")).unwrap();
+        let mut next = 0;
+        let mut index = 0;
+        let mut sync = 2000;
+        let mut levels = [0.; 2];
+        let mut meter = 0;
+        let result = (|| -> Result<(), String> {
+            while !self.stopped() {
+                let now = self.ms();
+                if capture.is_some() {
+                    for f in frames.try_iter().take(64) {
+                        self.frame(&mut a, f, &decoder, &mut levels)?
+                    }
+                } else if now >= next {
+                    let mut empty = true;
+                    for (i, ch) in [Channel::Call, Channel::Mic].into_iter().enumerate() {
+                        let mut f = tone(ch, next, 40);
+                        if let Some(readers) = &mut files {
+                            f.samples = readers[i]
+                                .samples::<i16>()
+                                .take(640)
+                                .collect::<Result<_, _>>()
+                                .map_err(err)?;
+                        } else if cases.get(index).is_none_or(|t| {
+                            t["channel"] != name(ch)
+                                || next < t["startMs"].as_u64().unwrap()
+                                || next >= t["endMs"].as_u64().unwrap()
+                        }) {
+                            f.samples.fill(0)
+                        }
+                        if !f.samples.is_empty() {
+                            empty = false;
+                            self.frame(&mut a, f, &decoder, &mut levels)?
+                        }
+                    }
+                    if empty {
+                        break;
+                    }
+                    next += 40;
+                    if files.is_none()
+                        && index < cases.len()
+                        && next >= cases[index]["endMs"].as_u64().unwrap() + 720
+                    {
+                        let mut v = cases[index].clone();
+                        let text = v["text"].as_str().unwrap();
+                        let query = should_query(v["channel"].as_str().unwrap(), text);
+                        v["revision"] = json!(1);
+                        self.turn(&mut a, v, query, true)?;
+                        index += 1;
+                    }
+                }
+                self.commands(&mut a, true)?;
+                if now >= sync {
+                    a.checkpoint("Recording").map_err(err)?;
+                    sync = now + 2000
+                }
+                if now >= meter {
+                    self.update(|s| s["levels"] = json!(levels));
+                    levels = [0.; 2];
+                    meter = now + 100
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+            Ok(())
+        })();
+        self.stop.store(true, SeqCst);
+        self.update(|s| s["status"] = json!("Finalizing"));
+        drop(capture);
+        if let Err(e) = result {
+            self.reason = Some(e)
+        } else {
+            for f in frames.try_iter() {
+                if let Err(e) = self.frame(&mut a, f, &decoder, &mut levels) {
+                    self.reason = Some(e);
+                    break;
+                }
+            }
+        }
+        if lost.load(SeqCst) {
+            self.reason = Some("Capture queue overflow".into());
+            a.meta["gaps"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"endMs":self.ms(),"cause":"overflow"}))
+        }
+        if let Some(Decoder { call, mic, done }) = decoder {
+            drop(call);
+            drop(mic);
+            if done.recv_timeout(Duration::from_secs(3)).is_err() {
+                self.reason = Some("Transcript incomplete".into())
+            }
+        }
+        if let Err(e) = self.commands(&mut a, false) {
+            self.reason = Some(e)
+        }
+        let outcome = a.finish(self.reason.clone());
+        let (status, error) = match outcome {
+            Ok(status) => (status, self.reason.clone()),
+            Err(e) => {
+                let useful = ["call.wav", "mic.wav"]
+                    .iter()
+                    .any(|p| dir.join(p).metadata().is_ok_and(|m| m.len() > 44));
+                (
+                    (if useful { "Partial" } else { "Failed" }).into(),
+                    Some(e.to_string()),
+                )
+            }
+        };
+        self.update(|s| {
+            s["status"] = json!(status);
+            s["error"] =
+                json!(error
+                    .or_else(|| (status == "Partial")
+                        .then(|| "Track gaps or length mismatch".to_string())));
+            s["levels"] = json!([0, 0])
+        });
+        Ok(())
+    }
+    fn frame(
+        &mut self,
+        a: &mut Archive,
+        f: Frame,
+        decoder: &Option<Decoder>,
+        levels: &mut [f32; 2],
+    ) -> Result<(), String> {
+        let i = usize::from(f.channel == Channel::Mic);
+        a.audio(i, &f.samples).map_err(err)?;
+        if f.gap {
+            a.meta["gaps"].as_array_mut().unwrap().push(
+                json!({"channel":name(f.channel),"startMs":f.at_ms,"samples":f.samples.len()}),
+            )
+        }
+        let peak = f
+            .samples
+            .iter()
+            .map(|x| x.unsigned_abs())
+            .max()
+            .unwrap_or(0);
+        levels[i] = levels[i].max(peak as f32 / 32768.);
+        if let Some(d) = decoder {
+            if (if i == 0 { &d.call } else { &d.mic }).try_send(f).is_err() {
+                self.reason = Some("Transcription backlog or model failure".into())
+            }
+        }
+        Ok(())
+    }
+    fn commands(&mut self, a: &mut Archive, live: bool) -> Result<(), String> {
+        while let Ok(cmd) = self.rx.try_recv() {
+            match cmd {
+                Command::Speech(Err(e)) => self.reason = Some(e),
+                Command::Speech(Ok(turns)) => {
+                    for t in turns {
+                        self.turn(a,json!({"turnId":t.turn_id,"revision":t.revision,"channel":t.channel,"startMs":t.start_ms,"endMs":t.end_ms,"text":t.text}),t.query,live)?;
+                    }
+                }
+                Command::Ask(text) if live => {
+                    let previous = self.state.lock().unwrap()["turns"]
+                        .as_array()
+                        .unwrap()
+                        .last()
+                        .cloned();
+                    if let Some(t) = previous.filter(|t| text.is_empty() || t["text"] == text) {
+                        if t["result"] == "Skipped" {
+                            self.turn(a, t, true, true)?
+                        }
+                    } else if !text.is_empty() {
+                        self.turn(a,json!({"turnId":Uuid::new_v4().to_string(),"revision":1,"channel":"Call","manual":true,"text":text,"startMs":self.ms(),"endMs":self.ms()}),true,true)?;
+                    }
+                }
+                Command::Answer(id, rev, result) if live => self.update(|s| {
+                    if let Some(t) = s["turns"]
+                        .as_array_mut()
+                        .unwrap()
+                        .iter_mut()
+                        .find(|t| t["turnId"] == id && t["revision"] == rev)
+                    {
+                        t["resolvedMs"] = json!(self.ms());
+                        match result {
+                            Ok(cards) => {
+                                t["result"] = json!(if cards.is_empty() {
+                                    "No match"
+                                } else {
+                                    "Library"
+                                });
+                                t["cards"] = json!(cards)
+                            }
+                            Err(e) => t["result"] = json!(e),
+                        }
+                    }
+                }),
+                Command::Shown(id, rev, i) => {
+                    let s = self.state.lock().unwrap();
+                    if let Some(card) = s["turns"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|t| t["turnId"] == id && t["revision"] == rev)
+                        .and_then(|t| t["cards"].get(i))
+                    {
+                        #[cfg(debug_assertions)]
+                        if self.opts.mode == "replay" {
+                            let row = s["turns"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .find(|t| t["turnId"] == id)
+                                .unwrap();
+                            println!(
+                                "{}",
+                                json!({"turnId":id,"revision":rev,"endMs":row["endMs"],"finalMs":row["finalMs"],"resolvedMs":row["resolvedMs"],"shownMs":self.ms(),"key":card["blockKey"]})
+                            );
+                        }
+                        a.shown(
+                            &format!(
+                                "{}/{}",
+                                card["documentKey"].as_str().unwrap(),
+                                card["blockKey"].as_str().unwrap()
+                            ),
+                            card["answer"].as_str().unwrap(),
+                        );
+                    }
+                }
+                _ => (),
+            }
+        }
+        Ok(())
+    }
+    fn turn(&self, a: &mut Archive, mut t: Value, query: bool, live: bool) -> Result<(), String> {
+        if t.get("result").is_none() && t["manual"] != true {
+            a.turn(&json!({"turnId":t["turnId"],"revision":t["revision"],"channel":t["channel"],"startMs":t["startMs"],"endMs":t["endMs"],"text":t["text"]})).map_err(err)?
+        }
+        if t["channel"] != "Call" {
+            return Ok(());
+        }
+        let id = t["turnId"].as_str().unwrap().to_string();
+        let rev = t["revision"].as_u64().unwrap() as u32;
+        let text = t["text"].as_str().unwrap().to_string();
+        let search = live
+            && query
+            && matches!(
+                self.opts.provider.as_str(),
+                "connected" | "fixture" | "import"
+            );
+        t["result"] = json!(if search {
+            "Searching…"
+        } else if !query {
+            "Skipped"
+        } else {
+            "Search off"
+        });
+        t["cards"] = json!([]);
+        t["finalMs"] = json!(self.ms());
+        self.update(|s| {
+            let list = s["turns"].as_array_mut().unwrap();
+            if let Some(item) = list.iter_mut().find(|x| x["turnId"] == id) {
+                *item = t
+            } else {
+                list.push(t)
+            }
+        });
+        if search {
+            let lib = self.lib.clone();
+            let tag = self.opts.tag.clone();
+            let tx = self.tx.clone();
+            let stop = self.stop.clone();
+            let down = self.network_down.clone();
+            let state = self.state.clone();
+            thread::spawn(move || {
+                if stop.load(SeqCst)
+                    || !state.lock().unwrap()["turns"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|v| v["turnId"] == id && v["revision"] == rev)
+                {
+                    return;
+                }
+                let result = if down.load(SeqCst) {
+                    Err("Search offline".into())
+                } else if let Some(client) = &lib.client {
+                    client.search(&text, &tag, &lib.cards, true).map_err(|e| {
+                        down.store(true, SeqCst);
+                        err(e)
+                    })
+                } else {
+                    Ok(local_search(&text, &tag, &lib.cards))
+                };
+                if !stop.load(SeqCst) {
+                    let _ = tx.send(Command::Answer(id, rev, result));
+                }
+            });
+        }
+        Ok(())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn wait(h: &Hub, status: &str) -> Value {
+        let start = Instant::now();
+        loop {
+            let a = h.active.as_ref().unwrap();
+            let s = a.snapshot.lock().unwrap().clone();
+            if s["status"] == status && (status == "Recording" || !h.busy()) {
+                return s;
+            }
+            assert!(start.elapsed().as_secs() < 10, "{s}");
+            thread::sleep(Duration::from_millis(10))
+        }
+    }
+    #[test]
+    fn lifecycle() {
+        let d = tempfile::tempdir().unwrap();
+        let mut h = Hub::default();
+        let opts = Options {
+            mode: "demo".into(),
+            provider: "fixture".into(),
+            root: d.path().into(),
+            ..Default::default()
+        };
+        let id = h.start(opts.clone()).unwrap();
+        assert!(h.start(opts.clone()).is_err());
+        wait(&h, "Recording");
+        let tx = &h.active.as_ref().unwrap().commands;
+        for _ in 0..2 {
+            tx.send(Command::Ask("What is a cache?".into())).unwrap()
+        }
+        for _ in 0..100 {
+            if wait(&h, "Recording")["turns"][0]["result"] == "Library" {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10))
+        }
+        let s = wait(&h, "Recording");
+        assert_eq!(s["turns"].as_array().unwrap().len(), 1);
+        assert_eq!(s["turns"][0]["cards"][0]["blockKey"], "b0");
+        tx.send(Command::Answer(
+            s["turns"][0]["turnId"].as_str().unwrap().into(),
+            0,
+            Ok(vec![]),
+        ))
+        .unwrap();
+        thread::sleep(Duration::from_millis(60));
+        h.stop();
+        h.stop();
+        let s = wait(&h, "Saved");
+        assert_eq!(s["turns"][0]["result"], "Library");
+        assert!(std::fs::read_to_string(
+            PathBuf::from(s["path"].as_str().unwrap()).join("transcript.jsonl")
+        )
+        .unwrap()
+        .is_empty());
+        assert_ne!(id, h.start(opts.clone()).unwrap());
+        h.stop();
+        wait(&h, "Idle");
+        assert!(h
+            .start(Options {
+                mode: "device".into(),
+                ..opts
+            })
+            .is_err());
+    }
+    #[test]
+    fn offline_script() {
+        let d = tempfile::tempdir().unwrap();
+        let mut h = Hub::default();
+        h.start(Options {
+            mode: "demo".into(),
+            provider: "fixture".into(),
+            root: d.path().into(),
+            ..Default::default()
+        })
+        .unwrap();
+        wait(&h, "Recording");
+        thread::sleep(Duration::from_secs(5));
+        h.stop();
+        let s = wait(&h, "Saved");
+        assert_eq!(s["turns"][0]["cards"][0]["blockKey"], "b0");
+    }
+}

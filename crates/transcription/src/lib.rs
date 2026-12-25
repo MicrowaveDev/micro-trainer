@@ -1,0 +1,185 @@
+//! English turn detection for a session-scoped, background speech worker.
+//! Callers supply 16 kHz, mono signed PCM and a common monotonic clock.
+//! No audio, hypotheses, or model paths are logged by this crate.
+#[cfg(feature = "whisper")]
+mod native;
+#[cfg(feature = "whisper")]
+pub use native::Speech;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Turn {
+    pub channel: String,
+    pub start_ms: u64,
+    pub end_ms: u64,
+    pub text: String,
+    pub turn_id: String,
+    pub revision: u32,
+    pub query: bool,
+}
+
+fn normalize(text: &str) -> String {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Only final interviewer speech is eligible. Suppress backchannels even
+/// when punctuation inferred by Whisper makes them look like questions.
+pub fn should_query(channel: &str, text: &str) -> bool {
+    if channel != "Call" {
+        return false;
+    }
+    let normalized = normalize(text);
+    let mut words = normalized.split_whitespace().skip_while(|w| {
+        matches!(
+            *w,
+            "okay"
+                | "ok"
+                | "yeah"
+                | "yes"
+                | "and"
+                | "so"
+                | "well"
+                | "right"
+                | "um"
+                | "uh"
+                | "sorry"
+                | "please"
+        )
+    });
+    let Some(first) = words.next() else {
+        return false;
+    };
+    if words.next().is_none() || text.trim_end().ends_with("...") {
+        return false;
+    }
+    text.trim_end().ends_with('?')
+        || matches!(
+            first,
+            "what"
+                | "how"
+                | "why"
+                | "when"
+                | "where"
+                | "who"
+                | "which"
+                | "whose"
+                | "could"
+                | "can"
+                | "would"
+                | "do"
+                | "did"
+                | "are"
+                | "is"
+                | "describe"
+                | "explain"
+                | "compare"
+                | "tell"
+                | "give"
+                | "design"
+                | "show"
+                | "outline"
+        )
+        || normalized.contains("walk me through")
+}
+
+#[cfg(any(feature = "whisper", test))]
+#[derive(Default)]
+struct History {
+    last: Option<Turn>,
+}
+
+#[cfg(any(feature = "whisper", test))]
+impl History {
+    fn finalize(&mut self, channel: &str, start_ms: u64, end_ms: u64, text: String) -> Turn {
+        let mut next = Turn {
+            channel: channel.to_owned(),
+            start_ms,
+            end_ms,
+            text,
+            turn_id: format!("voice-{channel}-{start_ms}"),
+            revision: 1,
+            query: false,
+        };
+        if let Some(last) = self.last.as_ref() {
+            let recent = start_ms.saturating_sub(last.end_ms) < 1700;
+            let continuation = matches!(
+                normalize(&next.text).split_whitespace().next(),
+                Some("and" | "or" | "under" | "with" | "during" | "for" | "using" | "without")
+            );
+            if recent
+                && (continuation
+                    || last.text.ends_with([',', '-', '…'])
+                    || last.text.ends_with("..."))
+                && last.text.len() < 2048
+            {
+                next.start_ms = last.start_ms;
+                next.turn_id.clone_from(&last.turn_id);
+                next.revision = last.revision + 1;
+                next.text = format!("{} {}", last.text.trim_end_matches("..."), next.text);
+            }
+        }
+        next.query = should_query(channel, &next.text);
+        self.last = Some(next.clone());
+        next
+    }
+}
+
+#[cfg(not(feature = "whisper"))]
+pub struct Speech {
+    _private: (),
+}
+
+#[cfg(not(feature = "whisper"))]
+impl Speech {
+    pub fn load(_: &str, _: &str) -> Result<Self, String> {
+        Err("Local recognition requires a build with the whisper feature".into())
+    }
+    pub fn push(&mut self, _: &str, _: u64, _: &[i16]) -> Result<Vec<Turn>, String> {
+        Err("Local recognition unavailable".into())
+    }
+    pub fn finish(&mut self) -> Result<Vec<Turn>, String> {
+        Err("Local recognition unavailable".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn finals_only_from_interviewer() {
+        for text in [
+            "Okay?",
+            "Um, yeah",
+            "Right.",
+            "How do you...",
+            "I would like to",
+        ] {
+            assert!(!should_query("Call", text));
+        }
+        for text in [
+            "Walk me through caching.",
+            "Sorry, what causes this.",
+            "Describe a queue",
+            "And how would you test it?",
+        ] {
+            assert!(should_query("Call", text));
+            assert!(!should_query("Mic", text));
+        }
+    }
+    #[test]
+    fn short_continuation_revises_then_new_question_splits() {
+        let mut history = History::default();
+        let a = history.finalize("Call", 0, 500, "How do you deploy...".into());
+        let b = history.finalize("Call", 1450, 2000, "without downtime?".into());
+        let c = history.finalize("Call", 3000, 3500, "What about monitoring?".into());
+        assert_eq!(a.turn_id, b.turn_id);
+        assert_eq!(b.revision, 2);
+        assert_eq!(b.start_ms, 0);
+        assert!(!a.query && b.query);
+        assert_ne!(b.turn_id, c.turn_id);
+        assert_eq!(c.revision, 1);
+    }
+}

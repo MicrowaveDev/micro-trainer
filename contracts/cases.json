@@ -1,0 +1,342 @@
+[
+  {
+    "turnId": "t1",
+    "channel": "Call",
+    "startMs": 0,
+    "endMs": 4000,
+    "text": "What is a cache?",
+    "tag": "fern",
+    "queries": 1,
+    "keys": [
+      "b0"
+    ]
+  },
+  {
+    "turnId": "t2",
+    "channel": "Call",
+    "startMs": 6000,
+    "endMs": 10000,
+    "text": "How do you handle retries?",
+    "tag": "orbit",
+    "queries": 1,
+    "keys": [
+      "b1"
+    ]
+  },
+  {
+    "turnId": "t3",
+    "channel": "Call",
+    "startMs": 12000,
+    "endMs": 16000,
+    "text": "What is a database index?",
+    "tag": "fern",
+    "queries": 1,
+    "keys": [
+      "b2"
+    ]
+  },
+  {
+    "turnId": "t4",
+    "channel": "Call",
+    "startMs": 18000,
+    "endMs": 22000,
+    "text": "How does load balancing work?",
+    "tag": "orbit",
+    "queries": 1,
+    "keys": [
+      "b3"
+    ]
+  },
+  {
+    "turnId": "t5",
+    "channel": "Call",
+    "startMs": 24000,
+    "endMs": 28000,
+    "text": "How do you deploy safely?",
+    "tag": "fern",
+    "queries": 1,
+    "keys": [
+      "b4"
+    ]
+  },
+  {
+    "turnId": "t6",
+    "channel": "Call",
+    "startMs": 30000,
+    "endMs": 34000,
+    "text": "What is a message queue?",
+    "tag": "orbit",
+    "queries": 1,
+    "keys": [
+      "b5"
+    ]
+  },
+  {
+    "turnId": "t7",
+    "channel": "Call",
+    "startMs": 36000,
+    "endMs": 40000,
+    "text": "How do you monitor latency?",
+    "tag": "fern",
+    "queries": 1,
+    "keys": [
+      "b6"
+    ]
+  },
+  {
+    "turnId": "t8",
+    "channel": "Call",
+    "startMs": 42000,
+    "endMs": 46000,
+    "text": "What is a race condition?",
+    "tag": "orbit",
+    "queries": 1,
+    "keys": [
+      "b7"
+    ]
+  },
+  {
+    "turnId": "t9",
+    "channel": "Call",
+    "startMs": 48000,
+    "endMs": 52000,
+    "text": "How would you explain caching results?",
+    "tag": "fern",
+    "queries": 1,
+    "keys": [
+      "b0"
+    ]
+  },
+  {
+    "turnId": "t10",
+    "channel": "Call",
+    "startMs": 54000,
+    "endMs": 58000,
+    "text": "Walk me through retries after a failure.",
+    "tag": "orbit",
+    "queries": 1,
+    "keys": [
+      "b1"
+    ]
+  },
+  {
+    "turnId": "t11",
+    "channel": "Call",
+    "startMs": 60000,
+    "endMs": 64000,
+    "text": "Explain the purpose of an index in a database.",
+    "tag": "fern",
+    "queries": 1,
+    "keys": [
+      "b2"
+    ]
+  },
+  {
+    "turnId": "t12",
+    "channel": "Call",
+    "startMs": 66000,
+    "endMs": 70000,
+    "text": "Describe load balancing across servers.",
+    "tag": "orbit",
+    "queries": 1,
+    "keys": [
+      "b3"
+    ]
+  },
+  {
+    "turnId": "t13",
+    "channel": "Call",
+    "startMs": 72000,
+    "endMs": 76000,
+    "text": "Walk me through a safe deploy.",
+    "tag": "fern",
+    "queries": 1,
+    "keys": [
+      "b4"
+    ]
+  },
+  {
+    "turnId": "t14",
+    "channel": "Call",
+    "startMs": 78000,
+    "endMs": 82000,
+    "text": "Why use a queue for messages?",
+    "tag": "orbit",
+    "queries": 1,
+    "keys": [
+      "b5"
+    ]
+  },
+  {
+    "turnId": "t15",
+    "channel": "Call",
+    "startMs": 84000,
+    "endMs": 88000,
+    "text": "How would you measure tail latency?",
+    "tag": "fern",
+    "queries": 1,
+    "keys": [
+      "b6"
+    ]
+  },
+  {
+    "turnId": "t16",
+    "channel": "Call",
+    "startMs": 90000,
+    "endMs": 94000,
+    "text": "Explain a race condition in concurrent code.",
+    "tag": "orbit",
+    "queries": 1,
+    "keys": [
+      "b7"
+    ]
+  },
+  {
+    "turnId": "t17",
+    "channel": "Call",
+    "startMs": 96000,
+    "endMs": 100000,
+    "text": "And how do you monitor latency under load?",
+    "tag": "orbit",
+    "queries": 1,
+    "keys": [
+      "b6"
+    ]
+  },
+  {
+    "turnId": "t18",
+    "channel": "Call",
+    "startMs": 102000,
+    "endMs": 106000,
+    "text": "How do you handle... retries during outages?",
+    "tag": "orbit",
+    "queries": 1,
+    "keys": [
+      "b1"
+    ]
+  },
+  {
+    "turnId": "t19",
+    "channel": "Call",
+    "startMs": 108000,
+    "endMs": 112000,
+    "text": "What is a data base index?",
+    "tag": "fern",
+    "queries": 1,
+    "keys": [
+      "b2"
+    ]
+  },
+  {
+    "turnId": "t20",
+    "channel": "Call",
+    "startMs": 114000,
+    "endMs": 118000,
+    "text": "Sorry, what is a race condition?",
+    "tag": "orbit",
+    "queries": 1,
+    "keys": [
+      "b7"
+    ]
+  },
+  {
+    "turnId": "t21",
+    "channel": "Call",
+    "startMs": 120000,
+    "endMs": 124000,
+    "text": "How deep is the ocean?",
+    "tag": "fern",
+    "queries": 1,
+    "keys": []
+  },
+  {
+    "turnId": "t22",
+    "channel": "Call",
+    "startMs": 126000,
+    "endMs": 130000,
+    "text": "What causes thunder?",
+    "tag": "fern",
+    "queries": 1,
+    "keys": []
+  },
+  {
+    "turnId": "t23",
+    "channel": "Call",
+    "startMs": 132000,
+    "endMs": 136000,
+    "text": "Who wrote Hamlet?",
+    "tag": "fern",
+    "queries": 1,
+    "keys": []
+  },
+  {
+    "turnId": "t24",
+    "channel": "Call",
+    "startMs": 138000,
+    "endMs": 142000,
+    "text": "How do plants grow?",
+    "tag": "fern",
+    "queries": 1,
+    "keys": []
+  },
+  {
+    "turnId": "t25",
+    "channel": "Call",
+    "startMs": 144000,
+    "endMs": 148000,
+    "text": "What is the capital of Peru?",
+    "tag": "fern",
+    "queries": 1,
+    "keys": []
+  },
+  {
+    "turnId": "t26",
+    "channel": "Call",
+    "startMs": 150000,
+    "endMs": 154000,
+    "text": "Okay.",
+    "tag": "fern",
+    "queries": 0,
+    "keys": []
+  },
+  {
+    "turnId": "t27",
+    "channel": "Call",
+    "startMs": 156000,
+    "endMs": 160000,
+    "text": "I would like to",
+    "tag": "fern",
+    "queries": 0,
+    "keys": []
+  },
+  {
+    "turnId": "t28",
+    "channel": "Call",
+    "startMs": 162000,
+    "endMs": 166000,
+    "text": "Right.",
+    "tag": "fern",
+    "queries": 0,
+    "keys": []
+  },
+  {
+    "turnId": "t29",
+    "channel": "Mic",
+    "startMs": 168000,
+    "endMs": 172000,
+    "text": "What is a cache?",
+    "tag": "fern",
+    "queries": 0,
+    "keys": []
+  },
+  {
+    "turnId": "t30",
+    "channel": "Mic",
+    "startMs": 174000,
+    "endMs": 178000,
+    "text": "I used a message queue.",
+    "tag": "fern",
+    "queries": 0,
+    "keys": []
+  }
+]

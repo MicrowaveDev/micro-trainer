@@ -11,3 +11,5 @@ dist/
 *.bin
 *.sqlite*
 transcript.jsonl
+/.workers/
+/src-tauri/gen/
