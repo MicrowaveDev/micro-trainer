@@ -27,8 +27,12 @@ try {
               demo: location.hash === "#demo",
             };
           if (cmd === "load") return cards;
-          if (cmd === "recover") return [];
+          if (cmd === "recover") {
+            window.recoveryRoot = args.root;
+            return [];
+          }
           if (cmd === "start") {
+            if (window.rejectStart) throw new Error("Mock start rejected");
             window.options = args.options;
             const sessionId = String(++n);
             window.frame = {
@@ -384,9 +388,52 @@ try {
   });
   await toggle.click();
   await page.getByText(/Disk full/).waitFor();
+  // Simulate an interrupted capture with mock IPC only.
+  await page.evaluate(() => (location.hash = ""));
+  await page.reload();
+  await page.getByText("Sample library · 52 cards").waitFor();
+  const archive = "/temporary/Custom archive";
+  await button("Settings").click();
+  await page.getByLabel("Interview folder").fill(archive);
+  await gpt.check();
+  await page.getByLabel("OpenAI API key").fill("mock-recovery-key");
+  await button("Done").click();
+  await consent.check();
+  await page.evaluate(() => (window.rejectStart = true));
+  await toggle.click();
+  await page
+    .getByRole("alert")
+    .getByText(/Mock start rejected/)
+    .waitFor();
+  assert.equal(
+    await page.evaluate(() => localStorage.interviews),
+    "/temporary/Micro Trainer/Interviews",
+  );
+  await page.evaluate(() => (window.rejectStart = false));
+  await toggle.click();
+  await page.getByText("Question 1", { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => ({ ...localStorage })), {
+    theme: "dark",
+    font: "18",
+    topic: "",
+    language: "ru",
+    interviews: archive,
+  });
+  await page.reload();
+  await page.getByText(archive, { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.recoveryRoot), archive);
+  assert.deepEqual(await page.evaluate(() => window.commands), [
+    "init",
+    "recover",
+  ]);
+  assert(!(await consent.isChecked()));
+  assert(await toggle.isDisabled());
+  await button("Settings").click();
+  assert(!(await gpt.isChecked()));
+  assert.equal(await page.getByLabel("OpenAI API key").count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    "Mock IPC UI passed: pin, history, library, stale event, saved, disk failure",
+    "Mock IPC UI passed: pin, history, library, stale event, saved, disk failure, recovery after reload",
   );
 } finally {
   await browser.close();
