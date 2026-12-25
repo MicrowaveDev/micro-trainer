@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
@@ -211,6 +211,7 @@ function App() {
         : field,
   ]);
   function chooseStyle(next: Selection) {
+    if (live.current) positions.current[positionKey] = live.current.scrollTop;
     hold(id);
     selectStyle({ ...styles, [styleKey]: next });
   }
@@ -305,7 +306,7 @@ function App() {
   useEffect(() => {
     if (!settings && !tab && last) read(last.turnId + ":" + last.revision);
   }, [settings, tab, last?.turnId, last?.revision]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (settings || tab) return;
     if (live.current)
       live.current.scrollTop = positions.current[positionKey] ?? 0;
@@ -1032,10 +1033,10 @@ function App() {
       <div className="workspace" hidden={settings}>
         <nav aria-label="Interview views">
           <button aria-pressed={!tab} onClick={() => show(0)}>
-            Live{" "}
-            {tab && last && seen !== last.turnId + ":" + last.revision
-              ? "●"
-              : ""}
+            Live
+            {!!tab && last && seen !== last.turnId + ":" + last.revision && (
+              <span className="unread">●</span>
+            )}
           </button>
           <button aria-pressed={!!tab} onClick={() => show(1)}>
             All Q&amp;A{" "}
