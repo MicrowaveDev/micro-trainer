@@ -191,15 +191,11 @@ try {
   assert.equal(await page.locator(".workspace .pick").count(), 2);
   const indicator = page.getByTestId("audio-mode");
   assert.equal(await indicator.count(), 0);
-  const setMode = async (value, expected) => {
-    await button("Settings").click();
-    await page.getByTestId("section-audio").click();
-    await choose("Audio input", value);
-    await button("Done").click();
-    if (expected) assert.equal(await indicator.textContent(), expected);
-    else assert.equal(await indicator.count(), 0);
-  };
   const choose = async (label, value) => {
+    if (label === "Audio input") {
+      await button("Settings").click();
+      await page.getByTestId("section-audio").click();
+    }
     await button(label).click();
     if (label === "Audio input" || label === "Library source") {
       const count = label === "Audio input" ? 3 : 5;
@@ -211,6 +207,7 @@ try {
       await shot(label === "Audio input" ? "mode" : "library-source");
     }
     await page.getByRole("dialog").getByRole("button", { name: value }).click();
+    if (label === "Audio input") await button("Done").click();
   };
   const fits = async () =>
     assert.deepEqual(
@@ -226,7 +223,8 @@ try {
       ),
       [],
     );
-  await setMode(/Demo/, "Demo");
+  await choose("Audio input", /Demo/);
+  assert.equal(await indicator.textContent(), "Demo");
   await shot("demo");
   await button("All Q&A").click();
   await shot("browse");
@@ -244,7 +242,8 @@ try {
   await fits();
   await shot("narrow");
   await choose("Company, role or topic", /All topics/);
-  await setMode(/System audio/, null);
+  await choose("Audio input", /System audio/);
+  assert.equal(await indicator.count(), 0);
   assert.equal(await toggle.textContent(), "Start without transcription");
   assert(await toggle.isDisabled());
   await fits();
@@ -344,11 +343,13 @@ try {
   assert(await toggle.isEnabled());
   await page.getByText("Ready to start").waitFor();
   await shot("ready");
-  await setMode(/WAV replay/, "WAV replay");
+  await choose("Audio input", /WAV replay/);
+  assert.equal(await indicator.textContent(), "WAV replay");
   await shot("replay-mode");
   assert(await toggle.isDisabled());
   assert.equal(await toggle.textContent(), "Play replay");
-  await setMode(/System audio/, null);
+  await choose("Audio input", /System audio/);
+  assert.equal(await indicator.count(), 0);
   assert(!(await consent.isChecked()));
   await button("Settings").click();
   await shot("settings");
@@ -380,7 +381,8 @@ try {
   assert(await toggle.isDisabled());
   await page.getByLabel(/Send Call and typed/).check();
   assert(await toggle.isEnabled());
-  await setMode(/Demo/, "Demo");
+  await choose("Audio input", /Demo/);
+  assert.equal(await indicator.textContent(), "Demo");
   assert(await toggle.isDisabled());
   await page.evaluate(() => (location.hash = "demo"));
   await page.reload();
