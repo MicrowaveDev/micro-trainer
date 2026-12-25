@@ -224,12 +224,6 @@ try {
       .evaluate((el) => el.scrollWidth <= el.clientWidth),
   );
 
-  await button("All Q&A").click();
-  await button("Review permissions").click();
-  const consent = page.getByLabel(/Everyone agrees/);
-  await consent.check();
-  assert(await toggle.isEnabled());
-  await shot("manual");
   const section = (name) => page.getByTestId("section-" + name);
   const expand = async (name) => {
     await section(name).click();
@@ -272,6 +266,12 @@ try {
   await page.getByRole("dialog").waitFor();
   await page.keyboard.press("Escape");
   await button("Done").click();
+  await button("All Q&A").click();
+  await button("Review permissions").click();
+  const consent = page.getByLabel(/Everyone agrees/);
+  await consent.check();
+  assert(await toggle.isEnabled());
+  await shot("manual");
   await button("Set up speech recognition →").click();
   await page.locator("#whisper:focus").waitFor();
   const help = button("Speech model details");
