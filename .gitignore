@@ -1,0 +1,13 @@
+.DS_Store
+target/
+node_modules/
+dist/
+.env*
+!.env.example
+.local/
+*.wav
+*.flac
+*.gguf
+*.bin
+*.sqlite*
+transcript.jsonl
