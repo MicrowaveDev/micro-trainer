@@ -298,6 +298,25 @@ try {
           .evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
       );
       await shot("speech-" + colorScheme + "-" + width);
+      await button("Speech model details").hover();
+      const tip = page.getByRole("tooltip");
+      await tip.waitFor();
+      assert(
+        await tip.evaluate((el) => {
+          const style = getComputedStyle(el);
+          const box = el.getBoundingClientRect();
+          const rgb = style.backgroundColor.match(/\d+/g).map(Number);
+          return (
+            rgb.slice(0, 3).every((channel) => channel < 80) &&
+            style.borderTopStyle === "solid" &&
+            box.left >= 0 &&
+            box.right <= innerWidth &&
+            box.bottom <= innerHeight
+          );
+        }),
+      );
+      await shot("hint-" + colorScheme + "-" + width);
+      await page.keyboard.press("Escape");
       await section("speech").click();
     }
   }
@@ -325,8 +344,15 @@ try {
   await help.click();
   await page.getByRole("tooltip").waitFor();
   await page.keyboard.press("Escape");
-  await selectPath("Choose file · Speech model", "/mock/model.bin");
+  const longModelPath = "/mock/" + "long-folder".repeat(12) + "/model.bin";
+  await selectPath("Choose file · Speech model", longModelPath);
   await selectPath("Change · Speech model", null);
+  await help.hover();
+  const pathTip = page.getByRole("tooltip");
+  await pathTip.waitFor();
+  assert((await pathTip.textContent()).includes(longModelPath));
+  assert(await pathTip.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await page.keyboard.press("Escape");
   await page.getByText("model.bin", { exact: true }).waitFor();
   await button("Clear files").click();
   await selectPath("Choose file · Speech model", "/mock/model.bin");
