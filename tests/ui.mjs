@@ -17,6 +17,7 @@ try {
       let n = 0;
       window.commands = [];
       window.__TAURI_INTERNALS__ = {
+        transformCallback: () => 1,
         invoke: async (cmd, args) => {
           window.commands.push(cmd === "control" ? args.action : cmd);
           if (cmd === "init")
@@ -26,6 +27,28 @@ try {
               speech: true,
               demo: location.hash === "#demo",
             };
+          if (cmd === "speech_files") {
+            if (location.hash === "#damaged")
+              throw "Speech files missing or damaged. Download again.";
+            return JSON.parse(sessionStorage.models ?? "null");
+          }
+          if (cmd === "install_speech") {
+            args.progress.onmessage(75000000);
+            return new Promise((resolve, reject) => {
+              window.cancel = () => reject("Download cancelled");
+              window.damage = () => reject("Checksum mismatch");
+              window.complete = () => {
+                const pair = {
+                  model: "/fake/base.bin",
+                  silero: "/fake/silero.bin",
+                };
+                sessionStorage.models = JSON.stringify(pair);
+                resolve(pair);
+              };
+            });
+          }
+          if (cmd === "forget_speech") delete sessionStorage.models;
+          if (cmd === "cancel_speech") window.cancel();
           if (cmd === "choose_path") {
             window.folderDialog = args.folder;
             return window.selection ?? null;
@@ -62,7 +85,8 @@ try {
               });
               window.frame.sequence++;
             };
-            window.add(1);
+            if (args.options.mode === "typed") window.frame.status = "Typing";
+            else window.add(1);
             return sessionId;
           }
           if (cmd === "local_styles") {
@@ -77,7 +101,17 @@ try {
             });
           }
           if (cmd === "snapshot") return structuredClone(window.frame);
+          if (cmd === "control" && args.action === "ask") {
+            window.lastQuestion = args.data;
+            if (window.frame.status === "Typing") window.add(1);
+          }
           if (cmd === "control" && args.action === "stop") {
+            if (window.frame.status === "Typing") {
+              window.frame.status = "Idle";
+              window.frame.turns = [];
+              window.frame.sequence++;
+              return;
+            }
             window.frame.sequence++;
             window.frame.status = n === 1 ? "Saved" : "Partial";
             if (n === 2) window.frame.error = "Disk full";
@@ -170,13 +204,11 @@ try {
         ),
     );
   };
-  await checkRecordingConsent();
+  const prepareCall = async () =>
+    button("Record without transcription").click();
+  assert.equal(await toggle.count(), 0);
+  assert.equal(await page.locator(".workspace .pick").count(), 0);
   await shot("setup");
-  assert(
-    await page
-      .locator(".bar .tag span")
-      .evaluate((el) => el.scrollWidth <= el.clientWidth),
-  );
   await page.emulateMedia({ colorScheme: "dark" });
   await page.locator("html[data-theme=dark]").waitFor();
   await checkContrast();
@@ -214,11 +246,13 @@ try {
   await button("Live").click();
   await page.emulateMedia({ colorScheme: "light" });
   await page.locator("html[data-theme=light]").waitFor();
+  await prepareCall();
   assert.equal(await toggle.textContent(), "Start without transcription");
   assert(await toggle.isDisabled());
   assert(!(await page.getByLabel(/All agree/).isChecked()));
   assert.deepEqual(await page.evaluate(() => window.commands), [
     "init",
+    "speech_files",
     "recover",
   ]);
   await page
@@ -235,7 +269,7 @@ try {
     }
     await button(label).click();
     if (label === "Audio input" || label === "Library source") {
-      const count = label === "Audio input" ? 3 : 5;
+      const count = label === "Audio input" ? 4 : 6;
       const options = page.locator("dialog[open] .options");
       assert.equal(await options.getByRole("button").count(), count);
       assert(
@@ -280,14 +314,20 @@ try {
   await shot("narrow");
   await checkTabHover(360);
   await choose("Company, role or topic", /All topics/);
-  await choose("Audio input", /System audio/);
+  await choose("Audio input", /Listen to the call/);
   assert.equal(await indicator.count(), 0);
+  await button("Live").click();
+  await page.mouse.move(1, 1);
+  await shot("welcome-small");
+  await prepareCall();
   assert.equal(await toggle.textContent(), "Start without transcription");
   assert(await toggle.isDisabled());
-  await fits();
+  await button("Back").click();
+  await prepareCall();
+  await checkRecordingConsent();
+  await button("All Q&A").click();
   await shot("permissions");
   await button("Live").click();
-  await checkRecordingConsent();
   await shot("setup-small");
   await fits();
   assert(
@@ -382,6 +422,7 @@ try {
           .evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
       );
       await shot("speech-" + colorScheme + "-" + width);
+      await page.locator("#advanced summary").click();
       await button("Speech model details").hover();
       const tip = page.getByRole("tooltip");
       await tip.waitFor();
@@ -401,6 +442,7 @@ try {
       );
       await shot("hint-" + colorScheme + "-" + width);
       await page.keyboard.press("Escape");
+      await page.locator("#advanced summary").click();
       await section("speech").click();
     }
   }
@@ -416,7 +458,8 @@ try {
   assert(await toggle.isEnabled());
   await shot("manual");
   await button("Set up speech recognition →").click();
-  await page.locator("#whisper:focus").waitFor();
+  await page.locator("#download:focus").waitFor();
+  await page.locator("#advanced summary").click();
   const help = button("Speech model details");
   await help.hover();
   await page.getByRole("tooltip").waitFor();
@@ -439,6 +482,7 @@ try {
   await page.keyboard.press("Escape");
   await page.getByText("model.bin", { exact: true }).waitFor();
   await button("Clear files").click();
+  await page.locator("#advanced summary").click();
   await selectPath("Choose file · Speech model", "/mock/model.bin");
   await button("Done").click();
   assert(await toggle.isDisabled());
@@ -464,7 +508,7 @@ try {
   await shot("replay-mode");
   assert(await toggle.isDisabled());
   assert.equal(await toggle.textContent(), "Play replay");
-  await choose("Audio input", /System audio/);
+  await choose("Audio input", /Listen to the call/);
   assert.equal(await indicator.count(), 0);
   assert(!(await consent.isChecked()));
   await button("Settings").click();
@@ -509,6 +553,7 @@ try {
   assert(await toggle.isEnabled());
   assert.deepEqual(await page.evaluate(() => window.commands), [
     "init",
+    "speech_files",
     "recover",
   ]);
   await page.setViewportSize({ width: 440, height: 540 });
@@ -783,6 +828,7 @@ try {
   await page.waitForFunction(
     () => window.recoveryRoot === "/temporary/Micro Trainer/Interviews",
   );
+  await prepareCall();
   const archive = "/temporary/Custom archive";
   await button("Settings").click();
   await expand("audio");
@@ -820,8 +866,10 @@ try {
   assert.equal(await page.evaluate(() => window.recoveryRoot), archive);
   assert.deepEqual(await page.evaluate(() => window.commands), [
     "init",
+    "speech_files",
     "recover",
   ]);
+  await prepareCall();
   assert(!(await consent.isChecked()));
   assert(await toggle.isDisabled());
   await button("Settings").click();
@@ -884,10 +932,195 @@ try {
   assert.equal(await page.getByLabel("OpenAI API key").inputValue(), "");
   assert.deepEqual(await page.evaluate(() => window.commands), [
     "init",
+    "speech_files",
     "recover",
     "load",
     "load",
   ]);
+  await page.evaluate(() => {
+    localStorage.clear();
+    location.hash = "";
+  });
+  await page.reload();
+  await page.getByTestId("source-summary").click();
+  await page.locator("#library .pick:focus").waitFor();
+  await button("Done").click();
+  await page.getByTestId("try").click();
+  const question = page.getByLabel("Question", { exact: true });
+  await page.getByText("Text only · No recording").waitFor();
+  assert.equal(await question.inputValue(), "What is a cache?");
+  await page.waitForFunction(() => window.commands.includes("snapshot"));
+  await question.press("Enter");
+  await page.locator(".reading article").waitFor();
+  assert.equal(
+    await page.evaluate(() => window.lastQuestion),
+    "What is a cache?",
+  );
+  assert(
+    await page.evaluate(
+      () =>
+        window.options.mode === "typed" &&
+        !window.options.key &&
+        !window.options.root &&
+        !window.options.model &&
+        !window.options.gpt &&
+        !localStorage.interviews,
+    ),
+  );
+  await toggle.click();
+  await button("Try without recording").waitFor();
+  assert.equal(await page.evaluate(() => localStorage.language), "auto");
+  await choose("Audio input", /Type questions/);
+  await button("Start typing").waitFor();
+  await page.getByTestId("source-summary").click();
+  await page.locator("#library .pick:focus").waitFor();
+  await button("Library source").click();
+  assert.equal(await button("Record only").count(), 0);
+  await button("Ask GPT directly").click();
+  const allowDirect = page.getByRole("switch", {
+    name: "Allow direct GPT this session",
+  });
+  assert(!(await allowDirect.isChecked()));
+  assert.equal(await gpt.count(), 0);
+  await button("Done").click();
+  assert(await toggle.isDisabled());
+  await button("Review GPT access").click();
+  await allowDirect.click();
+  await page.getByLabel("OpenAI API key").fill("mock-direct");
+  await button("Done").click();
+  await page.getByTestId("input-summary").click();
+  await page.locator("#audio .pick:focus").waitFor();
+  await button("Audio input").click();
+  await button("Listen to the call").click();
+  await button("Audio input").click();
+  await button("Type questions").click();
+  await button("Done").click();
+  await button("Review GPT access").click();
+  await allowDirect.click();
+  assert.equal(await page.getByLabel("OpenAI API key").inputValue(), "");
+  await page.getByLabel("OpenAI API key").fill("mock-direct");
+  const matrix = async (name) => {
+    for (const width of [360, 440]) {
+      await page.setViewportSize({ width, height: width === 360 ? 460 : 540 });
+      for (const colorScheme of ["dark", "light"]) {
+        await page.emulateMedia({ colorScheme });
+        await page.locator("html[data-theme=" + colorScheme + "]").waitFor();
+        await fits();
+        await shot(name + "-" + colorScheme + "-" + width);
+      }
+    }
+  };
+  await matrix("direct");
+  await button("Done").click();
+  await matrix("typed");
+  await toggle.click();
+  await page.getByText("Text only · No recording").waitFor();
+  assert(
+    await page.evaluate(
+      () =>
+        window.options.directConsent &&
+        !window.options.gpt &&
+        !window.options.translator &&
+        window.options.provider === "direct" &&
+        window.options.key === "mock-direct" &&
+        !JSON.stringify(localStorage).includes("mock-direct"),
+    ),
+  );
+  assert.equal(await page.getByRole("meter").count(), 0);
+  await matrix("direct-empty");
+  await page.evaluate(() => {
+    window.frame.turns = [
+      {
+        turnId: "text",
+        revision: 1,
+        text: "What is a cache?",
+        result: "GPT",
+        language: "en",
+        cards: [],
+        suggestion: {
+          answer: "A cache stores reusable results.",
+          senior: "Caching reduces latency but risks stale results.",
+          example: "Imagine a store caching its catalog.",
+        },
+      },
+    ];
+    window.frame.sequence++;
+  });
+  await page.getByText("GPT · EN").waitFor();
+  await matrix("direct-answer");
+  await page.evaluate(() => {
+    window.frame.turns[0] = {
+      turnId: "text",
+      revision: 2,
+      text: "What is a cache?",
+      result: "GPT timed out",
+      cards: [],
+    };
+    window.frame.sequence++;
+  });
+  await page.getByText("GPT timed out").waitFor();
+  assert.equal(await page.locator(".reading article").count(), 0);
+  await toggle.click();
+  await button("Review GPT access").click();
+  assert(!(await allowDirect.isChecked()));
+  await page.reload();
+  await matrix("onboarding");
+  await button("Set up speech").click();
+  assert(
+    !(await page.evaluate(() => window.commands.includes("install_speech"))),
+  );
+  await button("Download & set up").click();
+  await page.getByText("50% downloaded").waitFor();
+  await matrix("download");
+  await button("Cancel").click();
+  await page.getByText("Download cancelled").waitFor();
+  await button("Retry download").click();
+  await page.evaluate(() => window.damage());
+  await page.getByText("Checksum mismatch").waitFor();
+  await page.mouse.move(1, 1);
+  await matrix("retry");
+  await button("Retry download").click();
+  await page.evaluate(() => window.complete());
+  await page.getByText("Installed · Ready offline").waitFor();
+  await page.reload();
+  await button("Start session").waitFor();
+  await matrix("prepared");
+  await button("Settings").click();
+  await expand("speech");
+  await button("Remove downloaded models").click();
+  await button("Download & set up").waitFor();
+  await page.reload();
+  await button("Record without transcription").waitFor();
+  await page.evaluate(() => (location.hash = "damaged"));
+  await page.reload();
+  await button("Set up speech").click();
+  await page.getByText(/Speech files missing/).waitFor();
+  await button("Retry download").waitFor();
+  assert(
+    !(await page.evaluate(() => window.commands.includes("install_speech"))),
+  );
+  const fractional = await browser.newPage({
+    viewport: { width: 360, height: 460 },
+    deviceScaleFactor: 1.5,
+  });
+  await fractional.addInitScript(
+    () =>
+      (window.__TAURI_INTERNALS__ = {
+        invoke: async (cmd) =>
+          cmd === "init" ? { speech: true, cards: [], root: "" } : null,
+      }),
+  );
+  await fractional.goto(server.resolvedUrls.local[0]);
+  await fractional.getByTestId("try").waitFor();
+  assert.equal(
+    await fractional
+      .locator("nav > button")
+      .first()
+      .evaluate((el) => getComputedStyle(el).boxShadow),
+    "none",
+  );
+  await fractional.screenshot({ path: ".local/fractional.png" });
+  await fractional.close();
   assert.deepEqual(errors, []);
   console.log(
     "Mock IPC UI passed: pin, history, library, stale event, saved, disk failure, recovery after reload",

@@ -1,12 +1,17 @@
 # Interview window
 
-A normal launch opens **Call + Mic** with recording disabled. No device discovery or recording begins on launch. Confirm the meeting rules and everyone’s consent before pressing Start. The default library contains sample cards. Without a local speech model, automatic transcription is off. Type questions manually or configure Whisper and Silero in Settings.
+A first-time user can try a sample answer or prepare a call without opening a device, creating recording files or sending a paid request on launch.
 
-The setup screen keeps topic and language together. Choose audio in **Settings → Audio & recording** and the source of answers in **Settings → Question library**. Demo and WAV replay show a mode label beside the tabs. Choose **Recording folder** under **Audio & recording** to review the destination and sync warning. Live requires explicit consent for recording system audio and the microphone and for using assistance. If no folder is configured, the setup prompt opens the folder control. Ready means the required fields are filled. Rust checks the actual models and devices at startup. Changing input clears recording and external processing permissions and the GPT key. It never starts capture.
+- **Set up speech** opens Speech recognition. Review the source and size, then choose **Download & set up**. Cancel or retry there. The installer verifies both files and loads them together before reporting success. **Advanced** accepts trusted local files. A verified installation skips this first screen on subsequent launches.
+- **Try without recording** starts a temporary English sample session with an editable question. Enter submits it. Stop restores the original setup, language and topic without carrying over permissions.
+- **Record without transcription** opens a separate preparation step. Back returns to the first screen. Review topic, language and consent before starting. The microphone and all system sound are recorded even when transcription is off.
+
+Choose **Settings → Question input** independently of **Answer source**. Click the source beside the tabs to change it. Local JSON includes a copyable example. Memora browse provides All Q&A, while search needs separate consent. **Ask GPT directly** skips library search and local translation. Enter your own session key and opt in after reviewing the cost and question scope. Changing the source or input clears the key and permissions. Review the destination and sync warning under **Question input → Recording folder**. A missing requirement opens its corresponding control.
 
 | Input | Action | Saved audio |
 | --- | --- | --- |
-| Live session | Start without transcription, Start session with models, or Record with Record only | System sound and microphone |
+| Type questions | Start typing, or Browse library for browse-only | None |
+| Listen to the call | Start without transcription, Start session with models, or Record with Record only | System sound and microphone |
 | Demo | Start demo | Synthetic tracks with scripted questions |
 | WAV replay | Play replay | Local Call.wav and Mic.wav from the chosen folder |
 
@@ -28,7 +33,7 @@ Use **1** for Simple, **2** for Senior and **3** for Example outside text fields
 
 - A prepared card uses its original `answer` (or `body`) as Simple and two optional string fields `senior` and `example`. See the first eight [sample cards](../contracts/cards.json). The controls appear only for three complete, distinct texts. All Q&A keeps the original. Russian translations use the separate translation setting.
 - A plain card appears immediately. For optional local rewriting, enable **Generate answer styles** in **Settings → AI assistance** and enter an installed [cloud-disabled Ollama](../crates/translation/README.md) tag. Press **Generate styles** on the desired card. Only the displayed answer is supplied to that daemon. **Original** stays selected when results arrive. Rewrites remain in memory for that session, question revision and match. They never update the source library.
-- On a successful search miss, explicitly enabled GPT can return all three formulations in one question-only request. No card, audio, biography or history accompanies the question. A refusal or failure does not trigger a retry. Check generated text before relying on it. Distinct wording does not guarantee factual accuracy.
+- Direct GPT or the optional GPT fallback after a successful search miss can return all three formulations in one question-only request. No card, audio, biography or history accompanies the question. A refusal or failure does not trigger a retry. Check generated text before relying on it. Distinct wording does not guarantee factual accuracy.
 
 ## Navigation and privacy
 

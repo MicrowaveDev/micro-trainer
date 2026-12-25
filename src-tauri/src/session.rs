@@ -18,11 +18,12 @@ use std::{
 use uuid::Uuid;
 
 #[derive(Clone, Deserialize, Default)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Options {
     pub root: PathBuf,
     pub language: String,
     gpt: bool,
+    direct_consent: bool,
     key: String,
     pub translator: String,
     mode: String,
@@ -30,6 +31,7 @@ pub struct Options {
     consent: bool,
     mic: Option<String>,
     model: String,
+    managed_speech: bool,
     silero: String,
     replay: PathBuf,
     provider: String,
@@ -69,13 +71,20 @@ pub enum Command {
 }
 impl Hub {
     pub fn start(&mut self, opts: Options) -> Result<String, String> {
-        if opts.gpt && opts.key.trim().is_empty() {
+        let direct = opts.provider == "direct";
+        if direct != opts.direct_consent || (direct && opts.gpt) {
+            return Err("Confirm direct GPT for this session".into());
+        }
+        if opts.mode == "typed" && opts.provider == "off" {
+            return Err("Choose an answer source".into());
+        }
+        if (direct || opts.gpt) && opts.key.trim().is_empty() {
             return Err("OpenAI API key required for GPT".into());
         }
         if self.busy() {
             return Err("Already running".into());
         }
-        if !opts.root.is_absolute() {
+        if opts.mode != "typed" && !opts.root.is_absolute() {
             return Err("Choose an absolute archive folder".into());
         }
         if opts.mode == "device" && !opts.consent {
@@ -83,7 +92,7 @@ impl Hub {
         }
         let lib = match opts.provider.as_str() {
             "fixture" => fixture(),
-            "off" => Library {
+            "off" | "direct" => Library {
                 client: None,
                 cards: Arc::new(vec![]),
             },
@@ -159,6 +168,27 @@ struct Job {
     reason: Option<String>,
     network_down: Arc<AtomicBool>,
 }
+#[cfg(not(test))]
+use mt_gpt_fallback::answer as generate;
+#[cfg(test)]
+fn generate(
+    question: &str,
+    language: &str,
+    key: &str,
+) -> Result<Option<mt_gpt_fallback::Formulations>, String> {
+    if (question, language, key) == ("What is a cache?", "en", "synthetic") {
+        return Ok(Some(mt_gpt_fallback::Formulations {
+            simple: "A cache reuses results.".into(),
+            senior: "Reusing results trades freshness for speed.".into(),
+            example: "Suppose a shop caches prices for one minute.".into(),
+        }));
+    }
+    assert_eq!(
+        (question, language, key),
+        ("Расскажите о себе", "ru", "synthetic")
+    );
+    Ok(None)
+}
 fn err(e: impl ToString) -> String {
     e.to_string()
 }
@@ -233,6 +263,18 @@ impl Job {
         self.stop.requested()
     }
     fn run(&mut self, id: &str) -> Result<(), String> {
+        if self.opts.mode == "typed" {
+            self.update(|s| s["status"] = json!("Typing"));
+            while !self.stopped() {
+                self.commands(None, true)?;
+                thread::sleep(Duration::from_millis(15));
+            }
+            self.update(|s| {
+                s["turns"] = json!([]);
+                s["status"] = json!("Idle");
+            });
+            return Ok(());
+        }
         let mut files = match self.opts.mode.as_str() {
             "replay" => Some([
                 wav(self.opts.replay.join("Call.wav"))?,
@@ -242,6 +284,9 @@ impl Job {
             _ => return Err("Unknown input".into()),
         };
         let decoder = if self.opts.mode != "demo" && !self.opts.model.is_empty() {
+            if self.opts.managed_speech {
+                crate::models::verify_selection(&self.opts.model, &self.opts.silero)?;
+            }
             Some(decoder(
                 Speech::load_language(&self.opts.model, &self.opts.silero, &self.opts.language)?,
                 self.tx.clone(),
@@ -350,11 +395,11 @@ impl Job {
                         let text = v["text"].as_str().unwrap();
                         let query = should_query(v["channel"].as_str().unwrap(), text);
                         v["revision"] = json!(1);
-                        self.turn(&mut a, v, query, true)?;
+                        self.turn(Some(&mut a), v, query, true)?;
                         index += 1;
                     }
                 }
-                self.commands(&mut a, true)?;
+                self.commands(Some(&mut a), true)?;
                 if now >= sync {
                     a.checkpoint("Recording").map_err(err)?;
                     sync = now + 2000
@@ -409,7 +454,7 @@ impl Job {
                 self.reason = Some("Transcript incomplete".into())
             }
         }
-        if let Err(e) = self.commands(&mut a, false) {
+        if let Err(e) = self.commands(Some(&mut a), false) {
             self.reason = Some(e)
         }
         let outcome = a.finish(self.reason.clone());
@@ -514,13 +559,17 @@ impl Job {
         }
         Ok(())
     }
-    fn commands(&mut self, a: &mut Archive, live: bool) -> Result<(), String> {
+    fn commands(&mut self, mut a: Option<&mut Archive>, live: bool) -> Result<(), String> {
         while let Ok(cmd) = self.rx.try_recv() {
             match cmd {
                 Command::Speech(Err(e)) => self.reason = Some(e),
                 Command::Speech(Ok(turns)) => {
                     for t in turns {
-                        self.turn(a,json!({"turnId":t.turn_id,"revision":t.revision,"channel":t.channel,"startMs":t.start_ms,"endMs":t.end_ms,"text":t.text}),t.query,live)?;
+                        let row = json!({
+                            "turnId":t.turn_id,"revision":t.revision,"channel":t.channel,
+                            "startMs":t.start_ms,"endMs":t.end_ms,"text":t.text
+                        });
+                        self.turn(a.as_deref_mut(), row, t.query, live)?;
                     }
                 }
                 Command::Ask(text) if live => {
@@ -529,12 +578,20 @@ impl Job {
                         .unwrap()
                         .last()
                         .cloned();
-                    if let Some(t) = previous.filter(|t| text.is_empty() || t["text"] == text) {
-                        if t["result"] == "Skipped" {
-                            self.turn(a, t, true, true)?
+                    if let Some(mut t) = previous.filter(|t| text.is_empty() || t["text"] == text) {
+                        if t["result"] != "Skipped" { continue; }
+                        if self.opts.provider == "direct" {
+                            if text.is_empty() { continue; }
+                            t["manual"] = json!(true);
                         }
+                        self.turn(a.as_deref_mut(), t, true, true)?;
                     } else if !text.is_empty() {
-                        self.turn(a,json!({"turnId":Uuid::new_v4().to_string(),"revision":1,"channel":"Call","manual":true,"text":text,"startMs":self.ms(),"endMs":self.ms()}),true,true)?;
+                        let submitted = json!({
+                            "turnId":Uuid::new_v4().to_string(),"revision":1,
+                            "channel":"Call","manual":true,"text":text,
+                            "startMs":self.ms(),"endMs":self.ms()
+                        });
+                        self.turn(a.as_deref_mut(), submitted, true, true)?;
                     }
                 }
                 Command::Pending(id, rev) if live => self.update(|s| {
@@ -573,6 +630,7 @@ impl Job {
                     }
                 }),
                 Command::Shown(id, rev, i, field) => {
+                    let Some(a) = a.as_deref_mut() else { continue };
                     let s = self.state.lock().unwrap();
                     if let Some(card) = s["turns"]
                         .as_array()
@@ -611,7 +669,7 @@ impl Job {
     }
     fn turn(
         &mut self,
-        a: &mut Archive,
+        a: Option<&mut Archive>,
         mut t: Value,
         query: bool,
         live: bool,
@@ -633,7 +691,7 @@ impl Job {
             return Ok(());
         }
         if t.get("result").is_none() && t["manual"] != true {
-            a.turn(&json!({"turnId":t["turnId"],"revision":t["revision"],"channel":t["channel"],"startMs":t["startMs"],"endMs":t["endMs"],"text":t["text"]})).map_err(err)?
+            a.ok_or("Unexpected speech")?.turn(&json!({"turnId":t["turnId"],"revision":t["revision"],"channel":t["channel"],"startMs":t["startMs"],"endMs":t["endMs"],"text":t["text"]})).map_err(err)?
         }
         if t["channel"] != "Call" {
             return Ok(());
@@ -646,17 +704,22 @@ impl Job {
         } else {
             "en"
         };
-        let gpt_key = (self.opts.gpt && (self.opts.mode != "demo" || t["manual"] == true))
-            .then(|| self.opts.key.clone());
+        let direct = self.opts.provider == "direct";
+        let eligible = t["manual"] == true
+            || (self.opts.mode != "demo" && (!direct || should_query("Call", &text)));
+        let gpt_key = ((self.opts.gpt || direct) && eligible).then(|| self.opts.key.clone());
         t["language"] = json!(target);
-        t["translated"] = json!(target == "ru");
+        t["translated"] = json!(!direct && target == "ru");
         let search = live
             && query
             && matches!(
                 self.opts.provider.as_str(),
                 "connected" | "fixture" | "import"
             );
-        t["result"] = json!(if search {
+        let ask_direct = direct && live && query && eligible;
+        t["result"] = json!(if ask_direct {
+            "Waiting for GPT…"
+        } else if search {
             "Searching…"
         } else if !query {
             "Skipped"
@@ -673,7 +736,7 @@ impl Job {
                 list.push(t)
             }
         });
-        if search {
+        if search || ask_direct {
             let lib = self.lib.clone();
             let tag = self.opts.tag.clone();
             let tx = self.tx.clone();
@@ -690,6 +753,15 @@ impl Job {
                             .iter()
                             .any(|v| v["turnId"] == id && v["revision"] == rev)
                 };
+                if ask_direct {
+                    let result = crate::fallback::direct(gpt_key.as_deref(), current, |key| {
+                        generate(&text, target, key)
+                    });
+                    if current() {
+                        let _ = tx.send(Command::Answer(id, rev, result));
+                    }
+                    return;
+                }
                 let search = |query: &str| {
                     if down.load(SeqCst) {
                         return Err("Search offline".into());
@@ -722,7 +794,7 @@ impl Job {
                     || {
                         let _ = tx.send(Command::Pending(id.clone(), rev));
                     },
-                    |key| mt_gpt_fallback::answer(&text, target, key),
+                    |key| generate(&text, target, key),
                 );
                 if current() {
                     let _ = tx.send(Command::Answer(id, rev, result));
@@ -740,7 +812,7 @@ mod tests {
         loop {
             let a = h.active.as_ref().unwrap();
             let s = a.snapshot.lock().unwrap().clone();
-            if s["status"] == status && (status == "Recording" || !h.busy()) {
+            if s["status"] == status && (matches!(status, "Recording" | "Typing") || !h.busy()) {
                 return s;
             }
             assert!(start.elapsed().as_secs() < 10, "{s}");
@@ -783,6 +855,146 @@ mod tests {
             .collect();
         assert!(pcm[640..1280].iter().all(|s| *s == 0));
         assert_eq!(pcm[1280..], tone(Channel::Call, 80, 40).samples);
+    }
+    #[test]
+    fn typed_is_memory_only() {
+        let d = tempfile::tempdir().unwrap();
+        let mut hub = Hub::default();
+        hub.start(Options {
+            mode: "typed".into(),
+            model: "invalid".into(),
+            provider: "fixture".into(),
+            root: d.path().into(),
+            ..Default::default()
+        })
+        .unwrap();
+        wait(&hub, "Typing");
+        hub.active
+            .as_ref()
+            .unwrap()
+            .commands
+            .send(Command::Ask("What is a cache?".into()))
+            .unwrap();
+        for _ in 0..100 {
+            if wait(&hub, "Typing")["turns"][0]["result"] == "Library" {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10))
+        }
+        assert_eq!(
+            wait(&hub, "Typing")["turns"][0]["cards"][0]["blockKey"],
+            "b0"
+        );
+        hub.stop();
+        assert_eq!(wait(&hub, "Idle")["turns"], json!([]));
+        assert_eq!(d.path().read_dir().unwrap().count(), 0);
+    }
+    #[test]
+    fn only_eligible_call_or_explicit_text_can_reach_direct_gpt() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = Archive::start(d.path(), "test", "", "demo").unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut job = Job {
+            opts: serde_json::from_value(json!({"provider":"direct","directConsent":true,
+                "mode":"replay","key":"synthetic"}))
+            .unwrap(),
+            lib: fixture(),
+            state: Arc::new(Mutex::new(json!({"turns":[],"sequence":0}))),
+            stop: StopSignal::default(),
+            tx,
+            rx,
+            start: Instant::now(),
+            cursor: [0; 2],
+            interview: Default::default(),
+            reason: None,
+            network_down: Default::default(),
+        };
+        let row = |id, channel, text| json!({"turnId":id,"channel":channel,"text":text,"revision":1,"startMs":0,"endMs":1});
+        job.turn(
+            Some(&mut a),
+            row("mic", "Mic", "What is a cache?"),
+            true,
+            true,
+        )
+        .unwrap();
+        assert_eq!(job.state.lock().unwrap()["turns"], json!([]));
+        job.turn(
+            Some(&mut a),
+            row("skip", "Call", "Расскажите о себе"),
+            false,
+            true,
+        )
+        .unwrap();
+        job.tx.send(Command::Ask(String::new())).unwrap();
+        job.commands(Some(&mut a), true).unwrap();
+        assert_eq!(job.state.lock().unwrap()["turns"][0]["result"], "Skipped");
+        job.tx
+            .send(Command::Ask("Расскажите о себе".into()))
+            .unwrap();
+        job.commands(Some(&mut a), true).unwrap();
+        assert_eq!(job.state.lock().unwrap()["turns"][0]["manual"], true);
+        job.turn(
+            Some(&mut a),
+            row("call", "Call", "What is a cache?"),
+            true,
+            true,
+        )
+        .unwrap();
+        for _ in 0..100 {
+            job.commands(Some(&mut a), true).unwrap();
+            if job.state.lock().unwrap()["turns"][1]["result"] == "GPT" {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10))
+        }
+        let response = job.state.lock().unwrap()["turns"][1].clone();
+        assert_eq!(response["result"], "GPT");
+        assert_eq!(response["cards"], json!([]));
+        assert_eq!(response["suggestion"]["answer"], "A cache reuses results.");
+        job.opts.mode = "demo".into();
+        job.turn(
+            Some(&mut a),
+            row("demo", "Call", "What is a cache?"),
+            true,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            job.state.lock().unwrap()["turns"][2]["result"],
+            "Search off"
+        );
+    }
+    #[test]
+    fn direct_needs_its_own_permission_and_bypasses_russian_translation() {
+        let mut hub = Hub::default();
+        let mut opts = Options {
+            mode: "typed".into(),
+            provider: "direct".into(),
+            ..Default::default()
+        };
+        assert!(hub.start(opts.clone()).is_err());
+        opts.direct_consent = true;
+        assert!(hub.start(opts.clone()).is_err());
+        opts.key = "synthetic".into();
+        opts.gpt = true;
+        assert!(hub.start(opts.clone()).is_err());
+        opts.gpt = false;
+        hub.start(opts).unwrap();
+        let tx = &hub.active.as_ref().unwrap().commands;
+        // Use a synthetic abstention. The test binary never calls the paid client.
+        tx.send(Command::Ask("Расскажите о себе".into())).unwrap();
+        for _ in 0..100 {
+            if wait(&hub, "Typing")["turns"][0]["result"] == "No general GPT answer" {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10))
+        }
+        let s = wait(&hub, "Typing");
+        assert_eq!(s["turns"][0]["language"], "ru");
+        assert_eq!(s["turns"][0]["result"], "No general GPT answer");
+        assert!(!s.to_string().contains("synthetic"));
+        hub.stop();
+        wait(&hub, "Idle");
     }
     #[test]
     fn lifecycle() {

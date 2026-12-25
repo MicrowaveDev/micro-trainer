@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod fallback;
+mod models;
+use models::*;
 mod language;
 mod session;
 use mt_memora_client::{Card, Client};
@@ -194,6 +196,7 @@ fn control(
 fn main() {
     tauri::Builder::default()
         .manage(Store::default())
+        .manage(Installer::default())
         .setup(|_app| {
             #[cfg(debug_assertions)]
             if std::env::args().nth(1).as_deref() == Some("--synthetic-replay") {
@@ -203,6 +206,10 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             init,
+            speech_files,
+            install_speech,
+            cancel_speech,
+            forget_speech,
             recover,
             devices,
             choose_path,

@@ -7,3 +7,5 @@ Use feature branches and pull requests against main. Track work in GitHub issues
 Run the checks documented in README.md for changed components. Update this guide and README.md as commands become available. Clearly separate mocked, replay and hardware evidence.
 
 Use the verification commands in README.md. For UI work run npm run build before npm test. The browser test uses mocked IPC. Test Rust with each affected crate manifest plus src-tauri/Cargo.toml. Enable whisper explicitly for native replay. The isolated Memora comparison and local translation probe are separate opt-in experiments. Keep OpenAI tests offline. Never supply a real key for automated checks.
+
+The [real speech setup check](README.md#verify) is an ignored, network-dependent test. Run only on request with a fresh empty MT_SPEECH_TEST_DIR. Keep downloaded weights out of the repository.
