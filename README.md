@@ -65,6 +65,8 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 git diff --check
 ```
 
+For the optional [multilingual retrieval prototype](experiments/semantic-search/README.md), run `bash setup.sh` once from `experiments/semantic-search` to download dependencies and model files. Run `npm test` and `node probe.mjs` there offline. This experiment does not change live search.
+
 With populated caches add --offline to Cargo commands. The [audio](crates/audio/README.md), [speech](experiments/speech/README.md) and [search](experiments/search/README.md) experiments document optional measurements. To test translation using only a synthetic load-balancing question and a trusted local daemon, run the following.
 
 ```sh
