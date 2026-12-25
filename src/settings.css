@@ -38,6 +38,13 @@
   font-weight: 620;
   gap: 10px;
 }
+@media (forced-colors: none) {
+  .group-title:focus-visible {
+    outline: none;
+    background: var(--soft);
+    color: var(--accent);
+  }
+}
 .group-title svg:first-child {
   color: var(--accent);
   width: 19px;

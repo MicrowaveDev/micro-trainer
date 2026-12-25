@@ -290,8 +290,25 @@ try {
       await page.locator("html[data-theme=" + colorScheme + "]").waitFor();
       await fits();
       await shot("settings-" + colorScheme + "-" + width);
-      await expand("speech");
       await page.mouse.move(1, 1);
+      await button("Done").focus();
+      await page.keyboard.press("Tab");
+      assert(
+        await section("speech").evaluate((el) => {
+          const style = getComputedStyle(el);
+          return (
+            el.matches(":focus-visible") &&
+            style.outlineStyle === "none" &&
+            style.backgroundColor !== "rgba(0, 0, 0, 0)"
+          );
+        }),
+      );
+      await page.keyboard.press("Enter");
+      assert.equal(
+        await section("speech").getAttribute("aria-expanded"),
+        "true",
+      );
+      await fits();
       assert(
         await page
           .locator(".settings")
