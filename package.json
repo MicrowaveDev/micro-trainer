@@ -4,11 +4,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "demo": "tauri dev -- -- --demo",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
     "test": "node tests/ui.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^6.0.0",
     "@tauri-apps/api": "^2",
     "react": "^19",
     "react-dom": "^19"
