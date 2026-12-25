@@ -38,7 +38,7 @@ function hasStyles(v?: Formulations) {
 }
 type Card = Formulations & {
   translations?: Partial<
-    Record<Field, string | { pending?: boolean; error?: boolean }>
+    Record<Field, string | { pending?: number; error?: number }>
   >;
   documentKey: string;
   blockKey: string;
@@ -265,6 +265,30 @@ function App() {
   ]);
   const cached = translating ? card.translations?.[sourceField] : undefined;
   const ready = typeof cached === "string";
+  const attempt = !ready && cached?.error;
+  const [retrying, setRetrying] = useState("");
+  const retryKey = JSON.stringify([translationKey, attempt]);
+  const displayEvent = {
+    turnId: id,
+    revision: current?.revision,
+    index,
+    documentKey: card?.documentKey,
+    blockKey: card?.blockKey,
+    field: generated ? "answer" : field,
+  };
+  function retryTranslation() {
+    if (!recording || stopping || !attempt || retryKey === retrying) return;
+    hold(id);
+    setRetrying(retryKey);
+    void invoke("control", {
+      session: s.sessionId,
+      action: "retryTranslation",
+      data: { ...displayEvent, attempt },
+    }).catch((e) => {
+      setRetrying("");
+      report(e);
+    });
+  }
   const translated = ready && versions[translationKey] === true;
   const displayed = translated
     ? cached
@@ -453,12 +477,7 @@ function App() {
           (frame = requestAnimationFrame(
             () =>
               void control("shown", {
-                turnId: id,
-                revision: current?.revision,
-                index,
-                documentKey: card.documentKey,
-                blockKey: card.blockKey,
-                field: generated ? "answer" : field,
+                ...displayEvent,
                 translated,
                 ...(rewriting ? { rewrite: displayed } : {}),
               }),
@@ -884,31 +903,44 @@ function App() {
     <>
       {sourceLabel && (
         <div className={"sub source" + (translating ? " bilingual" : "")}>
-          <small role="status">{sourceLabel}</small>
-          {translating &&
-            (ready ? (
-              <button
-                onClick={() => {
-                  if (live.current)
-                    positions.current[positionKey] = live.current.scrollTop;
-                  hold(id);
-                  setVersions((old) => ({
-                    ...old,
-                    [translationKey]: !translated,
-                  }));
-                }}
-              >
-                {translated ? "Show original" : "Show translation"}
-              </button>
-            ) : (
-              <small role="status">
-                {cached?.error
-                  ? "Translation failed"
-                  : stopping || !recording
-                    ? "Stopped"
-                    : "Translating…"}
+          {attempt && retrying !== retryKey ? (
+            <>
+              <small role="status" className="translation-error">
+                <b>Translation unavailable</b>
+                Showing the original.
               </small>
-            ))}
+              <button
+                disabled={!recording || stopping}
+                onClick={retryTranslation}
+              >
+                Retry
+              </button>
+            </>
+          ) : (
+            <>
+              <small role="status">{sourceLabel}</small>
+              {translating &&
+                (ready ? (
+                  <button
+                    onClick={() => {
+                      if (live.current)
+                        positions.current[positionKey] = live.current.scrollTop;
+                      hold(id);
+                      setVersions((old) => ({
+                        ...old,
+                        [translationKey]: !translated,
+                      }));
+                    }}
+                  >
+                    {translated ? "Show original" : "Show translation"}
+                  </button>
+                ) : (
+                  <small role="status">
+                    {stopping || !recording ? "Stopped" : "Translating…"}
+                  </small>
+                ))}
+            </>
+          )}
         </div>
       )}
       {styled && (

@@ -165,6 +165,13 @@ fn control(
         "shown" => {
             Command::Shown(serde_json::from_value(data).map_err(|_| "Invalid display event")?)
         }
+        "retryTranslation" if !h.stop.requested() => {
+            let attempt = data["attempt"].as_u64().ok_or("Missing attempt")?;
+            Command::RetryTranslation(
+                serde_json::from_value(data).map_err(|_| "Invalid translation request")?,
+                attempt,
+            )
+        }
         "open" => {
             let s = h.snapshot.lock().unwrap();
             if !matches!(s["status"].as_str(), Some("Saved" | "Partial")) {
