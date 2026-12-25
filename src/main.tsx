@@ -37,6 +37,9 @@ function hasStyles(v?: Formulations) {
   return texts.every(Boolean) && new Set(texts).size === fields.length;
 }
 type Card = Formulations & {
+  translations?: Partial<
+    Record<Field, string | { pending?: boolean; error?: boolean }>
+  >;
   documentKey: string;
   blockKey: string;
   question: string;
@@ -60,7 +63,7 @@ function matchLabel(card: Card, cards: Card[]) {
 type Turn = {
   suggestion?: Formulations;
   language?: string;
-  translated?: boolean;
+  translateAnswers?: boolean;
   turnId: string;
   revision: number;
   text: string;
@@ -250,9 +253,55 @@ function App() {
     : styled
       ? (styles[styleKey] ?? "answer")
       : "answer";
+  const [stopping, setStopping] = useState(false);
+  const [versions, setVersions] = useState<Record<string, boolean>>({});
+  const rewriting = !!generated && field !== "original";
+  const sourceField = field === "original" ? "answer" : field;
+  const translating = !!(current?.translateAnswers && card && !rewriting);
+  const translationKey = JSON.stringify([
+    answerKey,
+    sourceField,
+    current?.language,
+  ]);
+  const cached = translating ? card.translations?.[sourceField] : undefined;
+  const ready = typeof cached === "string";
+  const translated = ready && versions[translationKey] === true;
+  const displayed = translated
+    ? cached
+    : field === "original"
+      ? card?.answer
+      : answer?.[field];
+  // Once read or selected, a field stays on its current version until explicitly switched.
+  useLayoutEffect(() => {
+    if (
+      !translating ||
+      settings ||
+      tab ||
+      !recording ||
+      stopping ||
+      versions[translationKey] !== undefined
+    )
+      return;
+    if (held || ready)
+      setVersions((old) => ({
+        ...old,
+        [translationKey]: ready && !held,
+      }));
+  }, [
+    translating,
+    recording,
+    stopping,
+    versions,
+    translationKey,
+    held,
+    settings,
+    tab,
+    ready,
+  ]);
   // Keep the original reading position when a local result arrives.
   const positionKey = JSON.stringify([
     answerKey,
+    translated,
     generated && field === "original"
       ? "answer"
       : generated
@@ -276,7 +325,7 @@ function App() {
     try {
       const value = await invoke<Formulations>("local_styles", {
         model: styleModel,
-        text: card.answer,
+        text: displayed,
         language: current?.language ?? "en",
       });
       if (!hasStyles(value)) throw new Error("Incomplete local response.");
@@ -338,6 +387,8 @@ function App() {
         const v = await invoke<Snapshot>("snapshot");
         if (!dead && v)
           update((old) => {
+            if (stopping && (v.status === "Recording" || v.status === "Typing"))
+              return old;
             if (old.sessionId !== v.sessionId || v.sequence <= old.sequence)
               return old;
             // A late worker result must not roll a corrected turn back.
@@ -360,7 +411,7 @@ function App() {
       dead = true;
       clearInterval(timer);
     };
-  }, [active, s.sessionId]);
+  }, [active, s.sessionId, stopping]);
   useEffect(() => {
     if (!settings && !tab && last) read(last.turnId + ":" + last.revision);
   }, [settings, tab, last?.turnId, last?.revision]);
@@ -396,7 +447,7 @@ function App() {
       }
     }
     reveal.current = null;
-    if (recording && !tab && card) {
+    if (recording && !stopping && !tab && card) {
       let frame = requestAnimationFrame(
         () =>
           (frame = requestAnimationFrame(
@@ -405,13 +456,17 @@ function App() {
                 turnId: id,
                 revision: current?.revision,
                 index,
+                documentKey: card.documentKey,
+                blockKey: card.blockKey,
                 field: generated ? "answer" : field,
+                translated,
+                ...(rewriting ? { rewrite: displayed } : {}),
               }),
           )),
       );
       return () => cancelAnimationFrame(frame);
     }
-  }, [settings, positionKey, index, tab, recording]);
+  }, [settings, positionKey, index, tab, recording, stopping, displayed]);
   function chooseMatch(next: number) {
     const target = ranked[next];
     if (!target) return;
@@ -520,6 +575,8 @@ function App() {
       update({ ...empty, status: "Preparing", sessionId });
 
       hold("");
+      setStopping(false);
+      setVersions({});
       pick({});
       selectStyle({});
       positions.current = {};
@@ -774,6 +831,17 @@ function App() {
     save("topic", tag);
     search("");
   }
+  function stop() {
+    setStopping(true);
+    void invoke("control", {
+      session: s.sessionId,
+      action: "stop",
+      data: null,
+    }).catch((e) => {
+      setStopping(false);
+      report(e);
+    });
+  }
   const startButton = (
     <button
       className={"primary" + (active ? " stop" : "")}
@@ -781,15 +849,12 @@ function App() {
       disabled={
         busy ||
         (!typed && speech.checking) ||
+        (active && stopping) ||
         s.status === "Finalizing" ||
         (!active && !!reason)
       }
       onClick={() =>
-        active
-          ? control("stop")
-          : typed && cfg.provider === "browse"
-            ? show(1)
-            : start()
+        active ? stop() : typed && cfg.provider === "browse" ? show(1) : start()
       }
     >
       {active && <Icon name="stop" />}
@@ -806,17 +871,46 @@ function App() {
       onChange={(e) => changeKey(e.target.value)}
     />
   );
+  const sourceLabel = current?.suggestion
+    ? "GPT · " + current.language?.toUpperCase()
+    : rewriting
+      ? "Local rewrite"
+      : translated
+        ? "Translated · RU"
+        : translating
+          ? "Original"
+          : null;
   const response = answer ? (
     <>
-      <div className="sub source">
-        <small>
-          {current?.suggestion
-            ? "GPT · " + current.language?.toUpperCase()
-            : current?.translated
-              ? "Translated"
-              : "Library"}
-        </small>
-      </div>
+      {sourceLabel && (
+        <div className={"sub source" + (translating ? " bilingual" : "")}>
+          <small role="status">{sourceLabel}</small>
+          {translating &&
+            (ready ? (
+              <button
+                onClick={() => {
+                  if (live.current)
+                    positions.current[positionKey] = live.current.scrollTop;
+                  hold(id);
+                  setVersions((old) => ({
+                    ...old,
+                    [translationKey]: !translated,
+                  }));
+                }}
+              >
+                {translated ? "Show original" : "Show translation"}
+              </button>
+            ) : (
+              <small role="status">
+                {cached?.error
+                  ? "Translation failed"
+                  : stopping || !recording
+                    ? "Stopped"
+                    : "Translating…"}
+              </small>
+            ))}
+        </div>
+      )}
       {styled && (
         <div role="group" aria-label="Answer style" className="styles">
           {generated && (
@@ -846,10 +940,7 @@ function App() {
             : "Hypothetical example"}
         </small>
       )}
-      {generated && field !== "original" && (
-        <small>{field === "example" ? " · " : ""}Local rewrite</small>
-      )}
-      <article>{field === "original" ? card?.answer : answer[field]}</article>
+      <article>{displayed}</article>
       {card && !styled && styleModel && (
         <>
           <button
@@ -1528,6 +1619,15 @@ function App() {
                 <div
                   className="reading"
                   ref={live}
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (
+                      id &&
+                      (["PageUp", "PageDown", "Home", "End"].includes(e.key) ||
+                        (e.key === " " && e.target === e.currentTarget))
+                    )
+                      hold(id);
+                  }}
                   onWheel={() => id && hold(id)}
                   onPointerDown={() => id && hold(id)}
                   onScroll={(e) => {

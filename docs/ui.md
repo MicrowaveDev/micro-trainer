@@ -29,11 +29,19 @@ Only the exact argument `--demo` selects demo on startup. It leaves Start demo i
 
 ## Live matches
 
-Live shows the interviewer’s question above up to three prepared questions in search order. A single answer opens immediately. With multiple results, the first is open and its counter shows the number of choices. A short tag or document and block keys distinguish identical questions. Select another heading with a click, Enter or Space. The current heading stays open if selected again.
+Live shows the interviewer’s question above up to three prepared questions in search order. A single answer opens immediately. The header identifies the library. Ordinary answers have no separate source row. GPT, local rewrites and translation status appear above their text. With multiple results, the first is open and its counter shows the number of choices. A short tag or document and block keys distinguish identical questions. Select another heading with a click, Enter or Space. The current heading stays open if selected again.
 
-Left and Right move one match without wrapping. Switching opens the answer at its heading. A prepared style follows you across matches in the same question revision. Cards without styles temporarily show their plain answer. Local rewrites and their style selection stay with one match. Opening a match only displays the existing results.
+Left and Right move one match without wrapping. Switching opens the answer at its heading. A prepared style follows you across matches in the same question revision. Cards without styles temporarily show their plain answer. Local rewrites and their style selection stay with one match. Opening a match uses the existing search results.
 
 Reading pins the question. Use **New question** to catch up or **Follow live** to resume automatic updates. Returning through history or from All Q&A restores your match and reading position. A corrected question starts with its first answer.
+
+### Russian translation
+
+With **Translate answers** enabled and a local model selected, Live translates a Russian question for English library search first. When the target is Russian, the expanded answer appears as **Original** while the local model translates that field. Other matches and prepared styles wait until opened. A failure leaves the original and other styles available. Translation never triggers GPT.
+
+Live switches to **Translated · RU** automatically if you have not started reading or made a selection. Clicking in the reader, changing a match or style, or scrolling pins the text. Use **Show translation** or **Show original** above the style controls to switch versions. Each version remembers its reading position. Page Up, Page Down, Home and End work from the reader and its headings. Space scrolls the focused reader or activates a focused button.
+
+Returning to Live for the first time on a new question starts translation there. Stop ends the wait immediately. See [B2 verification](priority-translation.md) for the mock scenarios and remaining native checks.
 
 ## Answer styles
 

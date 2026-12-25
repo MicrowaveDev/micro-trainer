@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod display;
 mod fallback;
 mod models;
 use models::*;
@@ -161,16 +162,9 @@ fn control(
                 .take(2000)
                 .collect(),
         ),
-        "shown" => Command::Shown(
-            data["turnId"].as_str().unwrap_or_default().to_string(),
-            data["revision"].as_u64().unwrap_or_default() as u32,
-            data["index"].as_u64().unwrap_or_default() as usize,
-            match data["field"].as_str() {
-                Some("senior") => "senior",
-                Some("example") => "example",
-                _ => "answer",
-            },
-        ),
+        "shown" => {
+            Command::Shown(serde_json::from_value(data).map_err(|_| "Invalid display event")?)
+        }
         "open" => {
             let s = h.snapshot.lock().unwrap();
             if !matches!(s["status"].as_str(), Some("Saved" | "Partial")) {

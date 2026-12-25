@@ -39,10 +39,9 @@ impl Interview {
     }
 }
 
-/// Work with owned variants so the source library and spoken transcript stay intact.
+/// Only the query needs translation before retrieval.
 pub fn answers(
     question: &str,
-    target: &str,
     search: impl FnOnce(&str) -> Result<Vec<Card>, String>,
     translate: impl Fn(&str, &str) -> Result<String, String>,
     current: impl Fn() -> bool,
@@ -61,24 +60,7 @@ pub fn answers(
         question.to_owned()
     };
     valid()?;
-    let mut variants = search(&query)?;
-    if target == "ru" {
-        for card in &mut variants {
-            valid()?;
-            card.answer = translate(&card.answer, "ru")?;
-            // Optional prepared text must never hide a successfully translated answer.
-            if let (Some(senior), Some(example)) = (card.senior.take(), card.example.take()) {
-                valid()?;
-                if let Ok(reasoning) = translate(&senior, "ru") {
-                    valid()?;
-                    if let Ok(scenario) = translate(&example, "ru") {
-                        card.senior = Some(reasoning);
-                        card.example = Some(scenario);
-                    }
-                }
-            }
-        }
-    }
+    let variants = search(&query)?;
     valid()?;
     Ok(variants)
 }
@@ -108,33 +90,21 @@ mod tests {
         let source = &lib.cards[..2];
         let result = answers(
             "Что такое кэш?",
-            "ru",
             |q| {
                 assert_eq!(q, "What is a cache?");
                 Ok(source.to_vec())
             },
-            |t, lang| {
-                Ok(if lang == "en" {
-                    "What is a cache?".into()
-                } else {
-                    format!("Перевод {t}")
-                })
+            |_, lang| {
+                assert_eq!(lang, "en");
+                Ok("What is a cache?".into())
             },
             || true,
         )
         .unwrap();
-        assert_eq!(result.len(), 2);
-        for (v, c) in result.iter().zip(source) {
-            assert!(v.answer.starts_with("Перевод "));
-            assert_ne!(v.answer, c.answer);
-            assert!(v.senior.as_ref().unwrap().starts_with("Перевод "));
-            assert!(v.example.as_ref().unwrap().starts_with("Перевод "));
-            assert_eq!(v.block_key, c.block_key)
-        }
+        assert_eq!(result, source);
         assert_eq!(
             answers(
                 "What is a cache?",
-                "en",
                 |_| Ok(source.to_vec()),
                 |_, _| panic!(),
                 || true
@@ -144,7 +114,6 @@ mod tests {
         );
         assert!(answers(
             "Что такое кэш?",
-            "en",
             |_| panic!(),
             |_, _| Err("missing".into()),
             || true
@@ -156,7 +125,6 @@ mod tests {
         let valid = Cell::new(true);
         assert!(answers(
             "Что такое кэш?",
-            "ru",
             |_| panic!(),
             |_, _| {
                 valid.set(false);
@@ -176,7 +144,6 @@ fn local_russian_loop() {
     let source = &lib.cards[3];
     let result = answers(
         "Как работает балансировка нагрузки?",
-        "ru",
         |query| {
             println!("English synthetic query: {query}");
             Ok(mt_memora_client::local_search(query, "", &lib.cards))
@@ -189,7 +156,8 @@ fn local_russian_loop() {
         result.first().map(|c| &c.block_key),
         Some(&source.block_key)
     );
-    println!("Russian synthetic answer: {}", result[0].answer);
-    assert!(has_russian(&result[0].answer));
+    let translated = mt_translation::translate(&model, &result[0].answer, "ru").unwrap();
+    println!("Russian synthetic answer: {translated}");
+    assert!(has_russian(&translated));
     assert!(!has_russian(&source.answer));
 }

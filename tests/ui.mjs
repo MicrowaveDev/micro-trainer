@@ -21,8 +21,13 @@ try {
         transformCallback: () => 1,
         invoke: async (cmd, args) => {
           window.commands.push(cmd === "control" ? args.action : cmd);
-          if (cmd === "control" && args.action === "shown")
+          if (cmd === "control" && args.action === "shown") {
             window.shown.push(args.data);
+            if (window.paintTimes && args.data.turnId === "3")
+              window.paintTimes[
+                args.data.translated ? "translation" : "original"
+              ] ??= Math.round(performance.now() - window.retrievedAt);
+          }
           if (cmd === "init")
             return {
               cards,
@@ -109,6 +114,8 @@ try {
             if (window.frame.status === "Typing") window.add(1);
           }
           if (cmd === "control" && args.action === "stop") {
+            if (window.delayStop)
+              await new Promise((resolve) => (window.releaseStop = resolve));
             if (window.frame.status === "Typing") {
               window.frame.status = "Idle";
               window.frame.turns = [];
@@ -669,7 +676,16 @@ try {
     );
   const checkShown = async (index, field, revision = 1) => {
     await painted();
-    assert.deepEqual(await page.evaluate(() => window.shown.at(-1)), {
+    const event = await page.evaluate(() => window.shown.at(-1));
+    const { documentKey, blockKey } = await page.evaluate(
+      (index) => window.frame.turns[0].cards[index],
+      index,
+    );
+    assert.deepEqual(event, {
+      documentKey,
+      blockKey,
+      translated: false,
+      ...(event.rewrite ? { rewrite: await visibleAnswer() } : {}),
       turnId: "1",
       revision,
       index,
@@ -834,7 +850,7 @@ try {
   await headings.last().click();
   await page.evaluate(() => {
     window.frame.turns[0].text = "Что такое кэш?";
-    window.frame.turns[0].translated = true;
+    window.frame.turns[0].translateAnswers = true;
     window.frame.turns[0].language = "ru";
     window.frame.turns[0].cards = [
       {
@@ -842,12 +858,14 @@ try {
         blockKey: "plain",
         question: "Что такое кэш?",
         tags: [],
-        answer: "Кэш хранит данные для повторного чтения.",
+        answer: "A cache stores data for reuse.",
+        translations: { answer: "Кэш хранит данные для повторного чтения." },
       },
     ];
     window.frame.sequence++;
   });
-  await page.getByText("Translated", { exact: true }).waitFor();
+  await button("Show translation").click();
+  await page.getByText("Translated · RU", { exact: true }).waitFor();
   assert.equal(await headings.count(), 0);
   assert.equal(
     await page.locator(".reading").getByText("Что такое кэш?").count(),
@@ -1364,6 +1382,11 @@ try {
           ),
         );
         if (theme === "light") assert.equal(await readOffset(), 0);
+        assert.equal(await reader.locator(".source").count(), 0);
+        assert.equal(
+          await reader.getByText("Library", { exact: true }).count(),
+          0,
+        );
         await shot(prefix + "-first");
         await headings.last().press("Enter");
         await checkMatch(3, 2);
@@ -1379,6 +1402,11 @@ try {
                     el.closest(".reading").getBoundingClientRect().top,
                 ) < 1,
             ),
+        );
+        assert.equal(await reader.locator(".source").count(), 0);
+        assert.equal(
+          await reader.getByText("Library", { exact: true }).count(),
+          0,
         );
         await shot(prefix + "-third");
         const top = await readOffset();
@@ -1425,7 +1453,227 @@ try {
         await page.keyboard.press("ArrowLeft");
         await page.keyboard.press("ArrowRight");
         assert.equal(await readOffset(), top);
+        // Inject a Russian Live snapshot with controlled local completions.
+        const prefixRu = prefix + "-ru";
+        await page.evaluate(() => {
+          window.add(3);
+          const turn = window.frame.turns.at(-1);
+          turn.cards = structuredClone(turn.cards);
+          turn.cards.push({
+            ...turn.cards[0],
+            documentKey: "another",
+            question: "How do entries expire?",
+          });
+          turn.text = "Зачем нужен кэш?";
+          turn.language = "ru";
+          turn.translateAnswers = true;
+          turn.cards[0].answer = "Store frequent reads.";
+          turn.cards[1].answer = "Expire stale entries. ".repeat(24);
+          window.shown = [];
+          window.paintTimes = {};
+          window.retrievedAt = performance.now();
+          window.finishTranslation = (index, field, value) => {
+            (turn.cards[index].translations ??= {})[field] = value;
+            window.frame.sequence++;
+          };
+        });
+        await button("New question").click();
+        await page.getByText("Translating…").waitFor();
+        await painted();
+        assert.equal(await visibleAnswer(), "Store frequent reads.");
+        assert.deepEqual(
+          await page.evaluate(() =>
+            window.shown
+              .filter((e) => e.turnId === "3")
+              .map((e) => [e.index, e.field, e.translated]),
+          ),
+          [[0, "answer", false]],
+        );
+        await page.mouse.move(1, 1);
+        assert.equal(
+          await reader.locator(".source small").first().innerText(),
+          "Original",
+        );
+        await shot(prefixRu + "-first");
+        await page.evaluate(() =>
+          window.finishTranslation(0, "answer", "Сохраните частые ответы."),
+        );
+        await button("Show original").waitFor();
+        await painted();
+        assert.equal(await visibleAnswer(), "Сохраните частые ответы.");
+        assert.equal(
+          await page.evaluate(() => window.shown.at(-1).translated),
+          true,
+        );
+        console.log(
+          prefixRu,
+          "mock ms after retrieval including navigation and screenshot",
+          await page.evaluate(() => window.paintTimes),
+        );
+        await shot(prefixRu + "-translated");
+        await headings.nth(1).click();
+        await painted();
+        await page.keyboard.press("ArrowLeft");
+        assert.equal(await visibleAnswer(), "Сохраните частые ответы.");
+        await page.keyboard.press("ArrowRight");
+        await painted();
+        await page.keyboard.press("ArrowDown");
+        await painted();
+        const reading = await readOffset();
+        const before = await page.locator(".reading article").boundingBox();
+        await page.evaluate(() =>
+          window.finishTranslation(1, "answer", "Удалите старые записи."),
+        );
+        await button("Show translation").waitFor();
+        assert.equal(await readOffset(), reading);
+        assert.deepEqual(
+          await page.locator(".reading article").boundingBox(),
+          before,
+        );
+        assert.match(await visibleAnswer(), /Expire stale/);
+        assert(
+          await headings.nth(1).evaluate((el) => document.activeElement === el),
+        );
+        await shot(prefixRu + "-reading");
+        await page.keyboard.press("ArrowUp");
+        await painted();
+        await shot(prefixRu + "-ready");
+        await button("Show translation").click();
+        assert.equal(await visibleAnswer(), "Удалите старые записи.");
+        await button("Senior").click();
+        await painted();
+        assert.equal(
+          await page.evaluate(() => window.shown.at(-1).field),
+          "senior",
+        );
+        await page.evaluate(() =>
+          window.finishTranslation(1, "senior", "Проверьте срок хранения."),
+        );
+        await button("Show translation").click();
+        assert.equal(await visibleAnswer(), "Проверьте срок хранения.");
+        await button("Simple").click();
+        assert.equal(await visibleAnswer(), "Удалите старые записи.");
+        await headings.last().click();
+        await painted();
+        await page.evaluate(() =>
+          window.finishTranslation(2, "answer", { error: true }),
+        );
+        await page.getByText("Translation failed").waitFor();
+        await page.mouse.move(1, 1);
+        assert(
+          await headings
+            .last()
+            .evaluate(
+              (el) =>
+                el.getBoundingClientRect().top -
+                  el.closest(".reading").getBoundingClientRect().top <
+                6,
+            ),
+        );
+        await shot(prefixRu + "-error");
+        await fits();
+        await headings.first().click();
+        assert.equal(await visibleAnswer(), "Сохраните частые ответы.");
+        await headings.nth(1).click();
+        assert.equal(await visibleAnswer(), "Удалите старые записи.");
+        await page.keyboard.press("3");
+        await painted();
+        await page.evaluate(() => window.add(4));
+        await button("New question").click();
+        await page.evaluate(() =>
+          window.finishTranslation(1, "example", "Поздний ответ"),
+        );
+        await page.getByText("Question 4", { exact: true }).waitFor();
+        await painted();
+        assert.doesNotMatch(await visibleAnswer(), /Поздний/);
+        assert.deepEqual(await tabPositions(), tabs);
+        await button("All Q&A").click();
+        await page.evaluate(() => {
+          window.add(5);
+          const turn = window.frame.turns.at(-1);
+          turn.cards = structuredClone(turn.cards);
+          turn.language = "ru";
+          turn.translateAnswers = true;
+          window.frame.sequence++;
+        });
+        await page.waitForTimeout(180);
+        assert(
+          !(await page.evaluate(() =>
+            window.shown.some((e) => e.turnId === "5"),
+          )),
+        );
+        await button("Live ●").click();
+        await page.getByText("Translating…").waitFor();
+        await painted();
+        await page.evaluate(() => {
+          window.frame.turns.at(-1).cards[0].translations = {
+            answer: "Первый показ",
+          };
+          window.frame.sequence++;
+        });
+        await button("Show original").waitFor();
+        assert.equal(await visibleAnswer(), "Первый показ");
+        await page.evaluate(() => {
+          window.add(6);
+          const turn = window.frame.turns.at(-1);
+          turn.cards = structuredClone(turn.cards);
+          turn.cards[0].answer = "Detailed explanation. ".repeat(80);
+          turn.language = "ru";
+          turn.translateAnswers = true;
+          window.frame.sequence++;
+        });
+        await page.getByText("Question 6", { exact: true }).waitFor();
+        await reader.focus();
+        if (theme === "dark") {
+          await page.keyboard.press("Tab");
+          assert(
+            await headings
+              .first()
+              .evaluate((el) => el === document.activeElement),
+          );
+        }
+        await page.keyboard.press("PageDown");
+        await button("Follow live").waitFor();
+        await page.waitForTimeout(350);
+        const scrolled = await readOffset();
+        assert(scrolled > 0);
+        await page.evaluate(() => {
+          window.frame.turns.at(-1).cards[0].translations = {
+            answer: "Не заменять",
+          };
+          window.frame.sequence++;
+        });
+        await button("Show translation").waitFor();
+        assert.equal(await readOffset(), scrolled);
+        assert.match(await visibleAnswer(), /Detailed explanation/);
+        await page.keyboard.press("Home");
+        await page.waitForFunction(
+          () => document.querySelector(".reading").scrollTop === 0,
+        );
+        await button("Follow live").click();
+        await page.evaluate(() => {
+          window.add(7);
+          const turn = window.frame.turns.at(-1);
+          turn.cards = structuredClone(turn.cards);
+          turn.language = "ru";
+          turn.translateAnswers = true;
+          window.frame.sequence++;
+          window.delayStop = true;
+        });
+        await page.getByText("Translating…").waitFor();
+        await painted();
         await toggle.click();
+        await page.getByText("Stopped", { exact: true }).waitFor();
+        await page.evaluate(() => {
+          window.frame.turns.at(-1).cards[0].translations = {
+            answer: "После Stop",
+          };
+          window.frame.sequence++;
+        });
+        await page.waitForTimeout(180);
+        assert.doesNotMatch(await visibleAnswer(), /После Stop/);
+        assert.equal(await button("Show translation").count(), 0);
+        await page.evaluate(() => window.releaseStop());
         await button("Try without recording").waitFor();
       }
   }
