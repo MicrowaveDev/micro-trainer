@@ -3,19 +3,6 @@ use mt_transcription::{Speech, Turn};
 use serde_json::json;
 use std::{path::Path, time::Instant};
 
-fn report(turns: Vec<Turn>, available: usize, compute_ms: f64) {
-    for t in turns {
-        println!(
-            "{}",
-            json!({
-                "turnId":t.turn_id,"revision":t.revision,"channel":t.channel,
-                "startMs":t.start_ms,"endMs":t.end_ms,"text":t.text,"query":t.query,
-                "availableMs":available,"computeMs":compute_ms
-            })
-        );
-    }
-}
-
 fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.len() != 4 || !matches!(args[3].as_str(), "call" | "both") {
@@ -41,6 +28,27 @@ fn main() -> Result<(), String> {
     let count = if args[3] == "call" { 1 } else { 2 };
     let samples = tracks[0].len();
     assert_eq!(samples, tracks[1].len());
+    let session = format!(
+        "speech-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let mut sequence = 0_u64;
+    let mut report = |turns: Vec<Turn>, available: usize, compute_ms: f64| {
+        for t in turns {
+            sequence += 1;
+            let event = json!({
+                "sessionId":session, "sequence":sequence, "elapsedMs":available,
+                "turnId":t.turn_id, "revision":t.revision, "channel":t.channel,
+                "startMs":t.start_ms, "endMs":t.end_ms, "text":t.text, "query":t.query,
+                "availableMs":available, "computeMs":compute_ms
+            });
+            println!("{event}");
+        }
+    };
     let run = Instant::now();
     // Model one serial Call-first worker with 32 ms audio packets. Replay
     // faster than real time while carrying simulated backlog across packets.

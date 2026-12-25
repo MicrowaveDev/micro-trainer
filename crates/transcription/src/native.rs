@@ -126,6 +126,20 @@ pub struct Speech {
     state: WhisperState,
 }
 
+// Fail before handing common input mistakes (HTML downloads or swapped
+// model files) to the native parser. Users must still trust the weights.
+fn check_header(path: &str, expect_silero: bool) -> Result<(), String> {
+    use std::{fs::File, io::Read};
+    let mut header = [0; 18];
+    File::open(path)
+        .and_then(|mut file| file.read_exact(&mut header))
+        .map_err(|_| "Cannot read model header")?;
+    if &header[..4] != b"lmgg" || (&header[8..] == b"silero-16k") != expect_silero {
+        return Err("Expected Whisper and Silero 16 kHz GGML models in that order".into());
+    }
+    Ok(())
+}
+
 impl Speech {
     /// Load trusted local GGML models once per session; no downloads.
     pub fn load(model: &str, silero: &str) -> Result<Self, String> {
@@ -135,6 +149,8 @@ impl Speech {
         {
             return Err("Choose local Whisper and Silero model files".into());
         }
+        check_header(model, false)?;
+        check_header(silero, true)?;
         whisper_rs::install_logging_hooks();
         let mut params = WhisperContextParameters::default();
         params.use_gpu(false);
@@ -160,7 +176,10 @@ impl Speech {
             "Mic" => &mut self.streams[1],
             _ => return Err("Expected Call or Mic".into()),
         };
-        let at = start_ms.checked_mul(16).ok_or("Invalid timestamp")?;
+        let at = start_ms
+            .checked_mul(16)
+            .filter(|v| *v <= u64::MAX / 2)
+            .ok_or("Invalid timestamp")?;
         let expected = stream.origin + stream.samples.len() as u64;
         let mut turns = Vec::new();
         if stream.samples.is_empty() {
@@ -234,5 +253,6 @@ mod tests {
     #[test]
     fn missing_models_are_rejected() {
         assert!(Speech::load("", "").is_err());
+        assert!(Speech::load("Cargo.toml", "Cargo.toml").is_err());
     }
 }
