@@ -3,21 +3,22 @@ name="micro-trainer"
 version="0.1.0"
 edition="2021"
 [build-dependencies]
-tauri-build="2"
+tauri-build= { version = "2", features = [] }
 [dependencies]
-tauri="2"
-serde={version="1",features=["derive"]}
+tauri= { version = "2", features = [] }
+serde= {version="1",features= ["derive"] }
 serde_json="1"
-mt-archive={path="../crates/archive"}
-mt-translation={path="../crates/translation"}
-mt-audio={path="../crates/audio"}
-mt-transcription={path="../crates/transcription"}
-mt-memora-client={path="../crates/memora-client"}
-uuid={version="1",features=["v4"]}
+mt-archive= {path="../crates/archive"}
+mt-translation= {path="../crates/translation"}
+mt-gpt-fallback= {path="../crates/gpt-fallback"}
+mt-audio= {path="../crates/audio"}
+mt-transcription= {path="../crates/transcription"}
+mt-memora-client= {path="../crates/memora-client"}
+uuid= {version="1",features= ["v4"] }
 hound="3"
 [features]
-custom-protocol=["tauri/custom-protocol"]
-whisper=["mt-transcription/whisper"]
+custom-protocol= ["tauri/custom-protocol"]
+whisper= ["mt-transcription/whisper"]
 [dev-dependencies]
 tempfile="3"
 

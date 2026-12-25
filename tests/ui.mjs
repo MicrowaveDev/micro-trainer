@@ -66,12 +66,23 @@ try {
   const shot = (name) => page.screenshot({ path: ".local/" + name + ".png" });
   await page.getByText("Sample library · 52 cards").waitFor();
   await shot("setup");
+  await button("Settings").click();
+  const gpt = page.getByLabel("Ask GPT when the library finds no match");
+  assert.equal(await gpt.isChecked(), false);
+  await gpt.check();
+  await button("Done").click();
+  assert.equal(await toggle.isDisabled(), true);
+  await button("Settings").click();
+  await page.getByLabel("OpenAI API key").fill("mock-only");
+  await button("Done").click();
+  await page.getByText("GPT enabled.").waitFor();
   const language = page.getByLabel("Interview language");
   assert.equal(await language.inputValue(), "auto");
   await language.selectOption("ru");
   await toggle.click();
   await page.getByText("Question 1", { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.options.language), "ru");
+  assert.equal(await page.evaluate(() => window.options.gpt), true);
   await button("Next answer").click();
   await page.evaluate(() => {
     window.add(2);
@@ -112,6 +123,25 @@ try {
   await button("New session").click();
   await toggle.click();
   await page.getByText("Question 1", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.options.key), "");
+  await page.evaluate(() => {
+    Object.assign(window.frame.turns[0], {
+      result: "Waiting for GPT…",
+      cards: [],
+      language: "ru",
+    });
+    window.frame.sequence++;
+  });
+  await page.getByText("Waiting for GPT…").waitFor();
+  await page.evaluate(() => {
+    Object.assign(window.frame.turns[0], {
+      result: "GPT",
+      suggestion: "Столица Перу — Лима.",
+    });
+    window.frame.sequence++;
+  });
+  await page.getByText("GPT · RU").waitFor();
+  await page.getByText("Столица Перу — Лима.").waitFor();
   await page.evaluate(() => {
     window.frame = {
       ...window.frame,

@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod fallback;
 mod language;
 mod session;
 use mt_memora_client::{Card, Client};

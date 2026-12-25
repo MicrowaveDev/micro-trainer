@@ -1,3 +1,4 @@
+use crate::fallback::{resolve, Reply};
 use mt_archive::Archive;
 use mt_audio::{tone, Capture, Channel, Frame, StopSignal};
 use mt_memora_client::{local_search, Card, Client};
@@ -21,6 +22,8 @@ use uuid::Uuid;
 pub struct Options {
     pub root: PathBuf,
     pub language: String,
+    gpt: bool,
+    key: String,
     pub translator: String,
     mode: String,
     tag: String,
@@ -60,11 +63,15 @@ pub struct Handle {
 pub enum Command {
     Ask(String),
     Shown(String, u32, usize),
-    Answer(String, u32, Result<Vec<Card>, String>),
+    Pending(String, u32),
+    Answer(String, u32, Result<Reply, String>),
     Speech(Result<Vec<Turn>, String>),
 }
 impl Hub {
     pub fn start(&mut self, opts: Options) -> Result<String, String> {
+        if opts.gpt && opts.key.trim().is_empty() {
+            return Err("OpenAI API key required for GPT".into());
+        }
         if self.busy() {
             return Err("Already running".into());
         }
@@ -530,6 +537,16 @@ impl Job {
                         self.turn(a,json!({"turnId":Uuid::new_v4().to_string(),"revision":1,"channel":"Call","manual":true,"text":text,"startMs":self.ms(),"endMs":self.ms()}),true,true)?;
                     }
                 }
+                Command::Pending(id, rev) if live => self.update(|s| {
+                    if let Some(t) = s["turns"]
+                        .as_array_mut()
+                        .unwrap()
+                        .iter_mut()
+                        .find(|t| t["turnId"] == id && t["revision"] == rev)
+                    {
+                        t["result"] = json!("Waiting for GPT…")
+                    }
+                }),
                 Command::Answer(id, rev, result) if live => self.update(|s| {
                     if let Some(t) = s["turns"]
                         .as_array_mut()
@@ -539,7 +556,11 @@ impl Job {
                     {
                         t["resolvedMs"] = json!(self.ms());
                         match result {
-                            Ok(cards) => {
+                            Ok(Reply::Generated(answer)) => {
+                                t["result"] = json!("GPT");
+                                t["suggestion"] = json!(answer)
+                            }
+                            Ok(Reply::Library(cards)) => {
                                 t["result"] = json!(if cards.is_empty() {
                                     "No match"
                                 } else {
@@ -625,6 +646,8 @@ impl Job {
         } else {
             "en"
         };
+        let gpt_key = (self.opts.gpt && (self.opts.mode != "demo" || t["manual"] == true))
+            .then(|| self.opts.key.clone());
         t["language"] = json!(target);
         t["translated"] = json!(target == "ru");
         let search = live
@@ -691,6 +714,15 @@ impl Job {
                         mt_translation::translate(&translator, t, lang)
                     },
                     current,
+                );
+                let result = resolve(
+                    result,
+                    gpt_key.as_deref(),
+                    current,
+                    || {
+                        let _ = tx.send(Command::Pending(id.clone(), rev));
+                    },
+                    |key| mt_gpt_fallback::answer(&text, target, key),
                 );
                 if current() {
                     let _ = tx.send(Command::Answer(id, rev, result));
@@ -781,7 +813,7 @@ mod tests {
         tx.send(Command::Answer(
             s["turns"][0]["turnId"].as_str().unwrap().into(),
             0,
-            Ok(vec![]),
+            Ok(Reply::Library(vec![])),
         ))
         .unwrap();
         thread::sleep(Duration::from_millis(60));
