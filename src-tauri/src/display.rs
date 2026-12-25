@@ -67,16 +67,38 @@ impl Display {
                 })
             );
         }
-        if !enabled
-            || row["translateAnswers"] != true
+        if enabled {
+            self.claim(row, None)
+        } else {
+            None
+        }
+    }
+
+    pub fn retry(&self, state: &mut Value, attempt: u64) -> Option<String> {
+        self.claim(self.turn(state)?, Some(attempt))
+    }
+
+    fn claim(&self, row: &mut Value, retry: Option<u64>) -> Option<String> {
+        if row["translateAnswers"] != true
             || row["language"] != "ru"
             || self.rewrite.is_some()
-            || !cached.is_null()
+            || self.translated
+            || !matches!(self.field.as_str(), "answer" | "senior" | "example")
         {
             return None;
         }
-        let input = source.to_owned();
-        row["cards"][self.index]["translations"][&self.field] = json!({"pending":true});
+        let card = row["cards"]
+            .get_mut(self.index)
+            .filter(|c| self.matches(c))?;
+        let cached = &card["translations"][&self.field];
+        // An old double-click must not restart even a very fast second failure.
+        let attempt = match retry {
+            None if cached.is_null() => 1,
+            Some(n) if cached["error"].as_u64() == Some(n) => n.checked_add(1)?,
+            _ => return None,
+        };
+        let input = card[&self.field].as_str()?.to_owned();
+        card["translations"][&self.field] = json!({"pending":attempt});
         Some(input)
     }
 
@@ -91,10 +113,10 @@ impl Display {
             return;
         };
         let slot = &mut card["translations"][&self.field];
-        if slot["pending"] == true {
+        if let Some(attempt) = slot["pending"].as_u64() {
             *slot = result
                 .filter(|s| !s.trim().is_empty())
-                .map_or(json!({"error":true}), Value::String);
+                .map_or(json!({"error":attempt}), Value::String);
         }
     }
 }
@@ -154,13 +176,41 @@ mod tests {
         assert_eq!(state["turns"][0]["cards"][1]["answer"], "Original");
         assert_eq!(
             state["turns"][0]["cards"][1]["translations"]["senior"]["error"],
-            true
+            1
         );
         assert!(state["turns"][0]["cards"][0]["translations"].is_null());
         state["turns"][0]["revision"] = json!(2);
-        state["turns"][0]["cards"][1]["translations"]["answer"] = json!({"pending":true});
+        state["turns"][0]["cards"][1]["translations"]["answer"] = json!({"pending":1});
         let before = state.clone();
         event.complete(&mut state, Some("Stale".into()));
         assert_eq!(state, before);
+    }
+
+    #[test]
+    fn only_a_current_failed_field_can_be_retried_once_per_attempt() {
+        let mut state = json!({"turns":[{"turnId":"t","revision":1,"language":"ru","translateAnswers":true,
+            "cards":[{"documentKey":"d","blockKey":"b","answer":"Original","senior":"Long",
+            "translations":{"answer":"Готово","senior":{"error":1}}}]}]});
+        let senior: Display = serde_json::from_value(json!({"turnId":"t","revision":1,
+            "documentKey":"d","blockKey":"b","index":0,"field":"senior"}))
+        .unwrap();
+        let mut stale = senior.clone();
+        stale.revision = 0;
+        assert!(stale.retry(&mut state, 1).is_none());
+        assert_eq!(senior.retry(&mut state, 1).as_deref(), Some("Long"));
+        assert!(senior.retry(&mut state, 1).is_none());
+        senior.complete(&mut state, None);
+        assert!(senior.retry(&mut state, 1).is_none());
+        assert_eq!(senior.retry(&mut state, 2).as_deref(), Some("Long"));
+        senior.complete(&mut state, Some("Подробно".into()));
+        assert_eq!(
+            state["turns"][0]["cards"][0]["translations"]["senior"],
+            "Подробно"
+        );
+        assert!(senior.retry(&mut state, 2).is_none());
+        assert_eq!(
+            state["turns"][0]["cards"][0]["translations"]["answer"],
+            "Готово"
+        );
     }
 }

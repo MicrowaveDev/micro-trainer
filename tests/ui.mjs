@@ -28,6 +28,11 @@ try {
                 args.data.translated ? "translation" : "original"
               ] ??= Math.round(performance.now() - window.retrievedAt);
           }
+          if (cmd === "control" && args.action === "retryTranslation") {
+            const { index, field, attempt } = args.data;
+            (window.retries ??= []).push(args.data);
+            window.finishTranslation(index, field, { pending: attempt + 1 });
+          }
           if (cmd === "init")
             return {
               cards,
@@ -1556,9 +1561,30 @@ try {
         await headings.last().click();
         await painted();
         await page.evaluate(() =>
-          window.finishTranslation(2, "answer", { error: true }),
+          window.finishTranslation(2, "answer", { error: 1 }),
         );
-        await page.getByText("Translation failed").waitFor();
+        await page.getByText("Translation unavailable").waitFor();
+        const retry = reader.getByRole("button", {
+          name: "Retry",
+          exact: true,
+        });
+        const errorBox = await reader.locator("article").boundingBox();
+        assert.equal(
+          await reader.getByText("Original", { exact: true }).count(),
+          0,
+        );
+        assert.equal(
+          await reader
+            .locator(".translation-error")
+            .evaluate((el) => getComputedStyle(el).fontSize),
+          "13px",
+        );
+        assert.equal(
+          await reader
+            .locator("article")
+            .evaluate((el) => getComputedStyle(el).fontSize),
+          font + "px",
+        );
         await page.mouse.move(1, 1);
         assert(
           await headings
@@ -1571,6 +1597,48 @@ try {
             ),
         );
         await shot(prefixRu + "-error");
+        await retry.click();
+        await page.getByText("Translating…").waitFor();
+        assert.deepEqual(
+          await reader.locator("article").boundingBox(),
+          errorBox,
+        );
+        assert.equal(await retry.count(), 0);
+        await page.mouse.move(1, 1);
+        await shot(prefixRu + "-retry");
+        await page.evaluate(() =>
+          window.finishTranslation(2, "answer", { error: 2 }),
+        );
+        await retry.waitFor();
+        await retry.press("Enter");
+        await page.getByText("Translating…").waitFor();
+        await page.evaluate(() =>
+          window.finishTranslation(2, "answer", "Сохраните данные."),
+        );
+        await button("Show translation").waitFor();
+        assert.deepEqual(
+          await reader.locator("article").boundingBox(),
+          errorBox,
+        );
+        await button("Show translation").click();
+        assert.equal(await visibleAnswer(), "Сохраните данные.");
+        await page.mouse.move(1, 1);
+        await shot(prefixRu + "-recovered");
+        assert.deepEqual(
+          await page.evaluate(() =>
+            window.retries.map(
+              ({ turnId, revision, index, documentKey, field, attempt }) => [
+                turnId,
+                revision,
+                index,
+                documentKey,
+                field,
+                attempt,
+              ],
+            ),
+          ),
+          [1, 2].map((n) => ["3", 1, 2, "another", "answer", n]),
+        );
         await fits();
         await headings.first().click();
         assert.equal(await visibleAnswer(), "Сохраните частые ответы.");

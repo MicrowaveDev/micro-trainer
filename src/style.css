@@ -972,3 +972,10 @@ input::placeholder {
 .match-row:last-child:has(.bilingual) {
   min-height: 100%;
 }
+.source .translation-error {
+  line-height: 15px;
+}
+.translation-error b {
+  display: block;
+  color: var(--body);
+}

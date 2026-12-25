@@ -66,6 +66,7 @@ pub struct Handle {
 pub enum Command {
     Ask(String),
     Shown(Display),
+    RetryTranslation(Display, u64),
     Translation(Display, Option<String>),
     Pending(String, u32),
     Answer(String, u32, Result<Reply, String>),
@@ -568,6 +569,19 @@ impl Job {
         }
         Ok(())
     }
+    fn translate(&self, display: Display, input: String) {
+        let model = self.opts.translator.clone();
+        let stop = self.stop.clone();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            if !stop.requested() {
+                let result = mt_translation::translate(&model, &input, "ru").ok();
+                if !stop.requested() {
+                    let _ = tx.send(Command::Translation(display, result));
+                }
+            }
+        });
+    }
     fn commands(&mut self, mut a: Option<&mut Archive>, live: bool) -> Result<(), String> {
         while let Ok(cmd) = self.rx.try_recv() {
             match cmd {
@@ -647,17 +661,14 @@ impl Job {
                         self.ms(),
                     );
                     if let Some(input) = input {
-                        let model = self.opts.translator.clone();
-                        let stop = self.stop.clone();
-                        let tx = self.tx.clone();
-                        thread::spawn(move || {
-                            if !stop.requested() {
-                                let result = mt_translation::translate(&model, &input, "ru").ok();
-                                if !stop.requested() {
-                                    let _ = tx.send(Command::Translation(display, result));
-                                }
-                            }
-                        });
+                        self.translate(display, input);
+                    }
+                }
+                Command::RetryTranslation(display, attempt) if live && !self.stopped() => {
+                    let mut input = None;
+                    self.update(|s| input = display.retry(s, attempt));
+                    if let Some(input) = input {
+                        self.translate(display, input);
                     }
                 }
                 Command::Translation(display, result) if live && !self.stopped() => {
@@ -874,7 +885,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let initial = json!({"sequence":0,"turns":[{"turnId":"t","revision":1,
             "language":"ru","translateAnswers":true,"cards":[{"documentKey":"d",
-            "blockKey":"b","answer":"Original","translations":{"answer":{"pending":true}}}]}]});
+            "blockKey":"b","answer":"Original","translations":{"answer":{"pending":1}}}]}]});
         let mut job = Job {
             opts: Options::default(),
             lib: fixture(),
@@ -888,9 +899,12 @@ mod tests {
             reason: None,
             network_down: Default::default(),
         };
-        let display = serde_json::from_value(json!({"turnId":"t","revision":1,
+        let display: Display = serde_json::from_value(json!({"turnId":"t","revision":1,
             "documentKey":"d","blockKey":"b","index":0,"field":"answer"}))
         .unwrap();
+        job.tx
+            .send(Command::RetryTranslation(display.clone(), 1))
+            .unwrap();
         job.tx
             .send(Command::Translation(display, Some("Поздний ответ".into())))
             .unwrap();

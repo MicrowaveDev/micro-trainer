@@ -37,7 +37,7 @@ Reading pins the question. Use **New question** to catch up or **Follow live** t
 
 ### Russian translation
 
-With **Translate answers** enabled and a local model selected, Live translates a Russian question for English library search first. When the target is Russian, the expanded answer appears as **Original** while the local model translates that field. Other matches and prepared styles wait until opened. A failure leaves the original and other styles available. Translation never triggers GPT.
+With **Translate answers** enabled and a local model selected, Live translates a Russian question for English library search first. When the target is Russian, the expanded answer appears as **Original** while the local model translates that field. Other matches and prepared styles wait until opened. If **Translation unavailable** appears, the original stays visible and other styles remain available. **Retry** sends just that field to the same local model once. Open the result with **Show translation**. Translation never repeats the search or triggers GPT.
 
 Live switches to **Translated · RU** automatically if you have not started reading or made a selection. Clicking in the reader, changing a match or style, or scrolling pins the text. Use **Show translation** or **Show original** above the style controls to switch versions. Each version remembers its reading position. Page Up, Page Down, Home and End work from the reader and its headings. Space scrolls the focused reader or activates a focused button.
 
