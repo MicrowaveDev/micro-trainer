@@ -18,7 +18,9 @@ with tempfile.TemporaryDirectory(dir=destination) as folder:
     wav = Path(folder) / 'clip.wav'
     for case in cases:
         track = tracks[case['channel']]
-        subprocess.run(['say', '-v', 'Samantha', '-r', '170', '-o', aiff, '--', case['text']], check=True)
+        voice = case.get('voice', 'Samantha')
+        rate = {'Samantha': '170', 'Milena': '150'}[voice]
+        subprocess.run(['say', '-v', voice, '-r', rate, '-o', aiff, '--', case['text']], check=True)
         subprocess.run(['afconvert', '-f', 'WAVE', '-d', 'LEI16@16000', '-c', '1', aiff, wav], check=True)
         with wave.open(str(wav)) as reader:
             samples = array.array('h', reader.readframes(reader.getnframes()))

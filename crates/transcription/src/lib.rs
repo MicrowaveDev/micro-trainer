@@ -1,4 +1,4 @@
-//! English turn detection for a session-scoped, background speech worker.
+//! English and Russian turn detection for a session-scoped, background speech worker.
 //! Callers supply 16 kHz, mono signed PCM and a common monotonic clock.
 //! No audio, hypotheses, or model paths are logged by this crate.
 #[cfg(feature = "whisper")]
@@ -15,6 +15,15 @@ pub struct Turn {
     pub turn_id: String,
     pub revision: u32,
     pub query: bool,
+}
+
+fn language_code(language: &str) -> Result<&'static str, String> {
+    match language {
+        "en" => Ok("en"),
+        "ru" => Ok("ru"),
+        "auto" => Ok("auto"),
+        _ => Err("Expected auto, en or ru for speech recognition".into()),
+    }
 }
 
 fn normalize(text: &str) -> String {
@@ -47,13 +56,36 @@ pub fn should_query(channel: &str, text: &str) -> bool {
                 | "uh"
                 | "sorry"
                 | "please"
+                | "ну"
+                | "и"
+                | "а"
+                | "да"
+                | "нет"
+                | "ладно"
+                | "так"
+                | "окей"
+                | "угу"
+                | "хорошо"
+                | "понятно"
+                | "верно"
+                | "пожалуйста"
+                | "извините"
         )
     });
     let Some(first) = words.next() else {
         return false;
     };
-    if words.next().is_none() || text.trim_end().ends_with("...") {
+    if text.trim_end().ends_with("...") || text.trim_end().ends_with('…') {
         return false;
+    }
+    if words.next().is_none() {
+        let follow_up = normalized.starts_with("а ") || normalized.starts_with("and ");
+        return text.trim_end().ends_with('?')
+            && (follow_up
+                || matches!(
+                    first,
+                    "как" | "зачем" | "почему" | "когда" | "why" | "how" | "when"
+                ));
     }
     text.trim_end().ends_with('?')
         || matches!(
@@ -81,6 +113,34 @@ pub fn should_query(channel: &str, text: &str) -> bool {
                 | "design"
                 | "show"
                 | "outline"
+                | "что"
+                | "кто"
+                | "как"
+                | "зачем"
+                | "почему"
+                | "когда"
+                | "где"
+                | "сколько"
+                | "чем"
+                | "какой"
+                | "какие"
+                | "какая"
+                | "какое"
+                | "каким"
+                | "каких"
+                | "какую"
+                | "расскажите"
+                | "объясните"
+                | "опишите"
+                | "приведите"
+                | "покажите"
+                | "сравните"
+                | "расскажи"
+                | "объясни"
+                | "опиши"
+                | "можете"
+                | "можно"
+                | "можешь"
         )
         || normalized.contains("walk me through")
 }
@@ -107,7 +167,24 @@ impl History {
             let recent = start_ms.saturating_sub(last.end_ms) < 1700;
             let continuation = matches!(
                 normalize(&next.text).split_whitespace().next(),
-                Some("and" | "or" | "under" | "with" | "during" | "for" | "using" | "without")
+                Some(
+                    "and"
+                        | "or"
+                        | "under"
+                        | "with"
+                        | "during"
+                        | "for"
+                        | "using"
+                        | "without"
+                        | "или"
+                        | "и"
+                        | "при"
+                        | "с"
+                        | "без"
+                        | "для"
+                        | "на"
+                        | "под"
+                )
             );
             if recent
                 && (continuation
@@ -118,7 +195,11 @@ impl History {
                 next.start_ms = last.start_ms;
                 next.turn_id.clone_from(&last.turn_id);
                 next.revision = last.revision + 1;
-                next.text = format!("{} {}", last.text.trim_end_matches("..."), next.text);
+                next.text = format!(
+                    "{} {}",
+                    last.text.trim_end_matches("...").trim_end_matches('…'),
+                    next.text
+                );
             }
         }
         next.query = should_query(channel, &next.text);
@@ -134,7 +215,11 @@ pub struct Speech {
 
 #[cfg(not(feature = "whisper"))]
 impl Speech {
-    pub fn load(_: &str, _: &str) -> Result<Self, String> {
+    pub fn load(model: &str, silero: &str) -> Result<Self, String> {
+        Self::load_language(model, silero, "en")
+    }
+    pub fn load_language(_: &str, _: &str, language: &str) -> Result<Self, String> {
+        language_code(language)?;
         Err("Local recognition requires a build with the whisper feature".into())
     }
     pub fn push(&mut self, _: &str, _: u64, _: &[i16]) -> Result<Vec<Turn>, String> {
@@ -148,6 +233,47 @@ impl Speech {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn language_selection_is_explicit() {
+        for language in ["auto", "en", "ru"] {
+            assert_eq!(language_code(language).unwrap(), language);
+            assert!(Speech::load_language("", "", language).is_err());
+        }
+        assert!(Speech::load_language("", "", "fr")
+            .err()
+            .unwrap()
+            .contains("auto"));
+    }
+    #[test]
+    fn russian_and_mixed_turns() {
+        for text in [
+            "Ну, да?",
+            "Понятно.",
+            "Хорошо",
+            "Как бы вы…",
+            "Я использовал кеш.",
+        ] {
+            assert!(!should_query("Call", text));
+        }
+        for text in [
+            "Как работает очередь.",
+            "А почему?",
+            "А retries?",
+            "Расскажите про retries",
+            "Что такое cache?",
+            "Почему?",
+        ] {
+            assert!(should_query("Call", text));
+            assert!(!should_query("Mic", text));
+        }
+        let mut history = History::default();
+        let a = history.finalize("Call", 0, 500, "Как работает cache…".into());
+        let b = history.finalize("Call", 1450, 2000, "под нагрузкой?".into());
+        assert_eq!(a.turn_id, b.turn_id);
+        assert_eq!(b.revision, 2);
+        assert_eq!(b.text, "Как работает cache под нагрузкой?");
+        assert!(!a.query && b.query);
+    }
     #[test]
     fn finals_only_from_interviewer() {
         for text in [

@@ -25,7 +25,7 @@ python3 experiments/speech/synthesize.py contracts/cases.json "$D/replay"
 export MT_SYNTHETIC="$D/replay" MT_WHISPER="$D/tiny.bin" MT_SILERO="$D/silero.bin"
 export CARGO_TARGET_DIR="$D/target"
 cargo test --manifest-path crates/transcription/Cargo.toml --locked
-cargo test --manifest-path crates/transcription/Cargo.toml --locked --release --features whisper -- --include-ignored
+cargo test --manifest-path crates/transcription/Cargo.toml --locked --release --features whisper --lib --test synthetic -- --include-ignored
 cargo build --manifest-path crates/transcription/Cargo.toml --locked --release --features whisper --example speech-replay
 for model in tiny base; do
   for mode in call both; do
@@ -87,3 +87,28 @@ error. The session owns queue limits, cancellation, manual deduplication
 and rejection of late responses. No-feature builds return an explicit
 error at model load. Models are local trusted inputs, and the header check
 only catches common configuration mistakes.
+
+
+## English and Russian replay
+
+Use the English tiny.en and Silero files above, plus
+[multilingual tiny](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin)
+saved separately as `$D/multilingual.bin`. The multilingual model tested has
+SHA-256 `be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21`.
+Run the following after the setup and build above with both Samantha and
+Milena installed.
+
+```sh
+export MT_MULTILINGUAL="$D/multilingual.bin" MT_BILINGUAL="$D/bilingual"
+python3 experiments/speech/synthesize.py experiments/speech/bilingual.json "$MT_BILINGUAL"
+cargo test --manifest-path crates/transcription/Cargo.toml --locked --release --features whisper --test bilingual -- --ignored
+"$CARGO_TARGET_DIR/release/examples/speech-replay" "$MT_MULTILINGUAL" "$MT_SILERO" "$MT_BILINGUAL" both auto > "$D/auto.jsonl"
+python3 experiments/speech/evaluate.py "$MT_BILINGUAL/labels.json" "$D/auto.jsonl" both
+```
+
+`Speech::load_language` accepts `en`, `ru`, or `auto`. The original
+`Speech::load` still uses English. Both Auto and Russian check the model's
+multilingual capability even when the file has been renamed. Auto runs
+Whisper language detection on each utterance without translating the text.
+A short or mixed utterance can be misclassified. Select a language manually
+when reliable transcription of one language matters most.
