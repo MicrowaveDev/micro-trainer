@@ -112,3 +112,16 @@ multilingual capability even when the file has been renamed. Auto runs
 Whisper language detection on each utterance without translating the text.
 A short or mixed utterance can be misclassified. Select a language manually
 when reliable transcription of one language matters most.
+
+One 17.5 s replay on the same Mac used Milena at 150 words/min on Call
+and Mic and Samantha at 170 words/min on Call. Both multilingual models
+emitted three finals in the expected scripts, two Call triggers and no Mic
+trigger. Tiny correctly switched scripts but had zero exact transcripts. It
+heard “нагрузки” as “на грустке” and “load” as “low”. Multilingual
+[base](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin)
+(`60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe`)
+matched English exactly but split “нагрузки” into “на грузки” both times.
+The two estimated Call final delays were 1.63 and 2.04 s with tiny, 3.65
+and 5.13 s with base under CPU contention. These three clips test switching
+and query routing only. Evaluate transcription accuracy and latency separately
+on a larger corpus before choosing a default model.

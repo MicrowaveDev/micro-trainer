@@ -34,6 +34,39 @@ fn normalize(text: &str) -> String {
         .to_lowercase()
 }
 
+fn without_fillers(text: &str) -> impl Iterator<Item = &str> {
+    const FILLERS: &[&str] = &[
+        "okay",
+        "ok",
+        "yeah",
+        "yes",
+        "and",
+        "so",
+        "well",
+        "right",
+        "um",
+        "uh",
+        "sorry",
+        "please",
+        "ну",
+        "и",
+        "а",
+        "да",
+        "нет",
+        "ладно",
+        "так",
+        "окей",
+        "угу",
+        "хорошо",
+        "понятно",
+        "верно",
+        "пожалуйста",
+        "извините",
+    ];
+    text.split_whitespace()
+        .skip_while(|word| FILLERS.contains(word))
+}
+
 /// Only final interviewer speech is eligible. Suppress backchannels even
 /// when punctuation inferred by Whisper makes them look like questions.
 pub fn should_query(channel: &str, text: &str) -> bool {
@@ -41,37 +74,7 @@ pub fn should_query(channel: &str, text: &str) -> bool {
         return false;
     }
     let normalized = normalize(text);
-    let mut words = normalized.split_whitespace().skip_while(|w| {
-        matches!(
-            *w,
-            "okay"
-                | "ok"
-                | "yeah"
-                | "yes"
-                | "and"
-                | "so"
-                | "well"
-                | "right"
-                | "um"
-                | "uh"
-                | "sorry"
-                | "please"
-                | "ну"
-                | "и"
-                | "а"
-                | "да"
-                | "нет"
-                | "ладно"
-                | "так"
-                | "окей"
-                | "угу"
-                | "хорошо"
-                | "понятно"
-                | "верно"
-                | "пожалуйста"
-                | "извините"
-        )
-    });
+    let mut words = without_fillers(&normalized);
     let Some(first) = words.next() else {
         return false;
     };
@@ -165,8 +168,9 @@ impl History {
         };
         if let Some(last) = self.last.as_ref() {
             let recent = start_ms.saturating_sub(last.end_ms) < 1700;
+            let normalized = normalize(&next.text);
             let continuation = matches!(
-                normalize(&next.text).split_whitespace().next(),
+                normalized.split_whitespace().next(),
                 Some(
                     "and"
                         | "or"
@@ -186,7 +190,10 @@ impl History {
                         | "под"
                 )
             );
+            // An acknowledgement like “И хорошо” should never revise a
+            // previous question and issue its request again.
             if recent
+                && without_fillers(&normalized).next().is_some()
                 && (continuation
                     || last.text.ends_with([',', '-', '…'])
                     || last.text.ends_with("..."))
@@ -274,6 +281,15 @@ mod tests {
         assert_eq!(b.text, "Как работает cache под нагрузкой?");
         assert!(!a.query && b.query);
     }
+    #[test]
+    fn acknowledgement_does_not_repeat_previous_question() {
+        let mut history = History::default();
+        let q = history.finalize("Call", 0, 500, "Что такое кеш?".into());
+        let reply = history.finalize("Call", 1450, 2000, "И хорошо.".into());
+        assert_ne!(q.turn_id, reply.turn_id);
+        assert!(q.query && !reply.query);
+    }
+
     #[test]
     fn finals_only_from_interviewer() {
         for text in [
