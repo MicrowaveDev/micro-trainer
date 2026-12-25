@@ -28,7 +28,7 @@ Only the exact argument `--demo` selects demo on startup. It leaves Start demo i
 - Left and right change answers, up and down scroll, Alt/Option+Up and Down navigate question history. Reading pins the question. Use New question or Follow live to resume. Enter or Cmd/Ctrl+Enter submits the typed question.
 - Tags such as `company:fern`, `role:backend_engineer` and `topic:cache` are grouped by prefix. Unprefixed tags appear under Topics. Filtering and session requests use the original tag. Each count includes a card at most once.
 - During a session Settings exposes only appearance, reading size and always-on-top. Stop stays available.
-- The UI writes only theme, reading size, language and the selected topic to local storage. A saved topic applies only if present in the loaded library. Input mode, permissions, credentials, queries and answers are never written to preferences. Previously saved interview roots are still read for recovery. Re-enter a new custom folder in Settings after restarting to scan it for interrupted sessions.
+- The UI writes only theme, reading size, language, the selected topic and the interview folder to local storage. A saved topic applies only if present in the loaded library. Input mode, permissions, credentials, queries and answers are never written to preferences. The interview folder is saved after Rust accepts Start. On relaunch the app scans that folder for interrupted sessions. Editing the folder or a rejected Start leaves the previous recovery location intact.
 - JetBrains Mono ships locally with its SIL Open Font License in `public/JetBrainsMono-LICENSE.txt`. Answer text uses the system font.
 
 ## Offline verification

@@ -318,6 +318,7 @@ function App() {
       const sessionId = await invoke<string>("start", {
         options: { ...cfg, mic: cfg.mic || null, gpt, key: gpt ? apiKey : "" },
       });
+      save("interviews", cfg.root);
       setSessionGpt(gpt);
       enableGpt(false);
       changeKey("");
