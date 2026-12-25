@@ -26,7 +26,15 @@ try {
               speech: true,
               demo: location.hash === "#demo",
             };
-          if (cmd === "load") return cards;
+          if (cmd === "choose_path") {
+            window.folderDialog = args.folder;
+            return window.selection ?? null;
+          }
+          if (cmd === "devices") return ["Synthetic microphone"];
+          if (cmd === "load") {
+            if (args.import === "bad") throw new Error("Invalid card JSON");
+            return cards;
+          }
           if (cmd === "recover") {
             window.recoveryRoot = args.root;
             return [];
@@ -222,12 +230,79 @@ try {
   await consent.check();
   assert(await toggle.isEnabled());
   await shot("manual");
+  const section = (name) => page.getByTestId("section-" + name);
+  const expand = async (name) => {
+    await section(name).click();
+    assert.equal(
+      await page.locator(".group-title[aria-expanded=true]").count(),
+      1,
+    );
+    await fits();
+  };
+  const selectPath = async (name, path, folder = false) => {
+    await page.evaluate((value) => (window.selection = value), path);
+    await button(name).click();
+    assert.equal(await page.evaluate(() => window.folderDialog), folder);
+  };
+  await button("Settings").click();
+  assert.equal(
+    await page.locator(".group-title[aria-expanded=false]").count(),
+    5,
+  );
+  for (const width of [440, 360]) {
+    await page.setViewportSize({ width, height: width === 440 ? 540 : 460 });
+    for (const colorScheme of ["dark", "light"]) {
+      await page.emulateMedia({ colorScheme });
+      await page.locator("html[data-theme=" + colorScheme + "]").waitFor();
+      await fits();
+      await shot("settings-" + colorScheme + "-" + width);
+      await expand("speech");
+      await page.mouse.move(1, 1);
+      assert(
+        await page
+          .locator(".settings")
+          .evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
+      );
+      await shot("speech-" + colorScheme + "-" + width);
+      await section("speech").click();
+    }
+  }
+  await button("Keyboard shortcuts").click();
+  await shot("shortcuts");
+  await page.getByRole("dialog").waitFor();
+  await page.keyboard.press("Escape");
+  await button("Done").click();
   await button("Set up speech recognition →").click();
-  await page.getByPlaceholder("Whisper model path").fill("/mock/model.bin");
+  await page.locator("#whisper:focus").waitFor();
+  const help = button("Speech model details");
+  await help.hover();
+  await page.getByRole("tooltip").waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.getByRole("tooltip").count(), 0);
+  await help.focus();
+  await page.getByRole("tooltip").waitFor();
+  await page.keyboard.press("Escape");
+  await help.click();
+  await page.getByRole("tooltip").waitFor();
+  await page.keyboard.press("Escape");
+  await selectPath("Choose file · Speech model", "/mock/model.bin");
+  await selectPath("Change · Speech model", null);
+  await page.getByText("model.bin", { exact: true }).waitFor();
+  await button("Clear files").click();
+  await selectPath("Choose file · Speech model", "/mock/model.bin");
   await button("Done").click();
   assert(await toggle.isDisabled());
   await button("Add the Silero model").click();
-  await page.getByPlaceholder("Silero model path").fill("/mock/silero.bin");
+  await page.locator("#silero:focus").waitFor();
+  await selectPath("Choose file · Pause detection", "/mock/silero.bin");
+  await expand("audio");
+  assert.match(await section("speech").innerText(), /Files selected/);
+  await button("Mic").click();
+  assert(!(await page.evaluate(() => window.commands.includes("devices"))));
+  await button("Refresh microphones").click();
+  await button("Synthetic microphone").waitFor();
+  await page.keyboard.press("Escape");
+  await shot("audio-small");
   await button("Done").click();
   assert.equal(await toggle.textContent(), "Start session");
   assert(await toggle.isEnabled());
@@ -240,19 +315,27 @@ try {
   assert(!(await consent.isChecked()));
   await button("Settings").click();
   await shot("settings");
+  await expand("appearance");
   await choose("Theme", "Dark");
   await button("Increase font").click();
+  await expand("library");
   await choose("Knowledge", "Record only");
   await button("Done").click();
   assert.equal(await toggle.textContent(), "Record");
   await shot("dark");
   await fits();
   await button("Settings").click();
+  await expand("library");
   await choose("Knowledge", "Memora · search");
   await page.locator("[name=origin]").fill("https://mock.invalid");
   await page.locator("[name=password]").fill("mock-password");
   await page.locator("[name=token]").fill("mock-token");
+  await expand("appearance");
+  await expand("library");
+  assert.equal(await page.locator("[name=token]").inputValue(), "mock-token");
   await button("Load library").click();
+  await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
+  await shot("memora");
   await button("Done").click();
   await consent.check();
   assert(await toggle.isDisabled());
@@ -271,13 +354,16 @@ try {
   ]);
   await page.setViewportSize({ width: 440, height: 540 });
   await button("Settings").click();
+  await expand("appearance");
   await choose("Theme", "Light");
-  const gpt = page.getByLabel("Ask GPT when the library finds no match");
+  await expand("assistance");
+  const gpt = page.getByRole("switch", { name: "Ask GPT if no match" });
   assert.equal(await gpt.isChecked(), false);
-  await gpt.check();
+  await gpt.click();
   await button("Done").click();
   assert.equal(await toggle.isDisabled(), true);
-  await button("Settings").click();
+  await button("Add the OpenAI API key").click();
+  await page.locator('[aria-label="OpenAI API key"]:focus').waitFor();
   await page.getByLabel("OpenAI API key").fill("mock-only");
   await button("Done").click();
   await page.getByText("GPT enabled.").waitFor();
@@ -296,6 +382,11 @@ try {
   assert.equal(await page.evaluate(() => window.options.gpt), true);
   await button("Settings").click();
   assert.equal(await button("Input").count(), 0);
+  assert.equal(await page.locator(".group-title").count(), 1);
+  await expand("appearance");
+  await page.getByRole("switch", { name: "Always on top" }).click();
+  await shot("appearance-live");
+  assert(await page.evaluate(() => window.commands.includes("pin")));
   assert(await toggle.isVisible());
   await button("Done").click();
   await page.evaluate(() => {
@@ -382,6 +473,8 @@ try {
   await shot("saved");
   await button("New session").click();
   await button("Settings").click();
+  await expand("assistance");
+  await page.getByRole("switch", { name: "Generate answer styles" }).click();
   await page.getByLabel("Local answer style model").fill("mock-local");
   await button("Done").click();
   await toggle.click();
@@ -403,6 +496,7 @@ try {
   await page.getByText("Translated", { exact: true }).waitFor();
   assert.equal(await button("Next match").count(), 0);
   await button("Settings").click();
+  await expand("appearance");
   await choose("Theme", "Dark");
   await button("Done").click();
   await page.setViewportSize({ width: 360, height: 460 });
@@ -443,9 +537,22 @@ try {
     .waitFor();
   await fits();
   await page.getByLabel("Question", { exact: true }).blur();
+  // Wait for the browser to dispatch scroll before exercising style restoration.
+  await page.locator(".reading").evaluate((el) => {
+    window.readingScrolled = false;
+    el.addEventListener(
+      "scroll",
+      () => {
+        window.readingScrolled = true;
+      },
+      { once: true },
+    );
+  });
   await page.keyboard.press("ArrowDown");
   await page.waitForFunction(
-    () => document.querySelector(".reading").scrollTop > 0,
+    () =>
+      window.readingScrolled &&
+      document.querySelector(".reading").scrollTop > 0,
   );
   const offset = await page.locator(".reading").evaluate((el) => el.scrollTop);
   await page.keyboard.press("2");
@@ -509,8 +616,11 @@ try {
   await page.getByText("/temporary/Micro Trainer/Interviews").waitFor();
   const archive = "/temporary/Custom archive";
   await button("Settings").click();
-  await page.getByLabel("Interview folder").fill(archive);
-  await gpt.check();
+  await expand("audio");
+  await selectPath("Change · Save to", archive, true);
+  assert.equal(await page.evaluate(() => window.recoveryRoot), archive);
+  await expand("assistance");
+  await gpt.click();
   await page.getByLabel("OpenAI API key").fill("mock-recovery-key");
   await button("Done").click();
   await consent.check();
@@ -545,8 +655,69 @@ try {
   assert(!(await consent.isChecked()));
   assert(await toggle.isDisabled());
   await button("Settings").click();
+  await expand("assistance");
   assert(!(await gpt.isChecked()));
   assert.equal(await page.getByLabel("OpenAI API key").count(), 0);
+  await gpt.click();
+  await expand("library");
+  assert.match(await section("assistance").innerText(), /Set up/);
+  await choose("Knowledge", "Local JSON");
+  await expand("audio");
+  assert.match(await section("library").innerText(), /JSON · Not loaded/);
+  await expand("library");
+  const upload = (data) =>
+    page.locator('input[type="file"]').setInputFiles({
+      name: "test.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(data),
+    });
+  await upload("bad");
+  await page.getByRole("alert").waitFor();
+  await expand("appearance");
+  assert.match(await section("library").innerText(), /JSON · Error/);
+  await expand("library");
+  await upload("[]");
+  await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
+  await expand("assistance");
+  assert.match(await section("library").innerText(), /JSON · [0-9]+/);
+  assert(!(await gpt.isChecked()));
+  await shot("assistance");
+  const translate = page.getByRole("switch", { name: "Translate answers" });
+  const translation = page.getByLabel("Local translation model");
+  assert.equal(await translation.count(), 0);
+  await translate.click();
+  await expand("speech");
+  assert.match(await section("assistance").innerText(), /Set up/);
+  await expand("assistance");
+  await translation.fill("mock-translation");
+  await page.getByRole("switch", { name: "Generate answer styles" }).click();
+  await page.getByLabel("Local answer style model").fill("mock-rewrite");
+  await gpt.click();
+  await fits();
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('[aria-label="OpenAI API key"]')
+        ?.getBoundingClientRect().bottom <=
+      innerHeight + 1,
+  );
+  await shot("assistance-expanded");
+  await translate.click();
+  assert.equal(await translation.count(), 0);
+  assert.equal(
+    await page.getByLabel("Local answer style model").inputValue(),
+    "mock-rewrite",
+  );
+  await page.getByLabel("OpenAI API key").fill("mock-reset");
+  await gpt.click();
+  await gpt.click();
+  assert.equal(await page.getByLabel("OpenAI API key").inputValue(), "");
+  assert.deepEqual(await page.evaluate(() => window.commands), [
+    "init",
+    "recover",
+    "load",
+    "load",
+  ]);
   assert.deepEqual(errors, []);
   console.log(
     "Mock IPC UI passed: pin, history, library, stale event, saved, disk failure, recovery after reload",

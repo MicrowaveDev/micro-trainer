@@ -16,6 +16,7 @@ mt-transcription= {path="../crates/transcription"}
 mt-memora-client= {path="../crates/memora-client"}
 uuid= {version="1",features= ["v4"] }
 hound="3"
+rfd="0.15"
 [features]
 custom-protocol= ["tauri/custom-protocol"]
 whisper= ["mt-transcription/whisper"]

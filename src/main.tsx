@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
+import "./settings.css";
+import { Section, Switch, Location, Shortcuts, type Group } from "./settings";
 import { Icon, Picker, Tool, choices, topics, elapsed } from "./controls";
 const themes = { system: "System", light: "Light", dark: "Dark" };
 const languages = { auto: "Auto language", en: "English", ru: "Русский" };
@@ -90,6 +92,13 @@ const providers = {
   off: "Record only",
 };
 function App() {
+  const [open, expand] = useState<Group | null>(null);
+  const [translation, translate] = useState(false);
+  const [styleEnabled, enableStyle] = useState(false);
+  const [libraryState, setLibraryState] = useState<
+    "idle" | "loading" | "error"
+  >("idle");
+  const [refreshing, refresh] = useState(false);
   const [sessionGpt, setSessionGpt] = useState(false);
   const [gpt, enableGpt] = useState(false),
     [apiKey, changeKey] = useState("");
@@ -425,21 +434,24 @@ function App() {
       wait(false);
     }
   }
-  async function load(data: string | null) {
+  async function load(file: File | null) {
     const values = new FormData(auth.current ?? undefined);
     wait(true);
     fail("");
     loaded(undefined);
+    setLibraryState("loading");
     try {
       const dataCards = await invoke<Card[]>("load", {
         origin: values.get("origin") || "",
         password: values.get("password") || "",
         token: values.get("token") || "",
-        import: data,
+        import: file ? await file.text() : null,
       });
       loaded(dataCards);
+      setLibraryState("idle");
       set((c) => ({ ...c, tag: restoredTag(dataCards), allow: false }));
     } catch (e) {
+      setLibraryState("error");
       report(e);
     } finally {
       wait(false);
@@ -501,11 +513,58 @@ function App() {
     if (provider === cfg.provider) return;
     set({ ...cfg, provider, allow: false, tag: "", consent: false });
     loaded(undefined);
+    setLibraryState("idle");
     enableGpt(false);
     changeKey("");
     search("");
   }
-  function configure(selector: string) {
+  async function choosePath(key: "model" | "silero" | "root" | "replay") {
+    wait(true);
+    try {
+      const path = await invoke<string | null>("choose_path", {
+        folder: key === "root" || key === "replay",
+      });
+      if (!path) return;
+      set((c) => ({ ...c, [key]: path }));
+      if (key === "root") await recovery(path);
+    } catch (e) {
+      report(e);
+    } finally {
+      wait(false);
+    }
+  }
+  const librarySource =
+    cfg.provider === "fixture"
+      ? "Sample"
+      : cfg.provider === "import"
+        ? "JSON"
+        : cfg.provider === "browse"
+          ? "Browse"
+          : "Memora";
+  const librarySummary =
+    cfg.provider === "off"
+      ? providers.off
+      : librarySource +
+        " · " +
+        (cards
+          ? cards.length
+          : libraryState === "loading"
+            ? "Loading…"
+            : libraryState === "error"
+              ? "Error"
+              : "Not loaded");
+  const incomplete =
+    (translation && !cfg.translator) ||
+    (styleEnabled && !styleModel) ||
+    (gpt && !apiKey.trim());
+  const assistanceSummary = incomplete
+    ? "Set up"
+    : [(translation || styleEnabled) && "Local", gpt && "GPT"]
+        .filter(Boolean)
+        .join(" + ") || "Off";
+  const groupProps = { open, expand };
+  function configure(group: Group, selector: string) {
+    expand(group);
     toggle(true);
     requestAnimationFrame(() =>
       document.querySelector<HTMLElement>(selector)?.focus(),
@@ -530,19 +589,40 @@ function App() {
   const source = providers[cfg.provider as keyof typeof providers];
 
   const missingSilero = !noSpeech && cfg.mode !== "demo" && !cfg.silero.trim();
-  const needsSetup = !info
-    ? "Loading…"
-    : !cards
-      ? "Load a library"
-      : !cfg.root.trim()
-        ? "Choose an interview folder"
-        : cfg.mode === "replay" && !cfg.replay.trim()
-          ? "Choose a WAV folder"
-          : missingSilero
-            ? "Add the Silero model"
-            : gpt && !apiKey.trim()
-              ? "Add the OpenAI API key"
-              : "";
+  function pendingSetup():
+    { message: string; group: Group; target: string } | undefined {
+    if (!cards)
+      return {
+        message: "Load a library",
+        group: "library",
+        target:
+          cfg.provider === "import"
+            ? 'input[type="file"]'
+            : 'input[name="origin"]',
+      };
+    if (!cfg.root.trim())
+      return {
+        message: "Choose an interview folder",
+        group: "audio",
+        target: "#folder",
+      };
+    if (cfg.mode === "replay" && !cfg.replay.trim())
+      return { message: "Choose a WAV folder", group: "audio", target: "#wav" };
+    if (missingSilero)
+      return {
+        message: "Add the Silero model",
+        group: "speech",
+        target: "#silero",
+      };
+    if (gpt && !apiKey.trim())
+      return {
+        message: "Add the OpenAI API key",
+        group: "assistance",
+        target: '[aria-label="OpenAI API key"]',
+      };
+  }
+  const setup = pendingSetup();
+  const needsSetup = info ? setup?.message : "Loading…";
   const needsConsent =
     (cfg.mode === "device" && !cfg.consent) ||
     (cfg.provider === "connected" && !cfg.allow);
@@ -564,18 +644,35 @@ function App() {
     </button>
   );
   return (
-    <main style={{ "--reading": font + "px" } as React.CSSProperties}>
+    <main
+      className={settings ? "preferences" : undefined}
+      style={{ "--reading": font + "px" } as React.CSSProperties}
+    >
       <header>
-        <strong>
-          <img src="/mark.svg" width="23" height="23" alt="" />
-          Micro Trainer
-        </strong>
-        <Tool
-          icon={settings ? "check" : "settings"}
-          label={settings ? "Done" : "Settings"}
-          disabled={busy || !info}
-          onClick={() => toggle(!settings)}
-        />
+        {settings ? (
+          <>
+            <h1>Settings</h1>
+            <button disabled={busy} onClick={() => toggle(false)}>
+              Done
+            </button>
+          </>
+        ) : (
+          <>
+            <strong>
+              <img src="/mark.svg" width="23" height="23" alt="" />
+              Micro Trainer
+            </strong>
+            <Tool
+              icon="settings"
+              label="Settings"
+              disabled={busy || !info}
+              onClick={() => {
+                expand(null);
+                toggle(true);
+              }}
+            />
+          </>
+        )}
       </header>
       {warning && (
         <div role="alert" onClick={() => fail("")}>
@@ -602,207 +699,268 @@ function App() {
       )}
       {settings && (
         <section className="settings">
-          <h2>{active ? "Display" : "Settings"}</h2>
-          <div className="tile">
-            <div className="line">
-              Theme
-              <Picker
-                label="Theme"
-                icon="display"
-                value={theme}
-                items={choices(themes)}
-                onChange={setTheme}
-              />
-            </div>
-            <div className="line">
-              Reading size
-              <Tool
-                icon="minus"
-                label="Decrease font"
-                disabled={font <= 13}
-                onClick={() => size(font - 1)}
-              />
-              {font} px
-              <Tool
-                icon="plus"
-                label="Increase font"
-                disabled={font >= 32}
-                onClick={() => size(font + 1)}
-              />
-            </div>
-            <label>
-              <input
-                type="checkbox"
-                checked={pinned}
-                onChange={(e) => {
-                  const on = e.target.checked;
-                  invoke("pin", { on })
-                    .then(() => pin(on))
-                    .catch(report);
-                }}
-              />{" "}
-              Keep above other windows
-            </label>
-          </div>
-          {!active && (
-            <>
-              <div className="tile">
-                <strong>Input</strong>
-                <Picker
-                  icon="audio"
-                  label="Input"
-                  items={choices(modes)}
-                  value={cfg.mode}
-                  onChange={changeMode}
-                />
-                {cfg.mode === "device" && (
-                  <>
-                    <button
-                      onClick={() =>
-                        invoke<string[]>("devices").then(list).catch(report)
-                      }
-                    >
-                      Check microphones
-                    </button>
+          <div className="groups">
+            {!active && (
+              <>
+                <Section
+                  {...groupProps}
+                  name="speech"
+                  status={
+                    !info?.speech
+                      ? "Unavailable"
+                      : cfg.model && cfg.silero
+                        ? "Files selected"
+                        : "Set up"
+                  }
+                >
+                  {info?.speech ? (
+                    <>
+                      <p>Turn spoken questions into text on this device.</p>
+                      <Location
+                        label="Speech model"
+                        id="whisper"
+                        hint="Whisper converts speech to text. Auto and Russian require multilingual Whisper."
+                        path={cfg.model}
+                        choose={() => choosePath("model")}
+                      />
+                      <Location
+                        label="Pause detection"
+                        id="silero"
+                        hint="Silero VAD detects when a spoken question ends."
+                        path={cfg.silero}
+                        choose={() => choosePath("silero")}
+                      />
+                      <details className="models">
+                        <summary>How to get the models</summary>
+                        <small>
+                          Get ggml-base.bin from ggerganov/whisper.cpp and
+                          ggml-silero-v6.2.0.bin from ggml-org/whisper-vad on
+                          Hugging Face. Verify their hashes before use. Auto and
+                          Russian need multilingual Whisper without .en. Files
+                          are checked at session start.
+                        </small>
+                      </details>
+                      {(cfg.model || cfg.silero) && (
+                        <button
+                          onClick={() => set({ ...cfg, model: "", silero: "" })}
+                        >
+                          Clear files
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <p>Speech recognition requires a build with Whisper.</p>
+                  )}
+                </Section>
+                <Section
+                  {...groupProps}
+                  name="audio"
+                  status={cfg.mode === "device" ? "System + mic" : mode}
+                >
+                  <div className="line">
+                    Source
                     <Picker
-                      label="Mic"
                       icon="audio"
-                      items={[
-                        { value: "", label: "Default at start" },
-                        ...devices.map((d) => ({ label: d, value: d })),
-                      ]}
-                      value={cfg.mic}
-                      onChange={(mic) => set({ ...cfg, mic, consent: false })}
+                      label="Input"
+                      disabled={busy}
+                      items={choices(modes)}
+                      value={cfg.mode}
+                      onChange={changeMode}
                     />
-                  </>
-                )}
-                {cfg.mode === "replay" && (
-                  <input
-                    id="wav"
-                    placeholder="Folder with Call.wav and Mic.wav"
-                    value={cfg.replay}
-                    onChange={(e) => set({ ...cfg, replay: e.target.value })}
+                  </div>
+                  {cfg.mode === "device" && (
+                    <div className="line">
+                      Microphone
+                      <Picker
+                        label="Mic"
+                        icon="microphone"
+                        items={[
+                          { value: "", label: "System default" },
+                          ...devices.map((d) => ({ label: d, value: d })),
+                        ]}
+                        value={cfg.mic}
+                        onChange={(mic) => set({ ...cfg, mic, consent: false })}
+                      >
+                        <button
+                          disabled={refreshing}
+                          onClick={() => {
+                            refresh(true);
+                            invoke<string[]>("devices")
+                              .then(list)
+                              .catch(report)
+                              .finally(() => refresh(false));
+                          }}
+                        >
+                          {refreshing ? "Refreshing…" : "Refresh microphones"}
+                        </button>
+                      </Picker>
+                    </div>
+                  )}
+                  {cfg.mode === "replay" && (
+                    <Location
+                      folder
+                      label="WAV folder"
+                      id="wav"
+                      path={cfg.replay}
+                      hint="Choose a folder containing Call.wav and Mic.wav."
+                      choose={() => choosePath("replay")}
+                    />
+                  )}
+                  <Location
+                    folder
+                    label="Save to"
+                    id="folder"
+                    path={cfg.root}
+                    hint="Both audio tracks are saved here."
+                    choose={() => choosePath("root")}
                   />
-                )}
-                {cfg.mode !== "demo" &&
-                  (info?.speech ? (
+                  <small>This folder may sync via iCloud or OneDrive.</small>
+                </Section>
+                <Section {...groupProps} name="library" status={librarySummary}>
+                  <Picker
+                    label="Knowledge"
+                    icon="book"
+                    disabled={busy}
+                    value={cfg.provider}
+                    items={choices(providers)}
+                    onChange={changeProvider}
+                  />
+                  {cfg.provider === "import" && (
+                    <input
+                      type="file"
+                      disabled={busy}
+                      aria-label="Import JSON"
+                      accept=".json"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void load(file);
+                        e.target.value = "";
+                      }}
+                    />
+                  )}
+                  {memora && (
                     <>
                       <small>
-                        Leave blank for audio only. Models run locally.
+                        Load sends credentials to the Memora server.{" "}
+                        {cfg.provider === "connected"
+                          ? "Search can send Call and typed questions for external embeddings after consent."
+                          : "Browse only. Questions stay on this device."}
+                      </small>
+                      <form
+                        ref={auth}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void load(null);
+                        }}
+                        autoComplete="off"
+                      >
+                        <input
+                          required
+                          type="url"
+                          aria-label="Memora URL"
+                          name="origin"
+                          placeholder="https://memora.example"
+                        />
+                        <input
+                          required
+                          aria-label="Viewer password"
+                          name="password"
+                          type="password"
+                          placeholder="Viewer password"
+                        />
+                        {cfg.provider === "connected" && (
+                          <input
+                            required
+                            aria-label="Search bearer"
+                            name="token"
+                            type="password"
+                            placeholder="Search bearer"
+                          />
+                        )}
+                        <button disabled={busy}>Load library</button>
+                      </form>
+                    </>
+                  )}
+
+                  {cfg.provider !== "off" && (
+                    <small role="status">
+                      {libraryState === "loading"
+                        ? "Loading library…"
+                        : libraryState === "error"
+                          ? "Could not load library"
+                          : cards
+                            ? cards.length + " cards"
+                            : "Library not loaded"}
+                    </small>
+                  )}
+                </Section>
+                <Section
+                  {...groupProps}
+                  name="assistance"
+                  status={assistanceSummary}
+                >
+                  <Switch
+                    label="Translate answers"
+                    on={translation}
+                    change={(on) => {
+                      translate(on);
+                      set({ ...cfg, translator: "" });
+                    }}
+                  />
+                  {translation && (
+                    <>
+                      <small>
+                        Local Ollama translates Russian questions and English
+                        answers. Set OLLAMA_NO_CLOUD=1.
                       </small>
                       <input
-                        id="whisper"
-                        placeholder="Whisper model path"
-                        value={cfg.model}
-                        onChange={(e) => set({ ...cfg, model: e.target.value })}
-                      />
-                      <input
-                        id="silero"
-                        placeholder="Silero model path"
-                        value={cfg.silero}
+                        aria-label="Local translation model"
+                        placeholder="Ollama model, e.g. qwen2.5:1.5b"
+                        value={cfg.translator}
                         onChange={(e) =>
-                          set({ ...cfg, silero: e.target.value })
+                          set({ ...cfg, translator: e.target.value.trim() })
                         }
                       />
                     </>
-                  ) : (
-                    <small>
-                      Audio only build · enable whisper for local speech.
-                    </small>
-                  ))}
-                <label>
-                  Local translation model
-                  <input
-                    placeholder="Ollama model, e.g. qwen2.5:1.5b"
-                    value={cfg.translator}
-                    onChange={(e) =>
-                      set({ ...cfg, translator: e.target.value.trim() })
-                    }
-                  />
-                </label>
-                <small>
-                  Optional. Russian questions and English card answers go to
-                  local Ollama only. Disable Ollama cloud. Auto and Russian
-                  speech require multilingual Whisper.
-                </small>
-              </div>
-              <div className="tile">
-                <strong>Knowledge</strong>
-                <Picker
-                  label="Knowledge"
-                  icon="book"
-                  disabled={busy}
-                  value={cfg.provider}
-                  items={choices(providers)}
-                  onChange={changeProvider}
-                />
-                {cfg.provider === "import" && (
-                  <input
-                    type="file"
-                    disabled={busy}
-                    accept=".json"
-                    onChange={(e) =>
-                      e.target.files?.[0]?.text().then(load).catch(report)
-                    }
-                  />
-                )}
-                {memora && (
-                  <form
-                    ref={auth}
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void load(null);
+                  )}
+                  <Switch
+                    label="Generate answer styles"
+                    on={styleEnabled}
+                    change={(on) => {
+                      enableStyle(on);
+                      setStyleModel("");
                     }}
-                    autoComplete="off"
-                  >
-                    <input
-                      required
-                      type="url"
-                      name="origin"
-                      placeholder="https://memora.example"
-                    />
-                    <input
-                      required
-                      name="password"
-                      type="password"
-                      placeholder="Viewer password"
-                    />
-                    {cfg.provider === "connected" && (
+                  />
+                  {styleEnabled && (
+                    <>
+                      <small>
+                        Generate styles sends the selected answer to local
+                        Ollama on request. Set OLLAMA_NO_CLOUD=1.
+                      </small>
                       <input
-                        required
-                        name="token"
-                        type="password"
-                        placeholder="Search bearer"
+                        aria-label="Local answer style model"
+                        placeholder="Ollama model"
+                        value={styleModel}
+                        onChange={(e) => setStyleModel(e.target.value.trim())}
                       />
-                    )}
-                    <button disabled={busy}>Load library</button>
-                  </form>
-                )}
-                <small>
-                  {cards
-                    ? cards.length + " cards"
-                    : "Load a library or choose Record only"}
-                </small>
-                {cfg.provider !== "browse" && cfg.provider !== "off" && (
-                  <>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={gpt}
-                        onChange={(e) => {
-                          enableGpt(e.target.checked);
+                    </>
+                  )}
+                  {searchable && (
+                    <>
+                      <Switch
+                        label="Ask GPT if no match"
+                        on={gpt}
+                        change={(on) => {
+                          enableGpt(on);
                           changeKey("");
                         }}
-                      />{" "}
-                      Ask GPT when the library finds no match
-                    </label>
-                    {gpt && (
-                      <>
-                        <small>
-                          Send unmatched Call and typed questions to OpenAI.
-                          Includes WAV replay. Charges may apply. No audio or
-                          history is sent.
-                        </small>
+                      />
+                      <small>
+                        Send unmatched Call and typed questions to OpenAI,
+                        including WAV replay. Charges may apply. No audio or
+                        history is sent.
+                      </small>
+                      {gpt && (
                         <input
                           aria-label="OpenAI API key"
                           placeholder="OpenAI API key · this session only"
@@ -811,40 +969,58 @@ function App() {
                           value={apiKey}
                           onChange={(e) => changeKey(e.target.value)}
                         />
-                      </>
-                    )}
-                  </>
-                )}
-                <label>
-                  Local answer style model
-                  <input
-                    placeholder="Optional Ollama model"
-                    value={styleModel}
-                    onChange={(e) => setStyleModel(e.target.value.trim())}
-                  />
-                </label>
-                <small>
-                  Generate styles sends only the selected answer to local Ollama
-                  on request. Requires OLLAMA_NO_CLOUD=1. Independent of
-                  translation.
-                </small>
-                <label>
-                  Interview folder
-                  <input
-                    id="folder"
-                    value={cfg.root}
-                    onChange={(e) => set({ ...cfg, root: e.target.value })}
-                    onBlur={() => recovery(cfg.root).catch(report)}
-                  />
-                </label>
+                      )}
+                    </>
+                  )}
+                </Section>
+              </>
+            )}
+            <Section
+              {...groupProps}
+              name="appearance"
+              status={
+                themes[theme as keyof typeof themes] + " · " + font + " px"
+              }
+            >
+              <div className="line">
+                Theme
+                <Picker
+                  label="Theme"
+                  icon="display"
+                  value={theme}
+                  items={choices(themes)}
+                  onChange={setTheme}
+                />
               </div>
-            </>
-          )}
-          <small>
-            ⌘ / Ctrl F searches. ⌘ / Ctrl 1 and 2 switch views. 1/2/3 answer
-            styles, ← → matches, ↑ ↓ scroll, Alt ↑ ↓ history. ⌘ / Ctrl Enter
-            submits.
-          </small>
+              <div className="line">
+                Text size
+                <Tool
+                  icon="minus"
+                  label="Decrease font"
+                  disabled={font <= 13}
+                  onClick={() => size(font - 1)}
+                />
+                {font} px
+                <Tool
+                  icon="plus"
+                  label="Increase font"
+                  disabled={font >= 32}
+                  onClick={() => size(font + 1)}
+                />
+              </div>
+
+              <Switch
+                label="Always on top"
+                on={pinned}
+                change={(on) => {
+                  invoke("pin", { on })
+                    .then(() => pin(on))
+                    .catch(report);
+                }}
+              />
+            </Section>
+          </div>
+          <Shortcuts />
         </section>
       )}
       <div className="workspace" hidden={settings}>
@@ -908,7 +1084,7 @@ function App() {
               label="Library source"
               icon="book"
               items={choices(providers)}
-              compact={source + (gpt ? " · GPT" : "")}
+              compact={source + (gpt && apiKey.trim() ? " · GPT" : "")}
               value={cfg.provider}
               onChange={changeProvider}
               disabled={busy || !info}
@@ -920,20 +1096,8 @@ function App() {
             className="notice"
             disabled={!info}
             onClick={() => {
-              if (needsSetup) {
-                configure(
-                  !cards
-                    ? cfg.provider === "import"
-                      ? 'input[type="file"]'
-                      : 'input[name="origin"]'
-                    : !cfg.root.trim()
-                      ? "#folder"
-                      : cfg.mode === "replay" && !cfg.replay.trim()
-                        ? "#wav"
-                        : missingSilero
-                          ? "#silero"
-                          : '[aria-label="OpenAI API key"]',
-                );
+              if (setup) {
+                configure(setup.group, setup.target);
               } else {
                 show(0);
                 requestAnimationFrame(() =>
@@ -980,7 +1144,7 @@ function App() {
                   {cfg.mode === "replay" && <small>{audioNotice}</small>}
                   {noSpeech &&
                     (info?.speech ? (
-                      <button onClick={() => configure("#whisper")}>
+                      <button onClick={() => configure("speech", "#whisper")}>
                         Set up speech recognition →
                       </button>
                     ) : (
@@ -994,7 +1158,7 @@ function App() {
                     Save both tracks to{" "}
                     <button
                       title={cfg.root}
-                      onClick={() => configure("#folder")}
+                      onClick={() => configure("audio", "#folder")}
                     >
                       <span>{cfg.root || "Choose a folder"}</span> ↗
                     </button>
@@ -1002,7 +1166,7 @@ function App() {
                   {cfg.root && cfg.root !== preference("interviews", "") && (
                     <small>This folder may sync via iCloud or OneDrive.</small>
                   )}
-                  {gpt && (
+                  {gpt && !!apiKey.trim() && (
                     <small>
                       <b>GPT enabled.</b> Unmatched questions can go to OpenAI
                       and incur charges.

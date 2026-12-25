@@ -2,7 +2,7 @@
 
 A normal launch opens **Call + Mic** with recording disabled. No device discovery or recording begins on launch. Confirm the meeting rules and everyone’s consent before pressing Start. The default library contains sample cards. Without a local speech model, automatic transcription is off. Type questions manually or configure Whisper and Silero in Settings.
 
-The row below topic and language has separate audio and library menus. The folder link opens its field in Settings. A first or changed destination displays a sync warning. Ready means the required fields are filled. Rust checks the actual models and devices at startup. Changing input clears recording and external processing permissions and the GPT key. It never starts capture.
+The row below topic and language has separate audio and library menus. The folder link focuses **Save to** under **Audio & recording**. A first or changed destination displays a sync warning. Ready means the required fields are filled. Rust checks the actual models and devices at startup. Changing input clears recording and external processing permissions and the GPT key. It never starts capture.
 
 | Input | Action | Saved audio |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ Only the exact argument `--demo` selects demo on startup. It leaves Start demo i
 Use **1** for Simple, **2** for Senior and **3** for Example outside text fields. Simple is a short spoken answer. Senior explains reasoning, constraints and trade-offs. Example is an explicitly hypothetical scenario. Selecting a style pins the question and keeps the selected library match. Each formulation has its own reading position.
 
 - A prepared card uses its original `answer` (or `body`) as Simple and two optional string fields `senior` and `example`. See the first eight [sample cards](../contracts/cards.json). The controls appear only for three complete, distinct texts. All Q&A keeps the original. Russian translations use the separate translation setting.
-- A plain card appears immediately. For optional local rewriting, set **Local answer style model** in Settings to an installed [cloud-disabled Ollama](../crates/translation/README.md) tag. Press **Generate styles** on the desired card. Only the displayed answer is supplied to that daemon. **Original** stays selected when results arrive. Rewrites remain in memory for that session, question revision and match. They never update the source library.
+- A plain card appears immediately. For optional local rewriting, enable **Generate answer styles** in **Settings → AI assistance** and enter an installed [cloud-disabled Ollama](../crates/translation/README.md) tag. Press **Generate styles** on the desired card. Only the displayed answer is supplied to that daemon. **Original** stays selected when results arrive. Rewrites remain in memory for that session, question revision and match. They never update the source library.
 - On a successful search miss, explicitly enabled GPT can return all three formulations in one question-only request. No card, audio, biography or history accompanies the question. A refusal or failure does not trigger a retry. Check generated text before relying on it. Distinct wording does not guarantee factual accuracy.
 
 ## Navigation and privacy

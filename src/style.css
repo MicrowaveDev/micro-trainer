@@ -51,12 +51,10 @@ nav > button,
 .badge,
 .sub,
 time,
-.settings strong,
 dialog strong,
 h2 {
   font-family: var(--mono);
 }
-.settings strong,
 .reader > .sub small {
   letter-spacing: 0.045em;
   text-transform: uppercase;
@@ -84,7 +82,6 @@ main,
 .panel,
 .reader,
 .settings,
-.settings .tile,
 .settings form,
 .blank,
 .options,
@@ -364,7 +361,6 @@ dialog {
   border-radius: 4px;
 }
 .reader,
-.settings .tile,
 .blank {
   padding: 16px;
 }
@@ -510,23 +506,6 @@ meter::-webkit-meter-optimum-value {
 }
 .ask button {
   min-width: 65px;
-}
-.settings {
-  gap: 14px;
-  padding-top: 4px;
-}
-.settings .tile,
-.settings form {
-  gap: 11px;
-}
-.settings .tile > * {
-  flex-shrink: 0;
-}
-.settings label {
-  line-height: 1.45;
-}
-.settings label input:not([type="checkbox"]) {
-  margin-top: 5px;
 }
 .line > :first-child {
   margin-left: auto;

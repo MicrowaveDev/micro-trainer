@@ -1,6 +1,11 @@
 import React, { useRef, useState } from "react";
 
 const paths = {
+  microphone:
+    "M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 10v2a7 7 0 0 0 14 0v-2M12 19v3",
+  chat: "M3 4h18v13H9l-6 4zM7 9h10M7 13h6",
+  keyboard:
+    "M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8",
   settings:
     "M4 7h3m4 0h9M4 17h9m4 0h3M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
   globe:
@@ -101,6 +106,7 @@ export function Picker({
   onChange,
   compact,
   hint,
+  children,
   disabled,
 }: {
   label: string;
@@ -110,6 +116,7 @@ export function Picker({
   onChange: (v: string) => void;
   compact?: string;
   hint?: string;
+  children?: React.ReactNode;
   disabled?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -124,14 +131,22 @@ export function Picker({
     const dialog = ref.current!,
       rect = e.currentTarget.getBoundingClientRect();
     dialog.showModal();
-    dialog.style.left =
-      Math.max(8, Math.min(rect.left, innerWidth - dialog.offsetWidth - 8)) +
-      "px";
-    dialog.style.top =
-      Math.max(
-        8,
-        Math.min(rect.bottom + 5, innerHeight - dialog.offsetHeight - 8),
-      ) + "px";
+    function position() {
+      dialog.style.left =
+        Math.max(8, Math.min(rect.left, innerWidth - dialog.offsetWidth - 8)) +
+        "px";
+      dialog.style.top =
+        Math.max(
+          8,
+          Math.min(rect.bottom + 5, innerHeight - dialog.offsetHeight - 8),
+        ) + "px";
+    }
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(dialog);
+    dialog.addEventListener("close", () => observer.disconnect(), {
+      once: true,
+    });
     (
       dialog.querySelector<HTMLElement>("input") ??
       dialog.querySelector<HTMLElement>("[aria-pressed=true]")
@@ -217,6 +232,7 @@ export function Picker({
           ))}
           {!visible.length && <p>No matching topics.</p>}
         </div>
+        {children}
         {hint && <p>{hint}</p>}
       </dialog>
     </>
