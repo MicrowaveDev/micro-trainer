@@ -189,6 +189,13 @@ fn generate(
     );
     Ok(None)
 }
+fn search_error(down: &AtomicBool, error: mt_memora_client::Error) -> String {
+    if error != mt_memora_client::Error::Unresolved {
+        down.store(true, SeqCst);
+    }
+    err(error)
+}
+
 fn err(e: impl ToString) -> String {
     e.to_string()
 }
@@ -767,10 +774,9 @@ impl Job {
                         return Err("Search offline".into());
                     }
                     if let Some(client) = &lib.client {
-                        client.search(query, &tag, &lib.cards, true).map_err(|e| {
-                            down.store(true, SeqCst);
-                            err(e)
-                        })
+                        client
+                            .search(query, &tag, &lib.cards, true)
+                            .map_err(|e| search_error(&down, e))
                     } else {
                         Ok(local_search(query, &tag, &lib.cards))
                     }
@@ -807,6 +813,19 @@ impl Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unresolved_hits_block_fallback_without_disabling_future_searches() {
+        use mt_memora_client::Error;
+        let down = AtomicBool::new(false);
+        let lookup = Err(search_error(&down, Error::Unresolved));
+        assert!(resolve(lookup, Some("test"), || true, || panic!(), |_| panic!()).is_err());
+        assert!(!down.load(SeqCst));
+        search_error(&down, Error::Unavailable);
+        assert!(down.load(SeqCst));
+        search_error(&down, Error::Unresolved);
+        assert!(down.load(SeqCst));
+    }
+
     fn wait(h: &Hub, status: &str) -> Value {
         let start = Instant::now();
         loop {

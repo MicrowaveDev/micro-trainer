@@ -15,12 +15,17 @@ cleanup() {
   rm -rf "$scratch"
 }
 trap cleanup EXIT
-git -C "$source_repo" archive e34f9dbaac242ec6d0331d1975edff68fd3accd2 src prisma package.json pnpm-lock.yaml prisma.config.ts tsconfig.json | tar -xf - -C "$scratch"
+case ${MT_SEARCH_REPLAY:-legacy} in
+  legacy) revision=e34f9dbaac242ec6d0331d1975edff68fd3accd2 ;;
+  filtered) revision=6847a1debd5d863f5f6fa0f644c0325df920421f ;;
+  *) echo "Expected legacy or filtered" >&2; exit 1 ;;
+esac
+git -C "$source_repo" archive "$revision" src prisma package.json pnpm-lock.yaml prisma.config.ts tsconfig.json | tar -xf - -C "$scratch"
 cp experiments/search/server.mjs "$scratch/"
 if [[ -n ${3:-} ]]; then cp "$3" "$scratch/replay.jsonl"; fi
 cargo build --manifest-path crates/memora-client/Cargo.toml --example compare
 target=$(cargo metadata --format-version 1 --no-deps --manifest-path crates/memora-client/Cargo.toml | node -pe 'JSON.parse(require("fs").readFileSync(0)).target_directory')
-env -i LC_ALL=C HOME="$HOME" PATH="$PATH" bash -eu -o pipefail -s -- "$scratch" "$contracts" "$target/debug/examples/compare" "${4:-}" "${5:-tiny.bin}" "$root/src-tauri/target/debug/micro-trainer" <<'ISOLATED'
+env -i MT_SEARCH_REPLAY="${MT_SEARCH_REPLAY:-legacy}" LC_ALL=C HOME="$HOME" PATH="$PATH" bash -eu -o pipefail -s -- "$scratch" "$contracts" "$target/debug/examples/compare" "${4:-}" "${5:-tiny.bin}" "$root/src-tauri/target/debug/micro-trainer" <<'ISOLATED'
 cd "$1"
 pnpm install --offline --frozen-lockfile >/dev/null
 DATABASE_URL=postgresql://unused@127.0.0.1:1/db pnpm prisma:generate >/dev/null

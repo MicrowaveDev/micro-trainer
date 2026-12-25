@@ -10,6 +10,7 @@ import { buildApp } from './src/app.ts';
 import { loadEnv } from './src/config/env.ts';
 
 const [, , fixtures, binary, speechDir, model, desktop] = process.argv;
+const filtered = process.env.MT_SEARCH_REPLAY === "filtered";
 const cards = JSON.parse(file(fixtures + '/cards.json'));
 const cases = JSON.parse(file(fixtures + '/cases.json'));
 let expectedQueries = cases.reduce((n, c) => n + c.queries, 0);
@@ -56,7 +57,11 @@ async function proxy(req, res) {
   const body = Buffer.concat(parts).toString();
   if (req.url === '/v1/materials/search') {
     assert.equal(req.headers.cookie, undefined);
-    assert.deepEqual(Object.keys(JSON.parse(body)), ['query']);
+    const payload = JSON.parse(body);
+    assert.equal(typeof payload.query, 'string');
+    assert.deepEqual(payload, filtered
+      ? {query: payload.query, type: 'questions_answers', answeredOnly: true}
+      : {query: payload.query});
     queryCount++;
   } else {
     assert.equal(req.headers.authorization, undefined);
@@ -90,6 +95,34 @@ async function start(tls) {
   return {server, origin};
 }
 
+// Independent server probe after the client run, using only local hashed embeddings.
+async function checkPreLimitFilter() {
+  const query = 'quorvex nimbrella zuxolite';
+  const block = (key, body) => ({key, title: query, body, keywords: []});
+  for (const [type, blocks] of [
+    ['project', [block('one', query), block('two', query)]],
+    ['questions_answers', [block('pending', query), block('ready', 'Rotate the lens before use.')]],
+  ]) {
+    const key = 'probe-' + type;
+    const document = {key, title: query, type, blocks};
+    const response = await app.inject({method:'PUT', url:'/api/materials/' + key,
+      headers: {authorization: 'Bearer ' + admin}, payload: {document, expectedRevision: 0}});
+    assert.equal(response.statusCode, 200);
+  }
+  async function keys(payload) {
+    const response = await app.inject({method:'POST', url:'/v1/materials/search',
+      headers: {authorization: 'Bearer ' + search}, payload});
+    assert.equal(response.statusCode, 200);
+    return response.json().snippets.map(hit => hit.blockKey);
+  }
+  assert.deepEqual((await keys({query})).sort(), ['one', 'pending', 'two']);
+  // Other corpus entries can collide in the hashed embedding bins.
+  const hits = await keys({query, type: 'questions_answers', answeredOnly: true});
+  assert.equal(hits[0], 'ready');
+  assert.ok(!hits.some(key => ['one', 'pending', 'two'].includes(key)));
+  console.log('Filtered search recovered fourth block');
+}
+
 async function compare(tls) {
   pageCount = queryCount = 0;
   const {server, origin} = await start(tls);
@@ -103,7 +136,8 @@ async function compare(tls) {
         assert.equal(response.statusCode, 200);
       }
     }
-    const child = spawn(binary, [origin, fixtures], {stdio: ['pipe', 'inherit', 'inherit'], env: {}});
+    const env = {MT_MEMORA_ANSWERED_ORIGIN: filtered ? origin : 'https://other.invalid'};
+    const child = spawn(binary, [origin, fixtures], {stdio: ['pipe', 'inherit', 'inherit'], env});
     child.stdin.end(JSON.stringify({password, search}));
     const [exit] = await once(child, 'close');
     assert.equal(exit, 0);
@@ -112,12 +146,13 @@ async function compare(tls) {
       assert.equal(queryCount, expectedQueries);
       if (speechDir) {
         const probe = spawn('/usr/bin/time', ['-l', desktop, '--synthetic-replay', speechDir, model, origin],
-          {stdio: ['pipe', 'inherit', 'inherit']});
+          {stdio: ['pipe', 'inherit', 'inherit'], env: {...process.env, ...env}});
         probe.stdin.end(JSON.stringify({password, search}));
         const [code] = await once(probe, 'close');
         assert.equal(code, 0);
         console.log('Desktop search requests', queryCount - expectedQueries);
       }
+      if (filtered) await checkPreLimitFilter();
     }
   } finally {
     server.close();

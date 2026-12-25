@@ -58,7 +58,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cards.len(),
         started.elapsed()
     );
-    let expected: Vec<Card> = serde_json::from_slice(&fs::read(format!("{dir}/cards.json"))?)?;
+    let mut expected: Vec<Card> = serde_json::from_slice(&fs::read(format!("{dir}/cards.json"))?)?;
+    // Both pinned server schemas accept only the main answer in the seed.
+    for card in &mut expected {
+        card.senior = None;
+        card.example = None;
+    }
     assert_eq!(expected.len(), cards.len());
     assert!(expected.iter().all(|c| cards.contains(c)));
     assert_eq!(

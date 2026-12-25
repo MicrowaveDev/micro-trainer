@@ -26,6 +26,8 @@ pub enum Error {
     Expired,
     #[error("Library changed during loading")]
     Changed,
+    #[error("Memora results have no usable match in the loaded library")]
+    Unresolved,
     #[error("Question processing is disabled")]
     Disabled,
     #[error("Question must be 1–2000 characters")]
@@ -84,6 +86,7 @@ pub struct Client {
     cookie: HeaderValue,
     created: Instant,
     token: String,
+    answered_only: bool,
 }
 
 fn request(builder: RequestBuilder, expected: u16) -> Result<Response, Error> {
@@ -195,6 +198,7 @@ impl Client {
             cookie: viewer_cookie(raw)?,
             created,
             token: search_token.into(),
+            answered_only: std::env::var("MT_MEMORA_ANSWERED_ORIGIN").as_deref() == Ok(origin),
         })
     }
 
@@ -228,12 +232,17 @@ impl Client {
         if query.is_empty() || query.encode_utf16().count() > 2000 || query.contains('\0') {
             return Err(Error::Query);
         }
+        let body = if self.answered_only {
+            serde_json::json!({"query":query,"type":"questions_answers","answeredOnly":true})
+        } else {
+            serde_json::json!({"query":query})
+        };
         let result: Search = json(
             self.http
                 .post(format!("{}/v1/materials/search", self.origin))
                 .timeout(Duration::from_millis(1500))
                 .bearer_auth(&self.token)
-                .json(&serde_json::json!({"query":query})),
+                .json(&body),
         )?;
         resolve(query, tag, cards, result)
     }
@@ -287,7 +296,7 @@ fn load_library(mut read: impl FnMut(usize) -> Result<Page, Error>) -> Result<Ve
 }
 
 // Simple English lexical baseline for fixtures and for ranking the server's
-// three candidates. A tag breaks ties only after relevance is established.
+// candidates. A tag breaks ties only after relevance is established.
 fn terms(text: &str) -> HashSet<String> {
     text.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
@@ -353,23 +362,48 @@ fn rank<'a>(query: &str, tag: &str, candidates: impl Iterator<Item = &'a Card>) 
         .map(|(_, card)| card.clone())
         .collect()
 }
+fn candidates<'a>(cards: &'a [Card], result: &Search) -> (Vec<&'a Card>, bool) {
+    let mut keys = HashSet::new();
+    let mut stale = false;
+    let mut matches = Vec::new();
+    for hit in &result.snippets {
+        if hit.kind != "questions_answers" || !keys.insert((&hit.document_key, &hit.block_key)) {
+            continue;
+        }
+        match cards
+            .iter()
+            .find(|c| c.document_key == hit.document_key && c.block_key == hit.block_key)
+        {
+            Some(card) if !card.answer.trim().is_empty() => matches.push(card),
+            Some(_) => (),
+            None => stale = true,
+        }
+    }
+    (matches, stale)
+}
+
 fn resolve(query: &str, tag: &str, cards: &[Card], result: Search) -> Result<Vec<Card>, Error> {
     if result.snippets.len() > 3 {
         return Err(Error::Invalid);
     }
-    let mut keys = HashSet::new();
-    let matches = result.snippets.into_iter().filter_map(|hit| {
-        if hit.kind != "questions_answers"
-            || !keys.insert((hit.document_key.clone(), hit.block_key.clone()))
-        {
-            return None;
-        }
-        cards
-            .iter()
-            .find(|c| c.document_key == hit.document_key && c.block_key == hit.block_key)
-    });
-    Ok(rank(query, tag, matches))
+    if result.snippets.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (matches, stale) = candidates(cards, &result);
+    if matches.is_empty() {
+        return Err(Error::Unresolved);
+    }
+    let accepted = rank(query, tag, matches.into_iter());
+    // A missing pair might have been the only relevant answer. Never
+    // authorize automatic fallback on an incomplete miss.
+    if stale && accepted.is_empty() {
+        return Err(Error::Unresolved);
+    }
+    Ok(accepted)
 }
+
+#[cfg(test)]
+mod replay;
 
 /// Explicit offline baseline. Never called as a fallback by Client.
 pub fn local_search(query: &str, tag: &str, cards: &[Card]) -> Vec<Card> {
