@@ -3,8 +3,8 @@ import { Icon } from "./controls";
 
 const groups = {
   speech: ["Speech recognition", "audio"],
-  audio: ["Audio & recording", "microphone"],
-  library: ["Question library", "book"],
+  audio: ["Question input", "microphone"],
+  library: ["Answer source", "book"],
   assistance: ["AI assistance", "chat"],
   appearance: ["Appearance", "display"],
 } as const;
@@ -15,11 +15,13 @@ export function Section({
   status,
   open,
   expand,
+  locked,
   children,
 }: {
   name: Group;
   status: string;
   open: Group | null;
+  locked: boolean;
   expand: (group: Group | null) => void;
   children: React.ReactNode;
 }) {
@@ -30,6 +32,7 @@ export function Section({
       <button
         className="group-title"
         data-testid={"section-" + name}
+        disabled={locked}
         aria-expanded={expanded}
         aria-controls={name}
         onClick={(e) => {

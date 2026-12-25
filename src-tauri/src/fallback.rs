@@ -7,6 +7,26 @@ pub enum Reply {
     Generated(Formulations),
 }
 
+pub fn direct(
+    key: Option<&str>,
+    current: impl Fn() -> bool,
+    generate: impl FnOnce(&str) -> Result<Option<Formulations>, String>,
+) -> Result<Reply, String> {
+    let key = key
+        .filter(|s| !s.trim().is_empty())
+        .ok_or("OpenAI API key required")?;
+    if !current() {
+        return Err("Request expired".into());
+    }
+    let answer = generate(key)?;
+    if !current() {
+        return Err("Request expired".into());
+    }
+    answer
+        .map(Reply::Generated)
+        .ok_or_else(|| "No general GPT answer".into())
+}
+
 // Keep an empty library result, a failed lookup and a generated answer distinct.
 // The callback is injected so tests cannot contact a paid service.
 pub fn resolve(
@@ -58,6 +78,29 @@ mod tests {
                 Ok(Reply::Generated(_))
             ));
         }
+    }
+    #[test]
+    fn direct_is_single_shot_and_discards_late_results() {
+        let live = Cell::new(true);
+        assert!(direct(None, || true, |_| panic!()).is_err());
+        assert_eq!(
+            direct(Some("test"), || true, |_| Err("GPT timed out".into())),
+            Err("GPT timed out".into())
+        );
+        assert_eq!(
+            direct(Some("test"), || true, |_| Ok(Some(sample()))),
+            Ok(Reply::Generated(sample()))
+        );
+        assert!(direct(
+            Some("test"),
+            || live.get(),
+            |_| {
+                live.set(false);
+                Ok(Some(sample()))
+            }
+        )
+        .is_err());
+        assert!(direct(Some("test"), || false, |_| panic!()).is_err());
     }
     fn sample() -> Formulations {
         Formulations {

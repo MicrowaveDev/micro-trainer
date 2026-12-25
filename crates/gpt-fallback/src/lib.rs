@@ -103,7 +103,7 @@ fn parse(response: Value) -> Result<Option<Formulations>, String> {
     Err(INVALID.into())
 }
 
-/// Call on a blocking worker, only after an authorized and successful empty lookup.
+/// Call on a blocking worker, after direct consent or an authorized successful empty lookup.
 pub fn answer(question: &str, language: &str, key: &str) -> Result<Option<Formulations>, String> {
     let Some(body) = request(question, language) else {
         return Ok(None);

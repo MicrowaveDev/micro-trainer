@@ -166,13 +166,7 @@
   padding: 2px 0;
   font-size: 13px;
   color: var(--accent);
-  justify-content: start;
-}
-.models summary:after {
-  content: "+";
-}
-.models[open] summary:after {
-  content: "−";
+  justify-content: space-between;
 }
 .models[open] {
   background: none;
@@ -247,4 +241,56 @@
     gap: 5px;
     padding-bottom: 6px;
   }
+}
+.fields .primary {
+  width: 100%;
+  min-height: 38px;
+  padding-inline: 14px;
+}
+.fields progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.fields .models .location {
+  margin-top: 8px;
+}
+
+.speech-info {
+  display: grid;
+  gap: 3px;
+  line-height: 1.45;
+}
+.download-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#speech,
+#library,
+#audio {
+  padding-inline: 0;
+}
+#library > .pick,
+#audio > .line:first-child .pick {
+  max-width: 100%;
+  width: 100%;
+  justify-content: space-between;
+  padding-inline: 12px;
+}
+.fields progress {
+  height: 6px;
+  border: none;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--line);
+}
+.fields progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.fields progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 4px;
+}
+#speech [role="alert"] {
+  padding: 0;
 }

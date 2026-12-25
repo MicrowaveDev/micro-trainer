@@ -1,7 +1,7 @@
 @import "@fontsource-variable/jetbrains-mono";
 :root {
   color-scheme: light;
-  --paper: #f5f2f8;
+  --paper: #faf9fc;
   --card: #fff;
   --ink: #1b1423;
   --body: #433b50;
@@ -13,8 +13,6 @@
   --stop: #dca6b1;
   --primary-ink: #1b1423;
   --cta: #b9a2d8;
-  --shadow: #c7b5db;
-  --grid: #67458c09;
   --mono: "JetBrains Mono Variable", monospace;
   --space: 16px;
   font:
@@ -39,16 +37,11 @@
   --red: #ffa5af;
   --stop: #834d5a;
   --primary-ink: #1b1423;
-  --shadow: #594568;
-  --grid: #b9a2d806;
 }
 ::selection {
   background: #51405f;
   color: #faf5ff;
 }
-header strong,
-nav > button,
-.badge,
 .sub,
 time,
 dialog strong,
@@ -62,8 +55,8 @@ h2 {
   color: var(--accent);
 }
 nav > button {
-  font-size: 13px;
-  position: relative;
+  font-size: 14px;
+  font-weight: 620;
   isolation: isolate;
 }
 /* Extend the hit area without moving the label or the active underline. */
@@ -105,10 +98,6 @@ dialog[open] {
 main {
   height: 100vh;
   overflow: hidden;
-  background-image:
-    linear-gradient(var(--grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-  background-size: 48px 48px;
   overflow-wrap: anywhere;
 }
 .workspace,
@@ -143,7 +132,6 @@ nav,
 .line,
 .sub,
 summary,
-header strong,
 .levels span {
   display: flex;
   align-items: center;
@@ -269,8 +257,8 @@ input:not([type="checkbox"]) {
   margin-left: auto;
   background: var(--cta);
   color: var(--primary-ink);
-  box-shadow: 2px 2px 0 var(--shadow);
-  border: 1px solid var(--accent);
+  border: 1px solid transparent;
+  border-radius: 9px;
   font-weight: 650;
 }
 .primary:disabled {
@@ -297,7 +285,6 @@ input:not([type="checkbox"]) {
 }
 .primary:not(.stop):hover:not(:disabled) {
   background: #d0bce9;
-  box-shadow: 3px 3px 0 var(--shadow);
 }
 .primary.stop {
   background: var(--card);
@@ -306,8 +293,8 @@ input:not([type="checkbox"]) {
   box-shadow: none;
 }
 nav {
-  height: 48px;
-  gap: 18px;
+  height: 52px;
+  gap: 20px;
   border-bottom: 1px solid var(--line);
 }
 nav > button {
@@ -602,16 +589,13 @@ dialog input {
 }
 @media (max-width: 435px) {
   :root {
-    --space: 10px;
+    --space: 15px;
   }
   .bar,
-  nav,
   .levels span {
     gap: 5px;
   }
-  nav {
-    gap: 10px;
-  }
+
   .bar > button {
     padding: 0 6px;
     gap: 3px;
@@ -634,8 +618,7 @@ dialog input {
   }
 }
 @media (max-height: 500px) {
-  header,
-  nav {
+  header {
     height: 41px;
   }
   .panel {
@@ -685,6 +668,7 @@ input::placeholder {
 }
 .readiness {
   margin-block: auto;
+  text-align: center;
   padding-block: 10px;
   flex: none;
 }
@@ -702,6 +686,7 @@ input::placeholder {
   line-height: 1.45;
 }
 .readiness button {
+  margin-inline: auto;
   font-weight: 620;
 }
 .permissions {
@@ -804,18 +789,14 @@ input::placeholder {
   margin-bottom: 6px;
 }
 .levels {
-  margin-block: 0;
+  margin-block: 9px 0;
 }
-nav {
-  height: 40px;
-}
+
 @media (max-height: 500px) {
   .bar {
     margin-top: 9px;
   }
-  nav {
-    height: 35px;
-  }
+
   .readiness {
     padding-block: 5px;
   }
@@ -835,5 +816,109 @@ nav {
   }
   .setup > .primary {
     height: 38px;
+  }
+}
+.utilities {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.utilities .tool {
+  flex: none;
+}
+.utilities .badge {
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 4px 8px;
+  min-height: 25px;
+  border-radius: 6px;
+}
+.utilities .badge:hover:not(:disabled) {
+  color: var(--accent);
+}
+.welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: min(100%, 300px);
+  margin: auto;
+  text-align: center;
+  gap: 10px;
+}
+.welcome p {
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--muted);
+  margin-bottom: 16px;
+}
+.welcome h2 {
+  font:
+    700 22px/1.2 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  letter-spacing: -0.7px;
+}
+.welcome .primary,
+.welcome .practice {
+  height: 44px;
+  width: 100%;
+  border-radius: 10px;
+  font-size: 15px;
+}
+.welcome .practice {
+  background: var(--soft);
+}
+.welcome .practice:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.welcome .manual {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 6px auto 0;
+  padding-inline: 10px;
+}
+.back {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+.change-input {
+  font-size: 13px;
+  color: var(--muted);
+}
+.setup > .primary {
+  font:
+    650 15px/1.2 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+}
+.workspace .pick,
+.reader,
+.ask input:not([type="checkbox"]),
+.ask button,
+.search {
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+.utilities .badge svg {
+  width: 13px;
+  height: 13px;
+}
+.utilities .badge {
+  gap: 3px;
+}
+.workspace .pick svg:first-child {
+  display: none;
+}
+@media (max-width: 383px) {
+  .utilities {
+    gap: 5px;
+  }
+  .utilities .badge {
+    padding-inline: 6px;
   }
 }
