@@ -24,13 +24,20 @@
   border: 1px solid var(--line);
   background: var(--card);
   border-radius: 13px;
-  padding: 0 13px;
+  --inset: 13px;
+  padding-inline: var(--inset);
 }
 .group + .group {
   border-top: 1px solid var(--line);
 }
 .group-title {
-  width: 100%;
+  --gap: 4px;
+  width: calc(100% + 2 * var(--inset));
+  margin-inline: calc(-1 * var(--inset));
+  padding-inline: calc(var(--inset) - var(--gap));
+  border: var(--gap) solid transparent;
+  border-radius: 12px;
+  background-clip: padding-box;
   min-height: clamp(45px, 9.5vh, 53px);
   justify-content: start;
   color: var(--ink);
@@ -38,10 +45,13 @@
   font-weight: 620;
   gap: 10px;
 }
+.group-title:hover,
+.groups:not(:has(.group-title:hover)) .group-title:focus-visible {
+  background-color: var(--soft);
+}
 @media (forced-colors: none) {
   .group-title:focus-visible {
     outline: none;
-    background: var(--soft);
     color: var(--accent);
   }
 }
@@ -222,7 +232,7 @@
     padding-left: 0;
   }
   .groups {
-    padding: 0 10px;
+    --inset: 10px;
   }
 }
 @media (max-height: 480px) {

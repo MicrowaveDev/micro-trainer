@@ -181,6 +181,37 @@ try {
   await page.locator("html[data-theme=dark]").waitFor();
   await checkContrast();
   await shot("setup-dark");
+  const checkTabHover = async (width) => {
+    const tabPositions = () =>
+      page
+        .locator("nav > button")
+        .evaluateAll((rows) =>
+          rows.map((el) => [el.offsetLeft, el.offsetWidth]),
+        );
+    const before = await tabPositions();
+    for (const name of ["All Q&A", "Live"]) {
+      const tab = button(name);
+      await tab.hover();
+      assert(
+        await tab.evaluate((el) => {
+          const hover = getComputedStyle(el, "::before");
+          return (
+            parseFloat(hover.left) < 0 &&
+            parseFloat(hover.right) < 0 &&
+            hover.backgroundColor !== "rgba(0, 0, 0, 0)"
+          );
+        }),
+      );
+      assert.deepEqual(await tabPositions(), before);
+      await shot(
+        "hover-" + (name === "Live" ? "live" : "library") + "-" + width,
+      );
+    }
+    await page.mouse.move(1, 1);
+  };
+  await button("All Q&A").click();
+  await checkTabHover(440);
+  await button("Live").click();
   await page.emulateMedia({ colorScheme: "light" });
   await page.locator("html[data-theme=light]").waitFor();
   assert.equal(await toggle.textContent(), "Start without transcription");
@@ -247,6 +278,7 @@ try {
   await page.setViewportSize({ width: 360, height: 460 });
   await fits();
   await shot("narrow");
+  await checkTabHover(360);
   await choose("Company, role or topic", /All topics/);
   await choose("Audio input", /System audio/);
   assert.equal(await indicator.count(), 0);
@@ -290,6 +322,41 @@ try {
       await page.locator("html[data-theme=" + colorScheme + "]").waitFor();
       await fits();
       await shot("settings-" + colorScheme + "-" + width);
+      assert(
+        await page.locator(".groups").evaluate((card) => {
+          const bounds = card.getBoundingClientRect();
+          return Array.from(card.querySelectorAll(".group-title")).every(
+            (row) => {
+              const box = row.getBoundingClientRect();
+              return (
+                box.left === bounds.left + card.clientLeft &&
+                box.width === card.clientWidth
+              );
+            },
+          );
+        }),
+      );
+      await button("Done").focus();
+      await page.keyboard.press("Tab");
+      await section("appearance").hover();
+      assert(
+        await page.locator(".groups").evaluate((card) => {
+          const painted = Array.from(
+            card.querySelectorAll(".group-title"),
+          ).filter(
+            (row) =>
+              getComputedStyle(row).backgroundColor !== "rgba(0, 0, 0, 0)",
+          );
+          if (painted.length !== 1 || !painted[0].matches(":hover"))
+            return false;
+          const style = getComputedStyle(painted[0]);
+          return (
+            style.backgroundClip === "padding-box" &&
+            parseFloat(style.borderWidth) > 0
+          );
+        }),
+      );
+      await shot("last-row-" + colorScheme + "-" + width);
       await page.mouse.move(1, 1);
       await button("Done").focus();
       await page.keyboard.press("Tab");
