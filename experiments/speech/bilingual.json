@@ -1,0 +1,5 @@
+[
+  {"turnId":"ru1","channel":"Call","startMs":0,"endMs":4000,"text":"Как работает балансировка нагрузки на сервере?","queries":1,"voice":"Milena"},
+  {"turnId":"en1","channel":"Call","startMs":6000,"endMs":10000,"text":"How does load balancing work across servers?","queries":1,"voice":"Samantha"},
+  {"turnId":"ru2","channel":"Mic","startMs":12000,"endMs":16000,"text":"Как работает балансировка нагрузки на сервере?","queries":0,"voice":"Milena"}
+]

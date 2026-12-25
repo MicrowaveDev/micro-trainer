@@ -71,9 +71,10 @@ mod linux {
         io::Read,
         process::{Child, Command, Stdio},
     };
-    pub(crate) struct Monitor(Child, Option<thread::JoinHandle<()>>);
+    pub(crate) struct Monitor(Child, Option<thread::JoinHandle<()>>, Arc<AtomicBool>);
     impl Drop for Monitor {
         fn drop(&mut self) {
+            self.2.store(true, Ordering::Release);
             let _ = self.0.kill();
             let _ = self.0.wait();
             if let Some(worker) = self.1.take() {
@@ -93,7 +94,8 @@ mod linux {
               "--properties={ stream.capture.sink = true node.dont-reconnect = true node.dont-fallback = true }",
               "--target",&serial.to_string(),"-"])
             .stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(describe)?;
-        let mut monitor = Monitor(child, None);
+        let closing = Arc::new(AtomicBool::new(false));
+        let mut monitor = Monitor(child, None, closing.clone());
         let mut stdout = monitor
             .0
             .stdout
@@ -114,7 +116,7 @@ mod linux {
                 }
                 input.enqueue(&samples, 1, 16000);
             }
-            input.loss.store(true, Ordering::Release);
+            monitor_end(&input, &closing);
         }));
         rx.recv_timeout(Duration::from_secs(3))
             .map_err(|_| "PipeWire monitor unavailable")?;
@@ -127,4 +129,19 @@ pub(crate) use linux::start;
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 pub(crate) fn start(_: Arc<Input>) -> Result<(), String> {
     Err("Unsupported platform".into())
+}
+
+#[cfg(any(test, target_os = "linux"))]
+fn monitor_end(input: &Input, closing: &AtomicBool) {
+    if !closing.load(Ordering::Acquire) {
+        input.loss.store(true, Ordering::Release)
+    }
+}
+#[test]
+fn normal_monitor_shutdown_is_not_a_gap() {
+    let input = Input::new(Arc::new(OnceLock::new()));
+    monitor_end(&input, &AtomicBool::new(true));
+    assert!(!input.loss.load(Ordering::Acquire));
+    monitor_end(&input, &AtomicBool::new(false));
+    assert!(input.loss.load(Ordering::Acquire));
 }

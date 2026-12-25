@@ -10,6 +10,9 @@ type Card = {
   tags: string[];
 };
 type Turn = {
+  suggestion?: string;
+  language?: string;
+  translated?: boolean;
   turnId: string;
   revision: number;
   text: string;
@@ -56,8 +59,12 @@ const providers = {
   off: "Record only",
 };
 function App() {
+  const [gpt, enableGpt] = useState(false),
+    [apiKey, changeKey] = useState("");
   const [info, setInfo] = useState<Init>(),
     [cfg, set] = useState({
+      language: "auto",
+      translator: "",
       root: "",
       mode: "demo",
       provider: "fixture",
@@ -131,8 +138,9 @@ function App() {
           update({ ...empty, status: "Preparing", sessionId: v.probe });
           return;
         }
-        set((c) => ({ ...c, root: v.root || "" }));
-        return recovery(v.root);
+        const root = localStorage.getItem("interviews") || v.root || "";
+        set((c) => ({ ...c, root }));
+        return recovery(root);
       })
       .catch(report);
   }, []);
@@ -168,17 +176,20 @@ function App() {
   useEffect(() => {
     if (live.current)
       live.current.scrollTop = positions.current[id + ":" + index] ?? 0;
-    if (recording && !tab && card)
-      requestAnimationFrame(() =>
-        requestAnimationFrame(
-          () =>
-            void control("shown", {
-              turnId: id,
-              revision: current?.revision,
-              index,
-            }),
-        ),
+    if (recording && !tab && card) {
+      let frame = requestAnimationFrame(
+        () =>
+          (frame = requestAnimationFrame(
+            () =>
+              void control("shown", {
+                turnId: id,
+                revision: current?.revision,
+                index,
+              }),
+          )),
       );
+      return () => cancelAnimationFrame(frame);
+    }
   }, [id, index, tab, current?.revision, card?.blockKey, recording]);
   function move(d: number) {
     if (!current) return;
@@ -235,16 +246,19 @@ function App() {
     fail("");
     try {
       const sessionId = await invoke<string>("start", {
-        options: { ...cfg, mic: cfg.mic || null },
+        options: { ...cfg, mic: cfg.mic || null, gpt, key: gpt ? apiKey : "" },
       });
+      enableGpt(false);
+      changeKey("");
       update({ ...empty, status: "Preparing", sessionId });
+      localStorage.setItem("interviews", cfg.root);
       hold("");
       pick({});
       positions.current = {};
       show(0);
       read("");
       type("");
-      set({ ...cfg, consent: false });
+      set({ ...cfg, consent: false, allow: false });
     } catch (e) {
       report(e);
     } finally {
@@ -394,6 +408,21 @@ function App() {
               <small>Audio only build · enable whisper for local speech.</small>
             ))}
           <label>
+            Local translation model
+            <input
+              placeholder="Ollama model, e.g. qwen2.5:1.5b"
+              value={cfg.translator}
+              onChange={(e) =>
+                set({ ...cfg, translator: e.target.value.trim() })
+              }
+            />
+          </label>
+          <small>
+            Optional. Russian questions and English card answers go to local
+            Ollama only. Disable Ollama cloud. Auto and Russian speech require
+            multilingual Whisper.
+          </small>
+          <label>
             Knowledge
             <select
               disabled={busy}
@@ -406,6 +435,8 @@ function App() {
                   tag: "",
                 });
                 loaded(undefined);
+                enableGpt(false);
+                changeKey("");
               }}
             >
               {Object.entries(providers).map(([v, t]) => (
@@ -461,6 +492,37 @@ function App() {
               ? cards.length + " cards"
               : "Load a library or choose Record only"}
           </small>
+          {cfg.provider !== "browse" && cfg.provider !== "off" && (
+            <>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={gpt}
+                  onChange={(e) => {
+                    enableGpt(e.target.checked);
+                    changeKey("");
+                  }}
+                />{" "}
+                Ask GPT when the library finds no match
+              </label>
+              {gpt && (
+                <>
+                  <small>
+                    Send unmatched Call and typed questions to OpenAI. Includes
+                    WAV replay. Charges may apply. No audio or history is sent.
+                  </small>
+                  <input
+                    aria-label="OpenAI API key"
+                    placeholder="OpenAI API key · this session only"
+                    type="password"
+                    autoComplete="off"
+                    value={apiKey}
+                    onChange={(e) => changeKey(e.target.value)}
+                  />
+                </>
+              )}
+            </>
+          )}
           <label>
             Interview folder
             <input
@@ -500,16 +562,29 @@ function App() {
                 ))}
               </>
             ) : (
-              <select
-                aria-label="Topic"
-                value={cfg.tag}
-                onChange={(e) => set({ ...cfg, tag: e.target.value })}
-              >
-                <option value="">All topics</option>
-                {[...new Set(cards?.flatMap((c) => c.tags))].sort().map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
+              <>
+                <select
+                  aria-label="Interview language"
+                  value={cfg.language}
+                  onChange={(e) => set({ ...cfg, language: e.target.value })}
+                >
+                  <option value="auto">Auto</option>
+                  <option value="en">English</option>
+                  <option value="ru">Русский</option>
+                </select>
+                <select
+                  aria-label="Topic"
+                  value={cfg.tag}
+                  onChange={(e) => set({ ...cfg, tag: e.target.value })}
+                >
+                  <option value="">All topics</option>
+                  {[...new Set(cards?.flatMap((c) => c.tags))]
+                    .sort()
+                    .map((t) => (
+                      <option key={t}>{t}</option>
+                    ))}
+                </select>
+              </>
             )}
             <button
               className="primary"
@@ -519,6 +594,7 @@ function App() {
                 s.status === "Finalizing" ||
                 (!active &&
                   (!cards ||
+                    (gpt && !apiKey.trim()) ||
                     !cfg.root ||
                     (cfg.mode === "device" && !cfg.consent) ||
                     (cfg.provider === "connected" && !cfg.allow)))
@@ -548,10 +624,26 @@ function App() {
                   {providers[cfg.provider as keyof typeof providers]} ·{" "}
                   {cards?.length ?? 0} cards
                 </p>
+                {cfg.provider !== "off" && cfg.provider !== "browse" && (
+                  <p>
+                    {cfg.translator
+                      ? "Local translation · " + cfg.translator
+                      : cfg.language !== "en"
+                        ? "Russian translation needs a local model in Settings."
+                        : "English originals"}
+                  </p>
+                )}
                 <p>
                   Call and Mic are saved separately. Your folder may sync via
                   iCloud or OneDrive.
                 </p>
+                {gpt && (
+                  <p>
+                    <b>GPT enabled.</b> Unmatched questions can go to OpenAI and
+                    incur charges.
+                    {!apiKey.trim() && " Add an API key in Settings."}
+                  </p>
+                )}
                 <code>{cfg.root || "Select a folder in Settings"}</code>
                 {cfg.mode === "device" && (
                   <label>
@@ -577,7 +669,7 @@ function App() {
                     possible external embeddings.
                   </label>
                 ) : (
-                  <p>Queries stay on this device.</p>
+                  !gpt && <p>Queries stay on this device.</p>
                 )}
               </div>
             ) : (
@@ -589,7 +681,8 @@ function App() {
                       : cfg.mode === "replay"
                         ? "WAV REPLAY"
                         : "SYSTEM + MIC"}{" "}
-                    · {cfg.tag || "ALL"}
+                    · {cfg.tag || "ALL"} ·{" "}
+                    {(current?.language || cfg.language).toUpperCase()}
                   </small>
                   {held && (
                     <button onClick={() => hold("")}>
@@ -609,10 +702,19 @@ function App() {
                   <h2>
                     {current?.text ?? (recording ? "Listening…" : s.status)}
                   </h2>
-                  {card ? (
+                  {current?.suggestion ? (
+                    <>
+                      <small>GPT · {current.language?.toUpperCase()}</small>
+                      <article>{current.suggestion}</article>
+                    </>
+                  ) : card ? (
                     <>
                       <div className="sub">
-                        <small>FROM LIBRARY</small>
+                        <small>
+                          {current?.translated
+                            ? "ЛОКАЛЬНЫЙ ПЕРЕВОД"
+                            : "FROM LIBRARY"}
+                        </small>
                         <button
                           aria-label="Previous answer"
                           disabled={!index}

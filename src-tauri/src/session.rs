@@ -1,5 +1,6 @@
+use crate::fallback::{resolve, Reply};
 use mt_archive::Archive;
-use mt_audio::{tone, Capture, Channel, Frame};
+use mt_audio::{tone, Capture, Channel, Frame, StopSignal};
 use mt_memora_client::{local_search, Card, Client};
 use mt_transcription::{should_query, Speech, Turn};
 use serde::Deserialize;
@@ -20,6 +21,10 @@ use uuid::Uuid;
 #[serde(default)]
 pub struct Options {
     pub root: PathBuf,
+    pub language: String,
+    gpt: bool,
+    key: String,
+    pub translator: String,
     mode: String,
     tag: String,
     consent: bool,
@@ -29,6 +34,8 @@ pub struct Options {
     replay: PathBuf,
     provider: String,
     allow: bool,
+    #[serde(skip)]
+    pub measure: bool,
 }
 #[derive(Clone)]
 pub struct Library {
@@ -49,18 +56,22 @@ pub struct Hub {
 pub struct Handle {
     pub id: String,
     pub snapshot: Arc<Mutex<Value>>,
-    pub stop: Arc<AtomicBool>,
+    pub stop: StopSignal,
     pub commands: Sender<Command>,
     pub done: Arc<AtomicBool>,
 }
 pub enum Command {
     Ask(String),
     Shown(String, u32, usize),
-    Answer(String, u32, Result<Vec<Card>, String>),
+    Pending(String, u32),
+    Answer(String, u32, Result<Reply, String>),
     Speech(Result<Vec<Turn>, String>),
 }
 impl Hub {
     pub fn start(&mut self, opts: Options) -> Result<String, String> {
+        if opts.gpt && opts.key.trim().is_empty() {
+            return Err("OpenAI API key required for GPT".into());
+        }
         if self.busy() {
             return Err("Already running".into());
         }
@@ -92,7 +103,7 @@ impl Hub {
         let state = Arc::new(Mutex::new(
             json!({"sessionId":id,"sequence":0,"elapsedMs":0,"status":"Preparing","turns":[],"levels":[0,0]}),
         ));
-        let stop = Arc::new(AtomicBool::new(false));
+        let stop = StopSignal::default();
         let done = Arc::new(AtomicBool::new(false));
         self.active = Some(Handle {
             id: id.clone(),
@@ -111,6 +122,8 @@ impl Hub {
                 tx,
                 rx,
                 start: Instant::now(),
+                cursor: [0; 2],
+                interview: Default::default(),
                 reason: None,
                 network_down: Arc::new(AtomicBool::new(false)),
             };
@@ -129,7 +142,7 @@ impl Hub {
     }
     pub fn stop(&self) {
         if let Some(h) = &self.active {
-            h.stop.store(true, SeqCst)
+            h.stop.request()
         }
     }
 }
@@ -137,10 +150,12 @@ struct Job {
     opts: Options,
     lib: Library,
     state: Arc<Mutex<Value>>,
-    stop: Arc<AtomicBool>,
+    stop: StopSignal,
     tx: Sender<Command>,
     rx: Receiver<Command>,
     start: Instant,
+    cursor: [u64; 2],
+    interview: crate::language::Interview,
     reason: Option<String>,
     network_down: Arc<AtomicBool>,
 }
@@ -173,8 +188,8 @@ struct Decoder {
     done: Receiver<()>,
 }
 fn decoder(mut model: Speech, tx: Sender<Command>) -> Decoder {
-    let (call, c) = mpsc::sync_channel::<Frame>(100);
-    let (mic, m) = mpsc::sync_channel::<Frame>(32);
+    let (call, c) = mpsc::sync_channel::<Frame>(240);
+    let (mic, m) = mpsc::sync_channel::<Frame>(160);
     let (end, done) = mpsc::channel();
     thread::spawn(move || {
         loop {
@@ -215,7 +230,7 @@ impl Job {
         s["elapsedMs"] = json!(self.ms())
     }
     fn stopped(&self) -> bool {
-        self.stop.load(SeqCst)
+        self.stop.requested()
     }
     fn run(&mut self, id: &str) -> Result<(), String> {
         let mut files = match self.opts.mode.as_str() {
@@ -228,7 +243,7 @@ impl Job {
         };
         let decoder = if self.opts.mode != "demo" && !self.opts.model.is_empty() {
             Some(decoder(
-                Speech::load(&self.opts.model, &self.opts.silero)?,
+                Speech::load_language(&self.opts.model, &self.opts.silero, &self.opts.language)?,
                 self.tx.clone(),
             ))
         } else {
@@ -241,26 +256,32 @@ impl Job {
         let mut a =
             Archive::start(&self.opts.root, id, &self.opts.tag, &self.opts.mode).map_err(err)?;
         let dir = a.dir.clone();
+        a.meta["language"] = json!(self.opts.language);
         a.meta["transcription"] = json!(decoder.is_some());
         let (tx, frames) = mpsc::sync_channel(256);
         let lost = Arc::new(AtomicBool::new(false));
         let flag = lost.clone();
-        let capture = if self.opts.mode == "device" {
-            match Capture::start(self.opts.mic.clone(), move |f| {
+        let mut capture = None;
+        if self.opts.mode == "device" {
+            match Capture::with_stop(self.opts.mic.clone(), self.stop.clone(), move |f| {
                 if tx.try_send(f).is_err() {
                     flag.store(true, SeqCst)
                 }
             }) {
-                Ok(c) => Some(c),
+                Ok(c) => capture = Some(c),
                 Err(e) => {
                     drop(a);
                     let _ = std::fs::remove_dir_all(dir);
+                    if self.stopped() {
+                        self.update(|s| s["status"] = json!("Idle"));
+                        return Ok(());
+                    }
                     return Err(e);
                 }
             }
         } else {
-            None
-        };
+            drop(tx);
+        }
         if self.stopped() {
             drop(capture);
             drop(a);
@@ -269,6 +290,13 @@ impl Job {
             return Ok(());
         }
         a.checkpoint("Recording").map_err(err)?;
+        if self.stopped() {
+            drop(capture);
+            drop(a);
+            let _ = std::fs::remove_dir_all(dir);
+            self.update(|s| s["status"] = json!("Idle"));
+            return Ok(());
+        }
         self.start = Instant::now();
         self.update(|s| {
             s["status"] = json!("Recording");
@@ -340,16 +368,30 @@ impl Job {
             }
             Ok(())
         })();
-        self.stop.store(true, SeqCst);
+        self.stop.request();
         self.update(|s| s["status"] = json!("Finalizing"));
-        drop(capture);
+        // The worker observes StopSignal independently. Drain until its sender
+        // disconnects, before joining it, so the final burst can fit.
+        let mut writable = result.is_ok();
         if let Err(e) = result {
             self.reason = Some(e)
         } else {
-            for f in frames.try_iter() {
+            for f in frames.iter() {
                 if let Err(e) = self.frame(&mut a, f, &decoder, &mut levels) {
+                    writable = false;
                     self.reason = Some(e);
                     break;
+                }
+            }
+        }
+        drop(capture);
+        if let Some(end) = self.stop.limit_ms() {
+            if writable {
+                for ch in [Channel::Call, Channel::Mic] {
+                    if let Err(e) = self.pad(&mut a, ch, end, &decoder, &mut levels) {
+                        self.reason = Some(e);
+                        break;
+                    }
                 }
             }
         }
@@ -393,7 +435,57 @@ impl Job {
         });
         Ok(())
     }
+    fn pad(
+        &mut self,
+        a: &mut Archive,
+        channel: Channel,
+        until: u64,
+        decoder: &Option<Decoder>,
+        levels: &mut [f32; 2],
+    ) -> Result<(), String> {
+        let i = usize::from(channel == Channel::Mic);
+        while self.cursor[i] < until * 16 {
+            let at = self.cursor[i];
+            let n = (until * 16 - at).min(1600) as usize;
+            self.append(
+                a,
+                Frame {
+                    channel,
+                    at_ms: at / 16,
+                    samples: vec![0; n],
+                    gap: true,
+                },
+                decoder,
+                levels,
+            )?;
+        }
+        Ok(())
+    }
     fn frame(
+        &mut self,
+        a: &mut Archive,
+        mut f: Frame,
+        decoder: &Option<Decoder>,
+        levels: &mut [f32; 2],
+    ) -> Result<(), String> {
+        let i = usize::from(f.channel == Channel::Mic);
+        if let Some(end) = self.stop.limit_ms() {
+            f.samples
+                .truncate((end.saturating_sub(f.at_ms) * 16) as usize)
+        }
+        if f.samples.is_empty() {
+            return Ok(());
+        }
+        self.pad(a, f.channel, f.at_ms, decoder, levels)?;
+        let overlap = (self.cursor[i] - f.at_ms * 16) as usize;
+        if overlap >= f.samples.len() {
+            return Ok(());
+        }
+        f.samples.drain(..overlap);
+        f.at_ms = self.cursor[i] / 16;
+        self.append(a, f, decoder, levels)
+    }
+    fn append(
         &mut self,
         a: &mut Archive,
         f: Frame,
@@ -402,6 +494,7 @@ impl Job {
     ) -> Result<(), String> {
         let i = usize::from(f.channel == Channel::Mic);
         a.audio(i, &f.samples).map_err(err)?;
+        self.cursor[i] += f.samples.len() as u64;
         if f.gap {
             a.meta["gaps"].as_array_mut().unwrap().push(
                 json!({"channel":name(f.channel),"startMs":f.at_ms,"samples":f.samples.len()}),
@@ -444,6 +537,16 @@ impl Job {
                         self.turn(a,json!({"turnId":Uuid::new_v4().to_string(),"revision":1,"channel":"Call","manual":true,"text":text,"startMs":self.ms(),"endMs":self.ms()}),true,true)?;
                     }
                 }
+                Command::Pending(id, rev) if live => self.update(|s| {
+                    if let Some(t) = s["turns"]
+                        .as_array_mut()
+                        .unwrap()
+                        .iter_mut()
+                        .find(|t| t["turnId"] == id && t["revision"] == rev)
+                    {
+                        t["result"] = json!("Waiting for GPT…")
+                    }
+                }),
                 Command::Answer(id, rev, result) if live => self.update(|s| {
                     if let Some(t) = s["turns"]
                         .as_array_mut()
@@ -453,7 +556,11 @@ impl Job {
                     {
                         t["resolvedMs"] = json!(self.ms());
                         match result {
-                            Ok(cards) => {
+                            Ok(Reply::Generated(answer)) => {
+                                t["result"] = json!("GPT");
+                                t["suggestion"] = json!(answer)
+                            }
+                            Ok(Reply::Library(cards)) => {
                                 t["result"] = json!(if cards.is_empty() {
                                     "No match"
                                 } else {
@@ -475,7 +582,7 @@ impl Job {
                         .and_then(|t| t["cards"].get(i))
                     {
                         #[cfg(debug_assertions)]
-                        if self.opts.mode == "replay" {
+                        if self.opts.measure {
                             let row = s["turns"]
                                 .as_array()
                                 .unwrap()
@@ -502,7 +609,29 @@ impl Job {
         }
         Ok(())
     }
-    fn turn(&self, a: &mut Archive, mut t: Value, query: bool, live: bool) -> Result<(), String> {
+    fn turn(
+        &mut self,
+        a: &mut Archive,
+        mut t: Value,
+        query: bool,
+        live: bool,
+    ) -> Result<(), String> {
+        let duplicate = t["channel"] == "Call"
+            && self.state.lock().unwrap()["turns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|old| {
+                    old["turnId"] == t["turnId"]
+                        && (old["revision"].as_u64() > t["revision"].as_u64()
+                            || (old["revision"] == t["revision"]
+                                && !(old["result"] == "Skipped"
+                                    && t["result"] == "Skipped"
+                                    && query)))
+                });
+        if duplicate {
+            return Ok(());
+        }
         if t.get("result").is_none() && t["manual"] != true {
             a.turn(&json!({"turnId":t["turnId"],"revision":t["revision"],"channel":t["channel"],"startMs":t["startMs"],"endMs":t["endMs"],"text":t["text"]})).map_err(err)?
         }
@@ -512,6 +641,15 @@ impl Job {
         let id = t["turnId"].as_str().unwrap().to_string();
         let rev = t["revision"].as_u64().unwrap() as u32;
         let text = t["text"].as_str().unwrap().to_string();
+        let target = if query {
+            self.interview.target(&self.opts.language, &text)
+        } else {
+            "en"
+        };
+        let gpt_key = (self.opts.gpt && (self.opts.mode != "demo" || t["manual"] == true))
+            .then(|| self.opts.key.clone());
+        t["language"] = json!(target);
+        t["translated"] = json!(target == "ru");
         let search = live
             && query
             && matches!(
@@ -542,27 +680,51 @@ impl Job {
             let stop = self.stop.clone();
             let down = self.network_down.clone();
             let state = self.state.clone();
+            let translator = self.opts.translator.clone();
             thread::spawn(move || {
-                if stop.load(SeqCst)
-                    || !state.lock().unwrap()["turns"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|v| v["turnId"] == id && v["revision"] == rev)
-                {
-                    return;
-                }
-                let result = if down.load(SeqCst) {
-                    Err("Search offline".into())
-                } else if let Some(client) = &lib.client {
-                    client.search(&text, &tag, &lib.cards, true).map_err(|e| {
-                        down.store(true, SeqCst);
-                        err(e)
-                    })
-                } else {
-                    Ok(local_search(&text, &tag, &lib.cards))
+                let current = || {
+                    !stop.requested()
+                        && state.lock().unwrap()["turns"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|v| v["turnId"] == id && v["revision"] == rev)
                 };
-                if !stop.load(SeqCst) {
+                let search = |query: &str| {
+                    if down.load(SeqCst) {
+                        return Err("Search offline".into());
+                    }
+                    if let Some(client) = &lib.client {
+                        client.search(query, &tag, &lib.cards, true).map_err(|e| {
+                            down.store(true, SeqCst);
+                            err(e)
+                        })
+                    } else {
+                        Ok(local_search(query, &tag, &lib.cards))
+                    }
+                };
+                let result = crate::language::answers(
+                    &text,
+                    target,
+                    search,
+                    |t, lang| {
+                        if translator.is_empty() {
+                            return Err("Local translation unavailable · select an Ollama model in Settings".into());
+                        }
+                        mt_translation::translate(&translator, t, lang)
+                    },
+                    current,
+                );
+                let result = resolve(
+                    result,
+                    gpt_key.as_deref(),
+                    current,
+                    || {
+                        let _ = tx.send(Command::Pending(id.clone(), rev));
+                    },
+                    |key| mt_gpt_fallback::answer(&text, target, key),
+                );
+                if current() {
                     let _ = tx.send(Command::Answer(id, rev, result));
                 }
             });
@@ -584,6 +746,43 @@ mod tests {
             assert!(start.elapsed().as_secs() < 10, "{s}");
             thread::sleep(Duration::from_millis(10))
         }
+    }
+    #[test]
+    fn missing_queue_frame_preserves_next_timestamp() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = Archive::start(d.path(), "test", "", "demo").unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut job = Job {
+            opts: Options::default(),
+            lib: fixture(),
+            state: Default::default(),
+            stop: StopSignal::default(),
+            tx,
+            rx,
+            start: Instant::now(),
+            cursor: [0; 2],
+            interview: Default::default(),
+            reason: None,
+            network_down: Default::default(),
+        };
+        let mut levels = [0.; 2];
+        for at in [0, 80] {
+            job.frame(&mut a, tone(Channel::Call, at, 40), &None, &mut levels)
+                .unwrap()
+        }
+        job.frame(&mut a, tone(Channel::Mic, 0, 120), &None, &mut levels)
+            .unwrap();
+        assert_eq!(job.cursor, [1920, 1920]);
+        assert_eq!(a.meta["gaps"][0]["startMs"], 40);
+        let path = a.dir.join("call.wav");
+        assert_eq!(a.finish(None).unwrap(), "Partial");
+        let pcm: Vec<_> = hound::WavReader::open(path)
+            .unwrap()
+            .into_samples::<i16>()
+            .map(Result::unwrap)
+            .collect();
+        assert!(pcm[640..1280].iter().all(|s| *s == 0));
+        assert_eq!(pcm[1280..], tone(Channel::Call, 80, 40).samples);
     }
     #[test]
     fn lifecycle() {
@@ -614,7 +813,7 @@ mod tests {
         tx.send(Command::Answer(
             s["turns"][0]["turnId"].as_str().unwrap().into(),
             0,
-            Ok(vec![]),
+            Ok(Reply::Library(vec![])),
         ))
         .unwrap();
         thread::sleep(Duration::from_millis(60));

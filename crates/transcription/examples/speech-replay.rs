@@ -5,11 +5,14 @@ use std::{path::Path, time::Instant};
 
 fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.len() != 4 || !matches!(args[3].as_str(), "call" | "both") {
-        return Err("Usage: speech-replay MODEL SILERO REPLAY_DIRECTORY call|both".into());
+    if !(4..=5).contains(&args.len()) || !matches!(args[3].as_str(), "call" | "both") {
+        return Err(
+            "Usage: speech-replay MODEL SILERO REPLAY_DIRECTORY call|both [en|ru|auto]".into(),
+        );
     }
     let start = Instant::now();
-    let mut speech = Speech::load(&args[0], &args[1])?;
+    let language = args.get(4).map(String::as_str).unwrap_or("en");
+    let mut speech = Speech::load_language(&args[0], &args[1], language)?;
     eprintln!(
         "whisper.cpp {} load={:.1}ms",
         whisper_rs::WHISPER_CPP_VERSION,

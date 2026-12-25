@@ -1,4 +1,4 @@
-use super::{History, Turn};
+use super::{language_code, History, Turn};
 use whisper_rs::{
     FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState,
     WhisperVadContext, WhisperVadContextParams,
@@ -45,7 +45,7 @@ impl Stream {
     fn decode(
         &mut self,
         channel: &str,
-        state: &mut WhisperState,
+        decoder: &mut Decoder,
         out: &mut Vec<Turn>,
     ) -> Result<(), String> {
         let Some(first) = self.first.take() else {
@@ -61,7 +61,10 @@ impl Stream {
         let mut audio = self.samples[from..self.seen].to_vec();
         audio.resize(audio.len().max(17600), 0.);
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        params.set_language(Some("en"));
+        // "auto" detects and transcribes. The separate detect_language flag
+        // would stop after language classification, yielding no transcript.
+        params.set_language(Some(decoder.language));
+        params.set_translate(false);
         params.set_n_threads(4);
         params.set_no_context(true);
         params.set_print_progress(false);
@@ -70,10 +73,15 @@ impl Stream {
         params.set_print_timestamps(false);
         params.set_suppress_nst(true);
         params.set_temperature_inc(0.);
-        state
+        decoder
+            .state
             .full(params, &audio)
             .map_err(|_| "Whisper transcription failed")?;
-        let text = state.as_iter().map(|s| s.to_string()).collect::<String>();
+        let text = decoder
+            .state
+            .as_iter()
+            .map(|s| s.to_string())
+            .collect::<String>();
         let text = text.trim();
         if text.is_empty() {
             return Err("Whisper returned no transcript for detected speech".into());
@@ -90,7 +98,7 @@ impl Stream {
         channel: &str,
         pcm: &[i16],
         vad: &mut WhisperVadContext,
-        state: &mut WhisperState,
+        decoder: &mut Decoder,
         out: &mut Vec<Turn>,
     ) -> Result<(), String> {
         for chunk in pcm.chunks(STEP) {
@@ -109,7 +117,7 @@ impl Stream {
                 .ok_or("Unsupported Silero frame size")?;
             for &p in fresh {
                 if self.observe(p) {
-                    self.decode(channel, state, out)?;
+                    self.decode(channel, decoder, out)?;
                 }
             }
             if self.first.is_none() {
@@ -123,6 +131,11 @@ impl Stream {
 pub struct Speech {
     streams: [Stream; 2],
     vad: WhisperVadContext,
+    decoder: Decoder,
+}
+
+struct Decoder {
+    language: &'static str,
     state: WhisperState,
 }
 
@@ -143,6 +156,12 @@ fn check_header(path: &str, expect_silero: bool) -> Result<(), String> {
 impl Speech {
     /// Load trusted local GGML models once per session; no downloads.
     pub fn load(model: &str, silero: &str) -> Result<Self, String> {
+        Self::load_language(model, silero, "en")
+    }
+
+    /// Select English, Russian, or per-utterance language detection.
+    pub fn load_language(model: &str, silero: &str, language: &str) -> Result<Self, String> {
+        let language = language_code(language)?;
         if [model, silero]
             .iter()
             .any(|p| p.contains('\0') || !std::path::Path::new(p).is_file())
@@ -156,6 +175,9 @@ impl Speech {
         params.use_gpu(false);
         let ctx = WhisperContext::new_with_params(model, params)
             .map_err(|_| "Cannot load Whisper model")?;
+        if language != "en" && !ctx.is_multilingual() {
+            return Err("Auto and Russian require multilingual Whisper weights. Choose a model without .en or select English.".into());
+        }
         let state = ctx
             .create_state()
             .map_err(|_| "Cannot initialize Whisper")?;
@@ -165,7 +187,7 @@ impl Speech {
         Ok(Self {
             streams: Default::default(),
             vad,
-            state,
+            decoder: Decoder { language, state },
         })
     }
 
@@ -190,7 +212,7 @@ impl Speech {
                 channel,
                 &[0; QUIET + STEP],
                 &mut self.vad,
-                &mut self.state,
+                &mut self.decoder,
                 &mut turns,
             )?;
             *stream = Stream {
@@ -200,7 +222,7 @@ impl Speech {
         } else if at + 1024 < expected {
             return Err("Out of order speech block".into());
         }
-        stream.ingest(channel, pcm, &mut self.vad, &mut self.state, &mut turns)?;
+        stream.ingest(channel, pcm, &mut self.vad, &mut self.decoder, &mut turns)?;
         Ok(turns)
     }
 
@@ -213,10 +235,10 @@ impl Speech {
                     channel,
                     &[0; QUIET + 2 * STEP],
                     &mut self.vad,
-                    &mut self.state,
+                    &mut self.decoder,
                     &mut turns,
                 )?;
-                stream.decode(channel, &mut self.state, &mut turns)?;
+                stream.decode(channel, &mut self.decoder, &mut turns)?;
                 *stream = Stream::default();
             }
         }
