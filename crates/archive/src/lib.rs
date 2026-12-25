@@ -10,7 +10,10 @@ use std::{
 };
 use uuid::Uuid;
 const NAMES: [&str; 2] = ["call", "mic"];
+#[cfg(not(test))]
 const PART: u64 = 4_000_000_000;
+#[cfg(test)]
+const PART: u64 = 32_000;
 const META: &str = "session.json";
 const LOG: &str = "transcript.jsonl";
 fn atomic(path: &Path, data: &[u8]) -> io::Result<()> {
@@ -100,7 +103,13 @@ impl Archive {
         let bytes: Vec<_> = samples.iter().flat_map(|x| x.to_le_bytes()).collect();
         let mut rest = bytes.as_slice();
         while !rest.is_empty() {
-            let offset = self.tracks[ch].stream_position()? - 44;
+            // seal() rewrites the header, even if opening the next part fails.
+            // Always append from the last complete sample before retrying.
+            let offset = self.tracks[ch]
+                .seek(io::SeekFrom::End(0))?
+                .checked_sub(44)
+                .filter(|n| n % 2 == 0 && *n <= PART)
+                .ok_or(io::ErrorKind::InvalidData)?;
             if offset == PART {
                 seal(&mut self.tracks[ch])?;
                 let parts = self.meta["parts"][ch].as_array_mut().unwrap();
@@ -158,19 +167,43 @@ fn regular(p: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+fn recover_part(p: &Path) -> io::Result<u64> {
+    regular(p)?;
+    let mut f = File::options().read(true).write(true).open(p)?;
+    let mut b = [0; 44];
+    f.read_exact(&mut b)?;
+    if b[..4] != header(0)[..4] || b[8..40] != header(0)[8..40] {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let n = seal(&mut f)?;
+    let r = hound::WavReader::open(p).map_err(io::Error::other)?;
+    if r.duration() as u64 != n || r.spec().sample_rate != 16000 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(n)
+}
 fn finalize(dir: &Path, meta: &mut Value, mut reason: Option<String>) -> io::Result<String> {
-    regular(&dir.join(LOG))?;
-    let log = fs::read(dir.join(LOG))?;
+    let mut damage = Vec::<String>::new();
+    let log = regular(&dir.join(LOG))
+        .and_then(|_| fs::read(dir.join(LOG)))
+        .unwrap_or_else(|e| {
+            damage.push(format!("Transcript unavailable: {e}"));
+            Vec::new()
+        });
     let mut turns = HashMap::<String, Value>::new();
-    for line in log.split_inclusive(|c| *c == b'\n') {
+    for (i, line) in log.split_inclusive(|c| *c == b'\n').enumerate() {
         if !line.ends_with(b"\n") {
+            damage.push("Incomplete final transcript line".into());
             break;
         }
-        let t: Value = serde_json::from_slice(line)?;
-        let id = t["turnId"]
-            .as_str()
-            .ok_or(io::ErrorKind::InvalidData)?
-            .to_owned();
+        let Ok(t) = serde_json::from_slice::<Value>(line) else {
+            damage.push(format!("Invalid transcript line {}", i + 1));
+            continue;
+        };
+        let Some(id) = t["turnId"].as_str().map(str::to_owned) else {
+            damage.push(format!("Missing turn ID on line {}", i + 1));
+            continue;
+        };
         if turns
             .get(&id)
             .is_none_or(|old| old["revision"].as_u64() < t["revision"].as_u64())
@@ -192,37 +225,29 @@ fn finalize(dir: &Path, meta: &mut Value, mut reason: Option<String>) -> io::Res
             t["text"].as_str().unwrap_or_default()
         );
     }
-    let mut files = vec![];
-    for ch in 0..2 {
+    let mut counts = [0u64; 2];
+    for (ch, count) in counts.iter_mut().enumerate() {
+        let expected = meta["parts"][ch].as_array().map_or(1, |v| v.len().max(1));
         let mut parts = vec![];
         for i in 0.. {
             let p = part(dir, ch, i);
-            if i > 0 && !p.try_exists()? {
+            if i >= expected && !p.exists() {
                 break;
             }
-            regular(&p)?;
-            let mut f = File::options().read(true).write(true).open(&p)?;
-            let mut b = [0; 44];
-            f.read_exact(&mut b)?;
-            if b[..4] != header(0)[..4]
-                || b[8..40] != header(0)[8..40]
-                || f.metadata()?.len() > 44 + PART + 1
-            {
-                return Err(io::ErrorKind::InvalidData.into());
+            let name = p.file_name().unwrap().to_string_lossy();
+            match recover_part(&p) {
+                Ok(n) => {
+                    *count += n;
+                    parts.push(json!(name));
+                }
+                Err(e) => damage.push(format!("{name}: {e}")),
             }
-            parts.push(json!(p.file_name().unwrap().to_string_lossy()));
-            files.push((ch, f, p));
         }
         meta["parts"][ch] = json!(parts);
     }
-    let mut counts = [0u64; 2];
-    for (ch, mut f, p) in files {
-        let n = seal(&mut f)?;
-        let r = hound::WavReader::open(p).map_err(io::Error::other)?;
-        if r.duration() as u64 != n || r.spec().sample_rate != 16000 {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        counts[ch] += n;
+    if !damage.is_empty() {
+        reason.get_or_insert("Incomplete session files".into());
+        meta["recoveryErrors"] = json!(damage);
     }
     if counts == [0, 0] {
         return Err(io::Error::other("No audio captured"));
@@ -255,30 +280,33 @@ pub fn recover(root: &Path) -> io::Result<Vec<(PathBuf, String)>> {
         {
             continue;
         }
-        let lock = File::options()
-            .read(true)
-            .write(true)
-            .open(dir.join(".owner"))?;
-        if lock.try_lock_exclusive().is_err() {
-            continue;
+        match recover_one(&dir) {
+            Ok(None) => continue,
+            Ok(Some(status)) => result.push((dir, status)),
+            Err(e) => result.push((dir, format!("Recovery failed: {e}"))),
         }
-        let Ok(mut meta) = serde_json::from_slice::<Value>(&fs::read(dir.join(META))?) else {
-            continue;
-        };
-        if meta["version"] != 1
-            || !matches!(
-                meta["status"].as_str(),
-                Some("Recording" | "Finalizing" | "Preparing")
-            )
-            || meta["parts"].as_array().map(Vec::len) != Some(2)
-        {
-            continue;
-        }
-        let status = finalize(&dir, &mut meta, Some("Interrupted session".into()))
-            .unwrap_or_else(|e| format!("Recovery failed: {e}"));
-        result.push((dir, status));
     }
     Ok(result)
+}
+fn recover_one(dir: &Path) -> io::Result<Option<String>> {
+    let lock = File::options()
+        .read(true)
+        .write(true)
+        .open(dir.join(".owner"))?;
+    if lock.try_lock_exclusive().is_err() {
+        return Ok(None);
+    }
+    let mut meta: Value = serde_json::from_slice(&fs::read(dir.join(META))?)?;
+    if meta["version"] != 1
+        || !matches!(
+            meta["status"].as_str(),
+            Some("Recording" | "Finalizing" | "Preparing")
+        )
+        || meta["parts"].as_array().map(Vec::len) != Some(2)
+    {
+        return Ok(None);
+    }
+    finalize(dir, &mut meta, Some("Interrupted session".into())).map(Some)
 }
 #[cfg(test)]
 mod tests {
@@ -341,5 +369,57 @@ mod tests {
             .contains("Finalizing"));
         fs::remove_dir(path.join("interview.md")).unwrap();
         assert_eq!(recover(d.path()).unwrap().len(), 1)
+    }
+
+    #[test]
+    fn retry_rotation_preserves_samples() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = write(d.path());
+        let first = part(&a.dir, 0, 0);
+        let next = part(&a.dir, 0, 1);
+        fs::create_dir(&next).unwrap();
+        let original = fs::read(&first).unwrap();
+        assert!(a.audio(0, &[88]).is_err());
+        fs::remove_dir(next).unwrap();
+        a.audio(0, &[88]).unwrap();
+        assert_eq!(&fs::read(first).unwrap()[44..], &original[44..]);
+        assert_eq!(
+            &fs::read(part(&a.dir, 0, 1)).unwrap()[44..],
+            &88i16.to_le_bytes()
+        );
+    }
+    #[test]
+    fn recover_good_audio_and_turns_despite_damaged_siblings() {
+        let d = tempfile::tempdir().unwrap();
+        let broken = write(d.path()).dir;
+        fs::write(broken.join(META), b"{").unwrap();
+        let dir = write(d.path()).dir;
+        fs::write(dir.join("mic.wav"), b"RI").unwrap();
+        File::options()
+            .append(true)
+            .open(dir.join(LOG))
+            .unwrap()
+            .write_all(b"bad\n")
+            .unwrap();
+        let results = recover(d.path()).unwrap();
+        assert!(results
+            .iter()
+            .any(|(p, s)| p == &broken && s.starts_with("Recovery failed")));
+        assert!(
+            results.contains(&(dir.clone(), "Partial".into())),
+            "{results:?}"
+        );
+        assert_eq!(
+            hound::WavReader::open(dir.join("call.wav"))
+                .unwrap()
+                .duration(),
+            16000
+        );
+        assert_eq!(fs::read(dir.join("mic.wav")).unwrap(), b"RI");
+        assert!(fs::read_to_string(dir.join("interview.md"))
+            .unwrap()
+            .contains("version-2"));
+        let meta: Value = serde_json::from_slice(&fs::read(dir.join(META)).unwrap()).unwrap();
+        assert_eq!(meta["recoveryErrors"].as_array().unwrap().len(), 2);
     }
 }
