@@ -1,0 +1,12 @@
+{
+  "name": "semantic-search-probe",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "probe": "node probe.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "3.8.1"
+  }
+}

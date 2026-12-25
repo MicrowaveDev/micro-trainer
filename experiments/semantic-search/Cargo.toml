@@ -1,0 +1,9 @@
+[package]
+name = "lexical"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+mt-memora-client = { path = "../../crates/memora-client" }
+serde_json = "1"
