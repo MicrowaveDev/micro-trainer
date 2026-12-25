@@ -1,0 +1,11 @@
+[package]
+name = "mt-audio"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+cpal = "0.15.3"
+crossbeam-queue = "0.3"
+
+[build-dependencies]
+cc = "1"
