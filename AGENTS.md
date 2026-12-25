@@ -5,3 +5,5 @@ Read [docs/plan.md](docs/plan.md) for milestones, ownership, privacy boundaries 
 Use feature branches and pull requests against main. Track work in GitHub issues. Never merge a PR on behalf of the owner. Never commit credentials, private corpora, personal interviews, build products or model weights. Use synthetic fixtures, temporary stores and an isolated test server. Keep tests offline by default. No live microphone, meeting capture, paid calls or publication of releases as part of unattended tests.
 
 Run the checks documented in README.md for changed components. Update this guide and README.md as commands become available. Clearly separate mocked, replay and hardware evidence.
+
+Use the verification commands in README.md. For UI work run npm run build before npm test. The browser test uses mocked IPC. Test Rust with each affected crate manifest plus src-tauri/Cargo.toml. Enable whisper explicitly for native replay. The isolated Memora comparison and local translation probe are separate opt-in experiments. Keep OpenAI tests offline. Never supply a real key for automated checks.
