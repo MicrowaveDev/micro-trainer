@@ -961,3 +961,14 @@ input::placeholder {
 .match-row article {
   margin-bottom: 8px;
 }
+.source.bilingual {
+  min-height: 36px;
+}
+.source.bilingual > :last-child {
+  margin-right: 0;
+  font-size: 13px;
+}
+/* Let the final translated match align at the top even with a short answer. */
+.match-row:last-child:has(.bilingual) {
+  min-height: 100%;
+}

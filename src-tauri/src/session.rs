@@ -1,3 +1,4 @@
+use crate::display::Display;
 use crate::fallback::{resolve, Reply};
 use mt_archive::Archive;
 use mt_audio::{tone, Capture, Channel, Frame, StopSignal};
@@ -64,7 +65,8 @@ pub struct Handle {
 }
 pub enum Command {
     Ask(String),
-    Shown(String, u32, usize, &'static str),
+    Shown(Display),
+    Translation(Display, Option<String>),
     Pending(String, u32),
     Answer(String, u32, Result<Reply, String>),
     Speech(Result<Vec<Turn>, String>),
@@ -636,38 +638,30 @@ impl Job {
                         }
                     }
                 }),
-                Command::Shown(id, rev, i, field) => {
-                    let Some(a) = a.as_deref_mut() else { continue };
-                    let s = self.state.lock().unwrap();
-                    if let Some(card) = s["turns"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .find(|t| t["turnId"] == id && t["revision"] == rev)
-                        .and_then(|t| t["cards"].get(i))
-                    {
-                        #[cfg(debug_assertions)]
-                        if self.opts.measure {
-                            let row = s["turns"]
-                                .as_array()
-                                .unwrap()
-                                .iter()
-                                .find(|t| t["turnId"] == id)
-                                .unwrap();
-                            println!(
-                                "{}",
-                                json!({"turnId":id,"revision":rev,"endMs":row["endMs"],"finalMs":row["finalMs"],"resolvedMs":row["resolvedMs"],"shownMs":self.ms(),"key":card["blockKey"]})
-                            );
-                        }
-                        a.shown(
-                            &format!(
-                                "{}/{}",
-                                card["documentKey"].as_str().unwrap(),
-                                card["blockKey"].as_str().unwrap()
-                            ),
-                            card[field].as_str().unwrap_or_else(|| card["answer"].as_str().unwrap()),
-                        );
+                Command::Shown(display) => {
+                    let input = display.shown(
+                        &mut self.state.lock().unwrap(),
+                        a.as_deref_mut(),
+                        live && !self.stopped(),
+                        self.opts.measure,
+                        self.ms(),
+                    );
+                    if let Some(input) = input {
+                        let model = self.opts.translator.clone();
+                        let stop = self.stop.clone();
+                        let tx = self.tx.clone();
+                        thread::spawn(move || {
+                            if !stop.requested() {
+                                let result = mt_translation::translate(&model, &input, "ru").ok();
+                                if !stop.requested() {
+                                    let _ = tx.send(Command::Translation(display, result));
+                                }
+                            }
+                        });
                     }
+                }
+                Command::Translation(display, result) if live && !self.stopped() => {
+                    self.update(|s| display.complete(s, result));
                 }
                 _ => (),
             }
@@ -716,7 +710,8 @@ impl Job {
             || (self.opts.mode != "demo" && (!direct || should_query("Call", &text)));
         let gpt_key = ((self.opts.gpt || direct) && eligible).then(|| self.opts.key.clone());
         t["language"] = json!(target);
-        t["translated"] = json!(!direct && target == "ru");
+        t["translateAnswers"] =
+            json!(!direct && target == "ru" && !self.opts.translator.is_empty());
         let search = live
             && query
             && matches!(
@@ -783,7 +778,6 @@ impl Job {
                 };
                 let result = crate::language::answers(
                     &text,
-                    target,
                     search,
                     |t, lang| {
                         if translator.is_empty() {
@@ -875,6 +869,36 @@ mod tests {
         assert!(pcm[640..1280].iter().all(|s| *s == 0));
         assert_eq!(pcm[1280..], tone(Channel::Call, 80, 40).samples);
     }
+    #[test]
+    fn stop_discards_queued_translation_even_before_finalization() {
+        let (tx, rx) = mpsc::channel();
+        let initial = json!({"sequence":0,"turns":[{"turnId":"t","revision":1,
+            "language":"ru","translateAnswers":true,"cards":[{"documentKey":"d",
+            "blockKey":"b","answer":"Original","translations":{"answer":{"pending":true}}}]}]});
+        let mut job = Job {
+            opts: Options::default(),
+            lib: fixture(),
+            state: Arc::new(Mutex::new(initial.clone())),
+            stop: StopSignal::default(),
+            tx,
+            rx,
+            start: Instant::now(),
+            cursor: [0; 2],
+            interview: Default::default(),
+            reason: None,
+            network_down: Default::default(),
+        };
+        let display = serde_json::from_value(json!({"turnId":"t","revision":1,
+            "documentKey":"d","blockKey":"b","index":0,"field":"answer"}))
+        .unwrap();
+        job.tx
+            .send(Command::Translation(display, Some("Поздний ответ".into())))
+            .unwrap();
+        job.stop.request();
+        job.commands(None, true).unwrap();
+        assert_eq!(*job.state.lock().unwrap(), initial);
+    }
+
     #[test]
     fn typed_is_memory_only() {
         let d = tempfile::tempdir().unwrap();
