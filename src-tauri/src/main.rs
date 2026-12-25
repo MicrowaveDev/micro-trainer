@@ -96,6 +96,13 @@ async fn load(
     Ok(cards)
 }
 #[tauri::command]
+async fn local_styles(model: String, text: String, language: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || mt_translation::styles(&model, &text, &language))
+        .await
+        .map_err(|_| "Local generation failed")?
+}
+
+#[tauri::command]
 fn start(store: State<Store>, options: Options) -> Result<String, String> {
     store.lock().unwrap().start(options)
 }
@@ -139,6 +146,11 @@ fn control(
             data["turnId"].as_str().unwrap_or_default().to_string(),
             data["revision"].as_u64().unwrap_or_default() as u32,
             data["index"].as_u64().unwrap_or_default() as usize,
+            match data["field"].as_str() {
+                Some("senior") => "senior",
+                Some("example") => "example",
+                _ => "answer",
+            },
         ),
         "open" => {
             let s = h.snapshot.lock().unwrap();
@@ -173,7 +185,15 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            init, recover, devices, pin, load, start, snapshot, control
+            init,
+            recover,
+            devices,
+            pin,
+            load,
+            local_styles,
+            start,
+            snapshot,
+            control
         ])
         .on_window_event(|w, e| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = e {

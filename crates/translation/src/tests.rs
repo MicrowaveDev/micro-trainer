@@ -19,6 +19,12 @@ fn fixtures() -> Vec<Value> {
 
 // Each test owns a fresh ephemeral loopback port. No external daemon required.
 fn run(responses: Vec<Value>, target: &str) -> Result<String, String> {
+    serve(responses, target, false, |port| {
+        translate_at(port, "example", SAMPLE, target)
+    })
+}
+
+fn serve<T>(responses: Vec<Value>, target: &str, rewrite: bool, call: impl FnOnce(u16) -> T) -> T {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let lang = if target == "en" { "English" } else { "Russian" };
@@ -75,6 +81,7 @@ fn run(responses: Vec<Value>, target: &str) -> Result<String, String> {
                     assert_eq!(body["model"], MODEL);
                     assert_eq!(body["prompt"], SAMPLE);
                     assert_eq!(body["stream"], false);
+                    assert_eq!(body["format"].is_object(), rewrite);
                     assert!(body["system"].as_str().unwrap().contains(lang));
                 }
             }
@@ -94,7 +101,7 @@ fn run(responses: Vec<Value>, target: &str) -> Result<String, String> {
             .unwrap();
         }
     });
-    let result = translate_at(port, "example", SAMPLE, target);
+    let result = call(port);
     server.join().unwrap();
     result
 }
@@ -167,4 +174,23 @@ fn rejects_partial_generation_and_never_echoes_errors() {
     let mut steps = fixtures();
     steps[3]["error"] = json!(SAMPLE);
     assert_eq!(run(steps, "ru").unwrap_err(), INVALID);
+}
+
+#[test]
+fn local_styles_are_explicit_and_require_cloud_disabled() {
+    let generate = |responses| {
+        serve(responses, "en", true, |port| {
+            styles_at(port, "example", SAMPLE, "en")
+        })
+    };
+    assert_eq!(
+        generate(vec![json!({"cloud":{"disabled":false}})]).unwrap_err(),
+        LOCAL_ONLY
+    );
+    let mut steps = fixtures();
+    let styles = json!({"answer":"FIFO preserves insertion order.","senior":"Parallel consumers may finish out of order despite FIFO delivery.","example":"Suppose two jobs start in order but the second finishes first."});
+    steps[3]["response"] = json!(styles.to_string());
+    assert_eq!(generate(steps.clone()).unwrap(), styles);
+    steps[3]["response"] = json!(r#"{"answer":"A","senior":"A","example":"B"}"#);
+    assert_eq!(generate(steps).unwrap_err(), INVALID);
 }

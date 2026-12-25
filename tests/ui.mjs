@@ -57,6 +57,17 @@ try {
             window.add(1);
             return sessionId;
           }
+          if (cmd === "local_styles") {
+            window.styleArgs = args;
+            return new Promise((resolve) => {
+              window.finishStyles = () =>
+                resolve({
+                  answer: "Кэш ускоряет чтение.",
+                  senior: "Кэш экономит время, но данные могут устареть.",
+                  example: "Допустим, магазин обновляет цены раз в минуту.",
+                });
+            });
+          }
           if (cmd === "snapshot") return structuredClone(window.frame);
           if (cmd === "control" && args.action === "stop") {
             window.frame.sequence++;
@@ -91,7 +102,7 @@ try {
     );
     await page.screenshot({ path: ".local/" + name + ".png" });
   };
-  await page.getByText("Sample library · 52 cards").waitFor();
+  await page.getByText("/temporary/Micro Trainer/Interviews").waitFor();
   await page.evaluate(() => document.fonts.ready);
   const checkContrast = async () => {
     const ratios = await page.evaluate(() => {
@@ -140,7 +151,7 @@ try {
   await shot("setup-dark");
   await page.emulateMedia({ colorScheme: "light" });
   await page.locator("html[data-theme=light]").waitFor();
-  assert.equal(await toggle.textContent(), "Start session");
+  assert.equal(await toggle.textContent(), "Start without transcription");
   assert(await toggle.isDisabled());
   assert(!(await page.getByLabel(/Everyone agrees/).isChecked()));
   assert.deepEqual(await page.evaluate(() => window.commands), [
@@ -148,7 +159,7 @@ try {
     "recover",
   ]);
   await page
-    .getByText(/No speech model/)
+    .getByText(/Transcription is off/)
     .first()
     .waitFor();
   await button("Audio input").click();
@@ -192,7 +203,7 @@ try {
   await shot("narrow");
   await choose("Company, role or topic", /All topics/);
   await choose("Audio input", /Live session/);
-  assert.equal(await toggle.textContent(), "Start session");
+  assert.equal(await toggle.textContent(), "Start without transcription");
   assert(await toggle.isDisabled());
   await fits();
   await shot("permissions");
@@ -210,6 +221,17 @@ try {
   const consent = page.getByLabel(/Everyone agrees/);
   await consent.check();
   assert(await toggle.isEnabled());
+  await shot("manual");
+  await button("Set up speech recognition →").click();
+  await page.getByPlaceholder("Whisper model path").fill("/mock/model.bin");
+  await button("Done").click();
+  assert(await toggle.isDisabled());
+  await button("Add the Silero model").click();
+  await page.getByPlaceholder("Silero model path").fill("/mock/silero.bin");
+  await button("Done").click();
+  assert.equal(await toggle.textContent(), "Start session");
+  assert(await toggle.isEnabled());
+  await page.getByText("Ready to start").waitFor();
   await shot("ready");
   await choose("Audio input", /WAV replay/);
   assert(await toggle.isDisabled());
@@ -234,13 +256,13 @@ try {
   await button("Done").click();
   await consent.check();
   assert(await toggle.isDisabled());
-  await page.getByLabel(/Send Call questions/).check();
+  await page.getByLabel(/Send Call and typed/).check();
   assert(await toggle.isEnabled());
   await choose("Audio input", /Demo/);
   assert(await toggle.isDisabled());
   await page.evaluate(() => (location.hash = "demo"));
   await page.reload();
-  await page.getByText("Sample library · 52 cards").waitFor();
+  await page.getByText("/temporary/Micro Trainer/Interviews").waitFor();
   assert.equal(await toggle.textContent(), "Start demo");
   assert(await toggle.isEnabled());
   assert.deepEqual(await page.evaluate(() => window.commands), [
@@ -281,14 +303,48 @@ try {
     window.frame.sequence++;
   });
   await page.getByText(/1:01:01/).waitFor();
-  await button("Next answer").click();
+  await page.evaluate(() => {
+    window.frame.turns[0].text = "What is a cache?";
+    window.frame.turns[0].language = "en";
+    window.frame.sequence++;
+  });
+  await page.locator(".reading h2").getByText("What is a cache?").waitFor();
+  await shot("simple");
+  const visibleAnswer = () => page.locator(".reading article").innerText();
+  const simple = await visibleAnswer();
+  await page.keyboard.press("2");
+  assert.match(await visibleAnswer(), /invalidation/);
+  await shot("senior");
+  await button("Example").click();
+  assert.match(await visibleAnswer(), /Suppose a store/);
+  await shot("example");
+  await page.keyboard.press("1");
+  assert.equal(await visibleAnswer(), simple);
+  await page.evaluate(() => {
+    window.frame.turns[0].cards.push({
+      documentKey: "mock",
+      blockKey: "plain",
+      answer: "Only one prepared body.",
+    });
+    window.frame.sequence++;
+  });
+  await page.getByText("1 / 3", { exact: false }).first().waitFor();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await visibleAnswer(), "Only one prepared body.");
+  assert.equal(await button("Simple").count(), 0);
+  assert.equal(await button("Generate styles").count(), 0);
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await button("Next match").click();
+  await button("Senior").click();
   await page.evaluate(() => {
     window.add(2);
     window.add(3);
   });
   await button("New question").waitFor();
   await page
-    .getByText(/Retry transient/)
+    .getByText(/synchronized spikes/)
     .first()
     .waitFor();
   await shot("live");
@@ -298,7 +354,7 @@ try {
   await page.getByText("Question 2", { exact: true }).waitFor();
   await page.keyboard.press("Alt+ArrowUp");
   await page
-    .getByText(/Retry transient/)
+    .getByText(/synchronized spikes/)
     .first()
     .waitFor();
   await page.keyboard.press("Control+2");
@@ -325,16 +381,27 @@ try {
   await page.getByRole("link").waitFor();
   await shot("saved");
   await button("New session").click();
+  await button("Settings").click();
+  await page.getByLabel("Local answer style model").fill("mock-local");
+  await button("Done").click();
   await toggle.click();
   await page.getByText("Question 1", { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.options.key), "");
   await page.evaluate(() => {
-    window.frame.turns[0].cards.length = 1;
+    window.frame.turns[0].text = "Что такое кэш?";
     window.frame.turns[0].translated = true;
+    window.frame.turns[0].language = "ru";
+    window.frame.turns[0].cards = [
+      {
+        documentKey: "mock",
+        blockKey: "a",
+        answer: "Кэш хранит данные для повторного чтения.",
+      },
+    ];
     window.frame.sequence++;
   });
   await page.getByText("Translated", { exact: true }).waitFor();
-  assert.equal(await button("Next answer").count(), 0);
+  assert.equal(await button("Next match").count(), 0);
   await button("Settings").click();
   await choose("Theme", "Dark");
   await button("Done").click();
@@ -342,11 +409,32 @@ try {
   await fits();
   await page.waitForTimeout(200);
   await shot("live-dark");
+  assert.equal(await button("Simple").count(), 0);
+  await button("Generate styles").click();
+  assert.deepEqual(await page.evaluate(() => window.styleArgs), {
+    model: "mock-local",
+    text: "Кэш хранит данные для повторного чтения.",
+    language: "ru",
+  });
+  await page.evaluate(() => window.add(2));
+  await button("New question").waitFor();
+  await page.evaluate(() => window.finishStyles());
+  await button("Original").waitFor();
+  assert.equal(
+    await visibleAnswer(),
+    "Кэш хранит данные для повторного чтения.",
+  );
+  await button("Example").click();
+  assert.match(await visibleAnswer(), /Допустим/);
+  await shot("local-example");
+  await fits();
+  await button("Original").click();
+  assert.match(await visibleAnswer(), /Кэш хранит/);
   await page.getByLabel("Question", { exact: true }).fill("Manual test");
   await page.keyboard.press("Control+Enter");
   assert(await page.evaluate(() => window.commands.includes("ask")));
   await page.evaluate(() => {
-    window.frame.turns[0].cards[0].answer = "long".repeat(900);
+    window.frame.turns[1].cards[0].answer = "long".repeat(900);
     window.frame.sequence++;
   });
   await page
@@ -354,8 +442,26 @@ try {
     .getByText(/longlong/)
     .waitFor();
   await fits();
+  await page.getByLabel("Question", { exact: true }).blur();
+  await page.keyboard.press("ArrowDown");
+  await page.waitForFunction(
+    () => document.querySelector(".reading").scrollTop > 0,
+  );
+  const offset = await page.locator(".reading").evaluate((el) => el.scrollTop);
+  await page.keyboard.press("2");
+  assert.equal(
+    await page.locator(".reading").evaluate((el) => el.scrollTop),
+    0,
+  );
+  await page.keyboard.press("1");
+  assert.equal(
+    await page.locator(".reading").evaluate((el) => el.scrollTop),
+    offset,
+  );
   await page.evaluate(() => {
-    Object.assign(window.frame.turns[0], {
+    Object.assign(window.frame.turns[1], {
+      revision: 2,
+      text: "Какая столица Перу?",
       result: "Waiting for GPT…",
       cards: [],
       language: "ru",
@@ -364,14 +470,23 @@ try {
   });
   await page.getByText("Waiting for GPT…").waitFor();
   await page.evaluate(() => {
-    Object.assign(window.frame.turns[0], {
+    Object.assign(window.frame.turns[1], {
       result: "GPT",
-      suggestion: "Столица Перу — Лима.",
+      suggestion: {
+        answer: "Столица Перу — Лима.",
+        senior: "Лима — административный центр Перу.",
+        example: "Допустим, нужно отметить столицу Перу на карте. Это Лима.",
+      },
     });
     window.frame.sequence++;
   });
   await page.getByText("GPT · RU").waitFor();
   await page.getByText("Столица Перу — Лима.").waitFor();
+  await button("Senior").click();
+  assert.match(await visibleAnswer(), /административный/);
+  await button("Example").click();
+  assert.match(await visibleAnswer(), /на карте/);
+  await shot("gpt-example");
   await page.evaluate(() => {
     window.frame = {
       ...window.frame,
@@ -391,7 +506,7 @@ try {
   // Simulate an interrupted capture with mock IPC only.
   await page.evaluate(() => (location.hash = ""));
   await page.reload();
-  await page.getByText("Sample library · 52 cards").waitFor();
+  await page.getByText("/temporary/Micro Trainer/Interviews").waitFor();
   const archive = "/temporary/Custom archive";
   await button("Settings").click();
   await page.getByLabel("Interview folder").fill(archive);
@@ -421,6 +536,7 @@ try {
   });
   await page.reload();
   await page.getByText(archive, { exact: true }).waitFor();
+  assert.equal(await page.getByText(/may sync via/).count(), 0);
   assert.equal(await page.evaluate(() => window.recoveryRoot), archive);
   assert.deepEqual(await page.evaluate(() => window.commands), [
     "init",

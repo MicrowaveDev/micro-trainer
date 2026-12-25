@@ -62,7 +62,7 @@ pub struct Handle {
 }
 pub enum Command {
     Ask(String),
-    Shown(String, u32, usize),
+    Shown(String, u32, usize, &'static str),
     Pending(String, u32),
     Answer(String, u32, Result<Reply, String>),
     Speech(Result<Vec<Turn>, String>),
@@ -558,7 +558,7 @@ impl Job {
                         match result {
                             Ok(Reply::Generated(answer)) => {
                                 t["result"] = json!("GPT");
-                                t["suggestion"] = json!(answer)
+                                t["suggestion"] = json!({"answer":answer.simple,"senior":answer.senior,"example":answer.example})
                             }
                             Ok(Reply::Library(cards)) => {
                                 t["result"] = json!(if cards.is_empty() {
@@ -572,7 +572,7 @@ impl Job {
                         }
                     }
                 }),
-                Command::Shown(id, rev, i) => {
+                Command::Shown(id, rev, i, field) => {
                     let s = self.state.lock().unwrap();
                     if let Some(card) = s["turns"]
                         .as_array()
@@ -600,7 +600,7 @@ impl Job {
                                 card["documentKey"].as_str().unwrap(),
                                 card["blockKey"].as_str().unwrap()
                             ),
-                            card["answer"].as_str().unwrap(),
+                            card[field].as_str().unwrap_or_else(|| card["answer"].as_str().unwrap()),
                         );
                     }
                 }

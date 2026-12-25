@@ -66,6 +66,17 @@ pub fn answers(
         for card in &mut variants {
             valid()?;
             card.answer = translate(&card.answer, "ru")?;
+            // Optional prepared text must never hide a successfully translated answer.
+            if let (Some(senior), Some(example)) = (card.senior.take(), card.example.take()) {
+                valid()?;
+                if let Ok(reasoning) = translate(&senior, "ru") {
+                    valid()?;
+                    if let Ok(scenario) = translate(&example, "ru") {
+                        card.senior = Some(reasoning);
+                        card.example = Some(scenario);
+                    }
+                }
+            }
         }
     }
     valid()?;
@@ -116,6 +127,8 @@ mod tests {
         for (v, c) in result.iter().zip(source) {
             assert!(v.answer.starts_with("Перевод "));
             assert_ne!(v.answer, c.answer);
+            assert!(v.senior.as_ref().unwrap().starts_with("Перевод "));
+            assert!(v.example.as_ref().unwrap().starts_with("Перевод "));
             assert_eq!(v.block_key, c.block_key)
         }
         assert_eq!(
