@@ -1,6 +1,6 @@
 # Micro Trainer
 
-Experimental Tauri 2 interview assistant. The default demo needs no account, model, microphone or network. Use only in sessions that allow recording and assistance.
+Experimental Tauri 2 interview assistant. The optional demo needs no account, model, microphone or network. Use only in sessions that allow recording and assistance.
 
 [Plan and evidence](docs/plan.md) · [Tracking issue](https://github.com/MicrowaveDev/micro-trainer/issues/1) · [Design review](docs/plan-review.md)
 
@@ -22,7 +22,7 @@ npm run tauri -- build --debug --features whisper --bundles app --no-sign
 open "src-tauri/target/debug/bundle/macos/Micro Trainer.app"
 ```
 
-1. Check the interview folder, choose a topic and language, then press **Start**. The default demo writes separate tones and injects English reference text. The first scripted question arrives after about 4.7 seconds. Try typing `What is a cache?` and pressing Enter.
+1. Check the audio input, interview folder, topic and language before starting. In the redesigned window, normal launch selects **Live session**. It waits for consent and **Start session** before recording. For a rehearsal, choose **Demo** in the input menu or launch the redesigned build with `--demo` (development command `npm run demo`). Select **Start demo** to save synthetic tones and use English reference text. The first scripted question arrives after about 4.7 seconds. Try typing `What is a cache?` and pressing Enter.
 2. In **Live**, use ← and → for variants, ↑ and ↓ to scroll, Alt/Option ↑ and ↓ for question history. Reading manually pins the current answer. Use **New question** to catch up. Cmd/Ctrl Enter sends a typed question or the latest skipped Call turn. An empty submission never repeats a completed search.
 3. **All Q&A** filters by topic. Search or expand an answer there while Live follows new questions. Cmd/Ctrl 1 and 2 switch views outside text inputs.
 4. **Stop** ends capture. Click the saved path to open the folder or select and copy it. Use + for a new session. A partial result includes the reason. Keep the files if a write fails. After freeing space, restart with the same folder to retry interrupted recovery.
