@@ -22,7 +22,7 @@ npm run tauri -- build --debug --features whisper --bundles app --no-sign
 open "src-tauri/target/debug/bundle/macos/Micro Trainer.app"
 ```
 
-1. Check the audio input, interview folder, topic and language before starting. Normal launch selects **Call + Mic**. After checking consent, use **Start without transcription** for typed questions or configure both speech models and choose **Start session**. For a rehearsal, choose **Demo** in the input menu or launch the redesigned build with `--demo` (development command `npm run demo`). Select **Start demo** to save synthetic tones and use English reference text. The first scripted question arrives after about 4.7 seconds. Try typing `What is a cache?` and pressing Enter.
+1. Check the audio input, interview folder, topic and language before starting. Normal launch selects **Call + Mic**. After checking consent, use **Start without transcription** for typed questions or configure both speech models and choose **Start session**. For a rehearsal, choose **Demo** under **Settings → Audio & recording → Source** or launch the redesigned build with `--demo` (development command `npm run demo`). Select **Start demo** to save synthetic tones and use English reference text. The first scripted question arrives after about 4.7 seconds. Try typing `What is a cache?` and pressing Enter.
 2. In **Live**, use 1, 2 and 3 for [Simple, Senior and Example](docs/ui.md#answer-styles), ← and → for other library matches, ↑ and ↓ to scroll, Alt/Option ↑ and ↓ for question history. Reading manually pins the current answer. Use **New question** to catch up. Cmd/Ctrl Enter sends a typed question or the latest skipped Call turn. An empty submission never repeats a completed search.
 3. **All Q&A** filters by topic. Search or expand an answer there while Live follows new questions. Cmd/Ctrl 1 and 2 switch views outside text inputs.
 4. **Stop** ends capture. Click the saved path to open the folder or select and copy it. Use + for a new session. A partial result includes the reason. Keep the files if a write fails. After freeing space, restart with the same folder to retry interrupted recovery.
@@ -33,7 +33,7 @@ Open Settings to review five collapsed sections. Setup links in Live open the re
 
 - **Speech recognition** uses native file pickers for a local Whisper GGML model and Silero VAD. Choose **How to get the models** for filenames and sources. The app downloads nothing. **Files selected** means both paths are present. Rust validates the models when starting transcription. **Clear files** returns to manual input.
 - **Audio & recording** lets you change **Save to** with a folder picker. Choosing a folder checks interrupted sessions there. The recovery location changes permanently only after a successful start. In the microphone menu, use **Refresh microphones** to list devices explicitly or leave **System default** selected.
-- **Question library** shows the loaded card count or the load state. Select **Record only** to work without a library.
+- **Question library** selects the source for Live answers and All Q&A. It shows the loaded card count or the load state. Select **Record only** to work without a library.
 - **AI assistance** keeps translation, answer styles and GPT fallback separate. Enable each option to enter its model or session key. Switching it off clears that field.
 - **Appearance** controls theme, text size and **Always on top**. Open **Keyboard shortcuts** below the sections for the reference. Hover, focus or press **?** for details and full paths. Escape dismisses the hint.
 

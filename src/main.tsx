@@ -80,8 +80,8 @@ const empty: Snapshot = {
   path: "",
 };
 const modes = {
-  demo: "Synthetic tones + scripted text",
-  replay: "Replay two local WAVs",
+  demo: "Demo · Synthetic audio",
+  replay: "WAV replay",
   device: "System audio + microphone",
 };
 const providers = {
@@ -761,7 +761,7 @@ function App() {
                     Source
                     <Picker
                       icon="audio"
-                      label="Input"
+                      label="Audio input"
                       disabled={busy}
                       items={choices(modes)}
                       value={cfg.mode}
@@ -818,13 +818,19 @@ function App() {
                 </Section>
                 <Section {...groupProps} name="library" status={librarySummary}>
                   <Picker
-                    label="Knowledge"
+                    label="Library source"
                     icon="book"
                     disabled={busy}
                     value={cfg.provider}
                     items={choices(providers)}
                     onChange={changeProvider}
                   />
+                  {cfg.provider === "fixture" && (
+                    <small>
+                      Live searches the built-in practice cards for answers.
+                      Browse them in All Q&amp;A.
+                    </small>
+                  )}
                   {cfg.provider === "import" && (
                     <input
                       type="file"
@@ -1037,6 +1043,13 @@ function App() {
               {matches.length}
             </span>
           </button>
+          {!active && cfg.mode !== "device" && (
+            <small data-testid="audio-mode">
+              <span className="badge">
+                {cfg.mode === "demo" ? "Demo" : "WAV replay"}
+              </span>
+            </small>
+          )}
           {active && (
             <small>
               {mode} · {source}
@@ -1062,32 +1075,6 @@ function App() {
               onChange={(language) => set({ ...cfg, language })}
               hint="Auto follows the interviewer’s language. Library originals stay unchanged. Russian translation needs a local model."
               disabled={busy}
-            />
-          </div>
-        )}
-        {!active && (
-          <div className="inputs">
-            <Picker
-              label="Audio input"
-              icon="audio"
-              value={cfg.mode}
-              compact={mode}
-              items={choices({
-                demo: "Demo · Synthetic audio",
-                device: "Live session · Call + Mic",
-                replay: "WAV replay",
-              })}
-              onChange={changeMode}
-              disabled={busy || !info}
-            />
-            <Picker
-              label="Library source"
-              icon="book"
-              items={choices(providers)}
-              compact={source + (gpt && apiKey.trim() ? " · GPT" : "")}
-              value={cfg.provider}
-              onChange={changeProvider}
-              disabled={busy || !info}
             />
           </div>
         )}
@@ -1155,7 +1142,9 @@ function App() {
                 </div>
                 <div className="permissions">
                   <div className="destination">
-                    Save both tracks to{" "}
+                    {cfg.mode === "device"
+                      ? "Save all system audio + mic to"
+                      : "Save both tracks to"}{" "}
                     <button
                       title={cfg.root}
                       onClick={() => configure("audio", "#folder")}
@@ -1163,9 +1152,6 @@ function App() {
                       <span>{cfg.root || "Choose a folder"}</span> ↗
                     </button>
                   </div>
-                  {cfg.root && cfg.root !== preference("interviews", "") && (
-                    <small>This folder may sync via iCloud or OneDrive.</small>
-                  )}
                   {gpt && !!apiKey.trim() && (
                     <small>
                       <b>GPT enabled.</b> Unmatched questions can go to OpenAI
@@ -1173,7 +1159,7 @@ function App() {
                     </small>
                   )}
                   {cfg.mode === "device" && (
-                    <label>
+                    <label className="recording-consent">
                       <input
                         type="checkbox"
                         checked={cfg.consent}
@@ -1181,10 +1167,7 @@ function App() {
                           set({ ...cfg, consent: e.target.checked })
                         }
                       />{" "}
-                      <span>
-                        Everyone agrees to recording all system audio and my
-                        mic. Assistance is allowed.
-                      </span>
+                      <span>Everyone agrees to recording and assistance.</span>
                     </label>
                   )}
                   {cfg.provider === "connected" && (

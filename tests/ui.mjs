@@ -147,6 +147,24 @@ try {
     assert(Math.min(...ratios) >= 4.5);
   };
   await checkContrast();
+  const checkRecordingConsent = async () => {
+    assert.equal(await page.getByText(/may sync via/).count(), 0);
+    assert.match(
+      await page.locator(".destination").innerText(),
+      /all system audio \+ mic/,
+    );
+    assert(
+      await page
+        .locator(".recording-consent span")
+        .evaluate(
+          (el) =>
+            el.offsetHeight <=
+              Math.ceil(parseFloat(getComputedStyle(el).lineHeight)) &&
+            el.scrollWidth <= el.clientWidth,
+        ),
+    );
+  };
+  await checkRecordingConsent();
   await shot("setup");
   assert(
     await page
@@ -170,12 +188,28 @@ try {
     .getByText(/Transcription is off/)
     .first()
     .waitFor();
-  await button("Audio input").click();
-  await page.waitForTimeout(200);
-  await shot("mode");
-  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".workspace .pick").count(), 2);
+  const indicator = page.getByTestId("audio-mode");
+  assert.equal(await indicator.count(), 0);
+  const setMode = async (value, expected) => {
+    await button("Settings").click();
+    await page.getByTestId("section-audio").click();
+    await choose("Audio input", value);
+    await button("Done").click();
+    if (expected) assert.equal(await indicator.textContent(), expected);
+    else assert.equal(await indicator.count(), 0);
+  };
   const choose = async (label, value) => {
     await button(label).click();
+    if (label === "Audio input" || label === "Library source") {
+      const count = label === "Audio input" ? 3 : 5;
+      const options = page.locator("dialog[open] .options");
+      assert.equal(await options.getByRole("button").count(), count);
+      assert(
+        await options.evaluate((el, n) => el.clientHeight >= 30 * n, count),
+      );
+      await shot(label === "Audio input" ? "mode" : "library-source");
+    }
     await page.getByRole("dialog").getByRole("button", { name: value }).click();
   };
   const fits = async () =>
@@ -192,7 +226,7 @@ try {
       ),
       [],
     );
-  await choose("Audio input", /Demo/);
+  await setMode(/Demo/, "Demo");
   await shot("demo");
   await button("All Q&A").click();
   await shot("browse");
@@ -210,12 +244,13 @@ try {
   await fits();
   await shot("narrow");
   await choose("Company, role or topic", /All topics/);
-  await choose("Audio input", /Live session/);
+  await setMode(/System audio/, null);
   assert.equal(await toggle.textContent(), "Start without transcription");
   assert(await toggle.isDisabled());
   await fits();
   await shot("permissions");
   await button("Live").click();
+  await checkRecordingConsent();
   await shot("setup-small");
   await fits();
   assert(
@@ -302,16 +337,18 @@ try {
   await button("Refresh microphones").click();
   await button("Synthetic microphone").waitFor();
   await page.keyboard.press("Escape");
+  assert(await page.getByText(/may sync via/).isVisible());
   await shot("audio-small");
   await button("Done").click();
   assert.equal(await toggle.textContent(), "Start session");
   assert(await toggle.isEnabled());
   await page.getByText("Ready to start").waitFor();
   await shot("ready");
-  await choose("Audio input", /WAV replay/);
+  await setMode(/WAV replay/, "WAV replay");
+  await shot("replay-mode");
   assert(await toggle.isDisabled());
   assert.equal(await toggle.textContent(), "Play replay");
-  await choose("Audio input", /Live session/);
+  await setMode(/System audio/, null);
   assert(!(await consent.isChecked()));
   await button("Settings").click();
   await shot("settings");
@@ -319,14 +356,16 @@ try {
   await choose("Theme", "Dark");
   await button("Increase font").click();
   await expand("library");
-  await choose("Knowledge", "Record only");
+  await page.getByText(/built-in practice cards/).waitFor();
+  await shot("sample-library");
+  await choose("Library source", "Record only");
   await button("Done").click();
   assert.equal(await toggle.textContent(), "Record");
   await shot("dark");
   await fits();
   await button("Settings").click();
   await expand("library");
-  await choose("Knowledge", "Memora · search");
+  await choose("Library source", "Memora · search");
   await page.locator("[name=origin]").fill("https://mock.invalid");
   await page.locator("[name=password]").fill("mock-password");
   await page.locator("[name=token]").fill("mock-token");
@@ -341,7 +380,7 @@ try {
   assert(await toggle.isDisabled());
   await page.getByLabel(/Send Call and typed/).check();
   assert(await toggle.isEnabled());
-  await choose("Audio input", /Demo/);
+  await setMode(/Demo/, "Demo");
   assert(await toggle.isDisabled());
   await page.evaluate(() => (location.hash = "demo"));
   await page.reload();
@@ -381,7 +420,7 @@ try {
   assert.equal(await page.evaluate(() => window.options.language), "ru");
   assert.equal(await page.evaluate(() => window.options.gpt), true);
   await button("Settings").click();
-  assert.equal(await button("Input").count(), 0);
+  assert.equal(await button("Audio input").count(), 0);
   assert.equal(await page.locator(".group-title").count(), 1);
   await expand("appearance");
   await page.getByRole("switch", { name: "Always on top" }).click();
@@ -661,7 +700,7 @@ try {
   await gpt.click();
   await expand("library");
   assert.match(await section("assistance").innerText(), /Set up/);
-  await choose("Knowledge", "Local JSON");
+  await choose("Library source", "Local JSON");
   await expand("audio");
   assert.match(await section("library").innerText(), /JSON · Not loaded/);
   await expand("library");

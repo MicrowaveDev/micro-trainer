@@ -104,7 +104,6 @@ export function Picker({
   items,
   icon,
   onChange,
-  compact,
   hint,
   children,
   disabled,
@@ -114,7 +113,6 @@ export function Picker({
   items: Choice[];
   icon: IconName;
   onChange: (v: string) => void;
-  compact?: string;
   hint?: string;
   children?: React.ReactNode;
   disabled?: boolean;
@@ -164,7 +162,7 @@ export function Picker({
         onClick={open}
       >
         <Icon name={icon} />
-        <span>{compact ?? selected}</span>
+        <span>{selected}</span>
         <Icon name="down" />
       </button>
       <dialog

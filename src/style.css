@@ -104,9 +104,13 @@ main {
 .library,
 .reading,
 .settings,
-.intro,
-.options {
+.intro {
   flex: 1;
+  min-height: 0;
+}
+.options {
+  /* Size the list from its rows even when the dialog has only a max-height. */
+  flex: 0 1 auto;
   min-height: 0;
 }
 .library,
@@ -317,19 +321,6 @@ nav small {
   gap: 5px;
   text-align: right;
   line-height: 1.2;
-}
-.inputs .pick {
-  background: none;
-  border: none;
-  padding: 0;
-  box-shadow: none;
-  height: 30px;
-  font-size: 12px;
-  gap: 2px;
-  color: var(--accent);
-}
-.inputs .pick svg:first-child {
-  display: none;
 }
 small,
 kbd,
@@ -655,29 +646,12 @@ input::placeholder {
   }
 }
 
-.inputs,
 .permissions label,
 .destination,
 .styles {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.inputs {
-  padding-inline: var(--space);
-  justify-content: space-between;
-}
-.inputs .pick {
-  font: 600 12px var(--mono);
-  max-width: 60%;
-  gap: 5px;
-}
-.inputs > .pick:first-child {
-  color: var(--muted);
-  max-width: 38%;
-}
-.inputs .pick svg:last-child {
-  margin-left: 0;
 }
 .setup {
   padding-top: 0;
@@ -712,6 +686,10 @@ input::placeholder {
   border-top: 1px solid var(--line);
   padding-top: 9px;
   flex: none;
+}
+.permissions .recording-consent {
+  color: var(--body);
+  font-size: clamp(12px, 3.2vw, 13px);
 }
 .permissions label {
   font-size: 14px;
