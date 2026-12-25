@@ -260,8 +260,37 @@ fn start_pair<A, B>(
     Ok((first, call()?))
 }
 
+/// Shared directly by UI, capture and writer. The first request fixes the
+/// recording boundary, even when the writer is blocked in sync_data().
+#[derive(Clone, Default)]
+pub struct StopSignal {
+    requested: Arc<OnceLock<Instant>>,
+    epoch: Arc<OnceLock<Instant>>,
+}
+impl StopSignal {
+    pub fn request(&self) {
+        self.requested.get_or_init(Instant::now);
+    }
+    pub fn requested(&self) -> bool {
+        self.requested.get().is_some()
+    }
+    pub fn limit_ms(&self) -> Option<u64> {
+        Some(
+            self.requested
+                .get()?
+                .saturating_duration_since(*self.epoch.get()?)
+                .as_millis() as u64,
+        )
+    }
+    fn clip(&self, frame: &mut Frame) {
+        let Some(until) = self.limit_ms() else { return };
+        frame
+            .samples
+            .truncate((until.saturating_sub(frame.at_ms) * 16) as usize);
+    }
+}
 pub struct Capture {
-    stop: Arc<AtomicBool>,
+    stop: StopSignal,
     worker: Option<thread::JoinHandle<()>>,
 }
 impl Capture {
@@ -270,20 +299,39 @@ impl Capture {
     /// drain it through Drop to avoid losing the last packets.
     pub fn start(
         mic: Option<String>,
-        mut send: impl FnMut(Frame) + Send + 'static,
+        send: impl FnMut(Frame) + Send + 'static,
     ) -> Result<Self, String> {
-        let stop = Arc::new(AtomicBool::new(false));
+        Self::with_stop(mic, StopSignal::default(), send)
+    }
+    pub fn with_stop(
+        mic: Option<String>,
+        stop: StopSignal,
+        mut output: impl FnMut(Frame) + Send + 'static,
+    ) -> Result<Self, String> {
+        let boundary = stop.clone();
+        let mut send = move |mut frame: Frame| {
+            boundary.clip(&mut frame);
+            if !frame.samples.is_empty() {
+                output(frame)
+            }
+        };
         let stopping = stop.clone();
         let (ready, result) = mpsc::sync_channel(1);
         let worker = thread::Builder::new()
             .name("mt-capture".into())
             .spawn(move || {
-                let epoch = Arc::new(OnceLock::new());
+                let epoch = stopping.epoch.clone();
                 let call = Input::new(epoch.clone());
                 let voice = Input::new(epoch.clone());
                 let streams = start_pair(
                     || microphone(mic, voice.clone()),
-                    || platform::start(call.clone()),
+                    || {
+                        if stopping.requested() {
+                            Err("Start cancelled".into())
+                        } else {
+                            platform::start(call.clone())
+                        }
+                    },
                 );
                 let streams = match streams {
                     Ok(pair) => pair,
@@ -301,7 +349,7 @@ impl Capture {
                 if ready.send(Ok(())).is_err() {
                     return;
                 }
-                while !stopping.load(Ordering::Acquire) {
+                while !stopping.requested() {
                     for (input, track) in &mut tracks {
                         if let Some(packet) = input.pop() {
                             track.process(packet, &mut send);
@@ -319,7 +367,7 @@ impl Capture {
                         thread::sleep(Duration::from_millis(2));
                     }
                 }
-                let end = start.elapsed().as_millis() as u64 * 16;
+                let end = stopping.limit_ms().unwrap() * 16;
                 drop(streams);
                 let mut both_end = end;
                 for (input, track) in &mut tracks {
@@ -355,7 +403,7 @@ impl Capture {
 }
 impl Drop for Capture {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
+        self.stop.request();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -366,6 +414,22 @@ impl Drop for Capture {
 mod tests {
     use super::*;
 
+    #[test]
+    fn stop_is_independent_of_writer_and_clips_buffered_tail() {
+        let stop = StopSignal::default();
+        let epoch = Instant::now();
+        stop.epoch.set(epoch).unwrap();
+        let ui = stop.clone();
+        ui.requested.set(epoch + Duration::from_millis(25)).unwrap();
+        stop.request();
+        assert_eq!(stop.limit_ms(), Some(25));
+        let mut last = tone(Channel::Mic, 20, 20);
+        stop.clip(&mut last);
+        assert_eq!(last.samples.len(), 80);
+        let mut after = tone(Channel::Call, 25, 10);
+        stop.clip(&mut after);
+        assert!(after.samples.is_empty());
+    }
     #[test]
     fn second_start_failure_releases_first() {
         let (sender, receiver) = mpsc::channel::<()>();

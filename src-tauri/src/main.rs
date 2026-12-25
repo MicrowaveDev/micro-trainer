@@ -217,9 +217,13 @@ fn probe(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let mut hub = store.lock().unwrap();
     let cards = lib.cards.clone();
     hub.library = Some(lib);
-    let opts = serde_json::from_value(
+    let mut opts: Options = serde_json::from_value(
         json!({"mode":"replay","replay":dir.join("replay"),"root":root,"provider":provider,"allow":true,"model":model,"silero":dir.join("silero.bin")}),
     )?;
+    opts.measure = true;
+    if let Some(window) = app.get_webview_window("main") {
+        window.set_always_on_top(true)?;
+    }
     let id = hub.start(opts)?;
     app.manage(ReplayProbe(
         json!({"root":root,"cards":*cards,"speech":true,"probe":id,"provider":provider}),
@@ -234,6 +238,9 @@ fn probe(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
         let s = state.lock().unwrap();
+        for t in s["turns"].as_array().unwrap() {
+            println!("Result {} {} {}", t["turnId"], t["result"], t["resolvedMs"]);
+        }
         println!("Replay {} {}", s["status"], s["path"]);
         app.exit(if s["status"] == "Saved" { 0 } else { 1 });
     });
