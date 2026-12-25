@@ -51,12 +51,10 @@ nav > button,
 .badge,
 .sub,
 time,
-.settings strong,
 dialog strong,
 h2 {
   font-family: var(--mono);
 }
-.settings strong,
 .reader > .sub small {
   letter-spacing: 0.045em;
   text-transform: uppercase;
@@ -84,7 +82,6 @@ main,
 .panel,
 .reader,
 .settings,
-.settings .tile,
 .settings form,
 .blank,
 .options,
@@ -107,9 +104,13 @@ main {
 .library,
 .reading,
 .settings,
-.intro,
-.options {
+.intro {
   flex: 1;
+  min-height: 0;
+}
+.options {
+  /* Size the list from its rows even when the dialog has only a max-height. */
+  flex: 0 1 auto;
   min-height: 0;
 }
 .library,
@@ -321,19 +322,6 @@ nav small {
   text-align: right;
   line-height: 1.2;
 }
-.inputs .pick {
-  background: none;
-  border: none;
-  padding: 0;
-  box-shadow: none;
-  height: 30px;
-  font-size: 12px;
-  gap: 2px;
-  color: var(--accent);
-}
-.inputs .pick svg:first-child {
-  display: none;
-}
 small,
 kbd,
 .privacy,
@@ -364,7 +352,6 @@ dialog {
   border-radius: 4px;
 }
 .reader,
-.settings .tile,
 .blank {
   padding: 16px;
 }
@@ -510,23 +497,6 @@ meter::-webkit-meter-optimum-value {
 }
 .ask button {
   min-width: 65px;
-}
-.settings {
-  gap: 14px;
-  padding-top: 4px;
-}
-.settings .tile,
-.settings form {
-  gap: 11px;
-}
-.settings .tile > * {
-  flex-shrink: 0;
-}
-.settings label {
-  line-height: 1.45;
-}
-.settings label input:not([type="checkbox"]) {
-  margin-top: 5px;
 }
 .line > :first-child {
   margin-left: auto;
@@ -676,29 +646,12 @@ input::placeholder {
   }
 }
 
-.inputs,
 .permissions label,
 .destination,
 .styles {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.inputs {
-  padding-inline: var(--space);
-  justify-content: space-between;
-}
-.inputs .pick {
-  font: 600 12px var(--mono);
-  max-width: 60%;
-  gap: 5px;
-}
-.inputs > .pick:first-child {
-  color: var(--muted);
-  max-width: 38%;
-}
-.inputs .pick svg:last-child {
-  margin-left: 0;
 }
 .setup {
   padding-top: 0;
@@ -733,6 +686,10 @@ input::placeholder {
   border-top: 1px solid var(--line);
   padding-top: 9px;
   flex: none;
+}
+.permissions .recording-consent {
+  color: var(--body);
+  font-size: clamp(12px, 3.2vw, 13px);
 }
 .permissions label {
   font-size: 14px;

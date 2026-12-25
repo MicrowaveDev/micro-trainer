@@ -46,6 +46,23 @@ fn recover(root: PathBuf) -> Result<Vec<(PathBuf, String)>, String> {
     mt_archive::recover(&root).map_err(|e| e.to_string())
 }
 #[tauri::command]
+async fn choose_path(folder: bool) -> Result<Option<String>, String> {
+    let dialog = rfd::AsyncFileDialog::new();
+    let selection = if folder {
+        dialog.pick_folder().await
+    } else {
+        dialog.add_filter("GGML model", &["bin"]).pick_file().await
+    };
+    selection
+        .map(|file| {
+            file.path()
+                .to_str()
+                .map(str::to_owned)
+                .ok_or_else(|| "Choose a path with valid Unicode characters.".to_owned())
+        })
+        .transpose()
+}
+#[tauri::command]
 fn devices() -> Result<Vec<String>, String> {
     mt_audio::microphones()
 }
@@ -188,6 +205,7 @@ fn main() {
             init,
             recover,
             devices,
+            choose_path,
             pin,
             load,
             local_styles,
