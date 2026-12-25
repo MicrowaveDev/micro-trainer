@@ -42,6 +42,21 @@ type Card = Formulations & {
   question: string;
   tags: string[];
 };
+function cardKey(card: Card) {
+  return JSON.stringify([card.documentKey, card.blockKey]);
+}
+function matchLabel(card: Card, cards: Card[]) {
+  const peers = cards.filter((other) => other.question === card.question);
+  if (peers.length === 1) return card.question;
+  const tag = card.tags.find(
+    (t) =>
+      t.length <= 24 &&
+      peers.every((other) => other === card || !other.tags.includes(t)),
+  );
+  return (
+    card.question + " · " + (tag ?? card.documentKey + "/" + card.blockKey)
+  );
+}
 type Turn = {
   suggestion?: Formulations;
   language?: string;
@@ -166,7 +181,7 @@ function App() {
     [pinned, pin] = useState(false),
     [question, type] = useState("");
   const [held, hold] = useState(""),
-    [variants, pick] = useState<Record<string, number>>({}),
+    [variants, pick] = useState<Record<string, string>>({}),
     [styles, selectStyle] = useState<Record<string, Selection>>({}),
     [seen, read] = useState("");
   const find = useRef<HTMLInputElement>(null);
@@ -200,11 +215,20 @@ function App() {
     last = turns.at(-1),
     current = turns.find((t) => t.turnId === held) ?? last;
   const id = current?.turnId ?? "",
-    index = Math.min(
-      variants[id] ?? 0,
-      Math.max(0, (current?.cards.length ?? 0) - 1),
+    turnKey = JSON.stringify([s.sessionId, id, current?.revision]),
+    ranked = current?.suggestion ? [] : (current?.cards.slice(0, 3) ?? []),
+    index = Math.max(
+      0,
+      ranked.findIndex((c) => cardKey(c) === variants[turnKey]),
     ),
-    card = current?.cards[index];
+    card = ranked[index];
+  // Remember even the initial selection across a reordered snapshot.
+  const selected = card && cardKey(card);
+  useLayoutEffect(() => {
+    if (selected && variants[turnKey] !== selected)
+      pick((old) => ({ ...old, [turnKey]: selected }));
+  }, [selected, turnKey, variants]);
+  const reveal = useRef<string | null>(null);
   const [styleModel, setStyleModel] = useState("");
   const [local, setLocal] = useState<Record<string, LocalResult>>({});
   const generation = useRef(0);
@@ -215,22 +239,16 @@ function App() {
       setLocal({});
     }
   }, [active]);
-  const answerKey = JSON.stringify([
-    s.sessionId,
-    id,
-    current?.revision,
-    card?.documentKey,
-    card?.blockKey,
-  ]);
+  const answerKey = JSON.stringify([turnKey, selected]);
   const result = local[answerKey];
   const generated = result?.value;
   const answer = current?.suggestion ?? generated ?? card;
   const styled = hasStyles(answer);
-  const styleKey = generated ? answerKey : id;
+  const styleKey = generated ? answerKey : turnKey;
   const field: Selection = generated
     ? (styles[styleKey] ?? "original")
     : styled
-      ? (styles[id] ?? "answer")
+      ? (styles[styleKey] ?? "answer")
       : "answer";
   // Keep the original reading position when a local result arrives.
   const positionKey = JSON.stringify([
@@ -319,11 +337,19 @@ function App() {
       try {
         const v = await invoke<Snapshot>("snapshot");
         if (!dead && v)
-          update((old) =>
-            old.sessionId === v.sessionId && v.sequence > old.sequence
-              ? v
-              : old,
-          );
+          update((old) => {
+            if (old.sessionId !== v.sessionId || v.sequence <= old.sequence)
+              return old;
+            // A late worker result must not roll a corrected turn back.
+            const previous = new Map(old.turns.map((t) => [t.turnId, t]));
+            return {
+              ...v,
+              turns: v.turns.map((t) => {
+                const prior = previous.get(t.turnId);
+                return prior && prior.revision > t.revision ? prior : t;
+              }),
+            };
+          });
       } catch (e) {
         report(e);
       } finally {
@@ -340,8 +366,36 @@ function App() {
   }, [settings, tab, last?.turnId, last?.revision]);
   useLayoutEffect(() => {
     if (settings || tab) return;
-    if (live.current)
-      live.current.scrollTop = positions.current[positionKey] ?? 0;
+    const reader = live.current;
+    const heading = reader?.querySelector<HTMLButtonElement>(
+      '.match[aria-expanded="true"]',
+    );
+    const switched = reveal.current === answerKey;
+    const saved = positions.current[positionKey];
+    if (reader && heading && (switched || (index > 0 && saved === undefined))) {
+      // A new style on a lower row starts at its answer, not the top of Live.
+      if (switched) heading.focus({ preventScroll: true });
+      reader.scrollTop +=
+        heading.getBoundingClientRect().top -
+        reader.getBoundingClientRect().top;
+      positions.current[positionKey] = reader.scrollTop;
+    } else if (reader) {
+      reader.scrollTop = saved ?? 0;
+      // Leave as much of a long prompt visible as one line of the answer allows.
+      const article = reader.querySelector("article");
+      if (heading && article && saved === undefined) {
+        const bounds = reader.getBoundingClientRect();
+        const firstLine =
+          article.getBoundingClientRect().top +
+          parseFloat(getComputedStyle(article).lineHeight);
+        if (firstLine > bounds.bottom)
+          reader.scrollTop = Math.min(
+            firstLine - bounds.bottom,
+            heading.getBoundingClientRect().top - bounds.top,
+          );
+      }
+    }
+    reveal.current = null;
     if (recording && !tab && card) {
       let frame = requestAnimationFrame(
         () =>
@@ -358,13 +412,14 @@ function App() {
       return () => cancelAnimationFrame(frame);
     }
   }, [settings, positionKey, index, tab, recording]);
-  function move(d: number) {
-    if (!current || current.cards.length < 2) return;
+  function chooseMatch(next: number) {
+    const target = ranked[next];
+    if (!target) return;
     hold(id);
-    pick({
-      ...variants,
-      [id]: Math.min(current.cards.length - 1, Math.max(0, index + d)),
-    });
+    if (next === index) return;
+    const key = cardKey(target);
+    reveal.current = JSON.stringify([turnKey, key]);
+    pick({ ...variants, [turnKey]: key });
   }
   function ask() {
     if (
@@ -420,7 +475,7 @@ function App() {
       }
       const d = ["ArrowLeft", "ArrowUp"].includes(e.key) ? -1 : 1;
       if (["ArrowLeft", "ArrowRight"].includes(e.key) && current.cards.length)
-        move(d);
+        chooseMatch(index + d);
       else if (["ArrowUp", "ArrowDown"].includes(e.key)) {
         if (e.altKey) hold(turns[turns.indexOf(current) + d]?.turnId ?? id);
         else {
@@ -751,6 +806,82 @@ function App() {
       onChange={(e) => changeKey(e.target.value)}
     />
   );
+  const response = answer ? (
+    <>
+      <div className="sub source">
+        <small>
+          {current?.suggestion
+            ? "GPT · " + current.language?.toUpperCase()
+            : current?.translated
+              ? "Translated"
+              : "Library"}
+        </small>
+      </div>
+      {styled && (
+        <div role="group" aria-label="Answer style" className="styles">
+          {generated && (
+            <button
+              aria-pressed={field === "original"}
+              onClick={() => chooseStyle("original")}
+            >
+              Original
+            </button>
+          )}
+          {fields.map((f, i) => (
+            <button
+              key={f}
+              title={"Shortcut " + (i + 1)}
+              aria-pressed={field === f}
+              onClick={() => chooseStyle(f)}
+            >
+              {["Simple", "Senior", "Example"][i]}
+            </button>
+          ))}
+        </div>
+      )}
+      {field === "example" && (
+        <small>
+          {current?.language === "ru"
+            ? "Гипотетический пример"
+            : "Hypothetical example"}
+        </small>
+      )}
+      {generated && field !== "original" && (
+        <small>{field === "example" ? " · " : ""}Local rewrite</small>
+      )}
+      <article>{field === "original" ? card?.answer : answer[field]}</article>
+      {card && !styled && styleModel && (
+        <>
+          <button
+            className="generate"
+            disabled={!recording || result?.pending}
+            onClick={generate}
+          >
+            {result?.pending ? "Generating locally…" : "Generate styles"}
+          </button>
+          {result?.error && <small>{result.error}</small>}
+        </>
+      )}
+    </>
+  ) : (
+    <p>
+      {current?.result ??
+        (typed
+          ? trial
+            ? "Press Enter to try the sample or write your own question."
+            : direct
+              ? "Only submitted text goes to OpenAI. Charges may apply."
+              : "Questions stay out of your interview archive."
+          : cfg.mode === "demo"
+            ? direct
+              ? "Type a question to ask GPT. Scripted prompts stay local."
+              : "First scripted question at 4.7 seconds."
+            : cfg.model
+              ? "Local transcription enabled."
+              : "Audio only. Type a question below.")}
+    </p>
+  );
+
   return (
     <main
       className={settings ? "preferences" : undefined}
@@ -1411,107 +1542,37 @@ function App() {
                           ? "Listening…"
                           : s.status)}
                   </h2>
-                  {answer ? (
-                    <>
-                      <div className="sub source">
-                        <small>
-                          {current?.suggestion
-                            ? "GPT · " + current.language?.toUpperCase()
-                            : current?.translated
-                              ? "Translated"
-                              : "Library"}
-                        </small>
-                        {current!.cards.length > 1 && (
-                          <>
-                            {index + 1} / {current!.cards.length}
-                            <Tool
-                              label="Previous match"
-                              icon="prev"
-                              disabled={!index}
-                              onClick={() => move(-1)}
-                            />
-                            <Tool
-                              label="Next match"
-                              icon="next"
-                              disabled={index + 1 === current!.cards.length}
-                              onClick={() => move(1)}
-                            />
-                          </>
-                        )}
-                      </div>
-                      {styled && (
-                        <div
-                          role="group"
-                          aria-label="Answer style"
-                          className="styles"
+                  {ranked.length > 1 ? (
+                    ranked.map((item, i) => (
+                      <div className="match-row" key={cardKey(item)}>
+                        <button
+                          className="match"
+                          aria-controls={"match-panel-" + i}
+                          aria-expanded={index === i}
+                          aria-disabled={index === i}
+                          onClick={() => chooseMatch(i)}
                         >
-                          {generated && (
-                            <button
-                              aria-pressed={field === "original"}
-                              onClick={() => chooseStyle("original")}
-                            >
-                              Original
-                            </button>
+                          <Icon name={index === i ? "down" : "next"} />
+                          <span>{matchLabel(item, ranked)}</span>
+                          {index === i && (
+                            <small>
+                              {i + 1}/{ranked.length}
+                            </small>
                           )}
-                          {fields.map((f, i) => (
-                            <button
-                              key={f}
-                              title={"Shortcut " + (i + 1)}
-                              aria-pressed={field === f}
-                              onClick={() => chooseStyle(f)}
-                            >
-                              {["Simple", "Senior", "Example"][i]}
-                            </button>
-                          ))}
+                        </button>
+                        <div id={"match-panel-" + i} hidden={index !== i}>
+                          {index === i && response}
                         </div>
-                      )}
-                      {field === "example" && (
-                        <small>
-                          {current?.language === "ru"
-                            ? "Гипотетический пример"
-                            : "Hypothetical example"}
-                        </small>
-                      )}
-                      {generated && field !== "original" && (
-                        <small>
-                          {field === "example" ? " · " : ""}Local rewrite
-                        </small>
-                      )}
-                      <article>
-                        {field === "original" ? card?.answer : answer[field]}
-                      </article>
-                      {card && !styled && styleModel && (
-                        <>
-                          <button
-                            className="generate"
-                            disabled={!recording || result?.pending}
-                            onClick={generate}
-                          >
-                            {result?.pending
-                              ? "Generating locally…"
-                              : "Generate styles"}
-                          </button>
-                          {result?.error && <small>{result.error}</small>}
-                        </>
-                      )}
-                    </>
+                      </div>
+                    ))
                   ) : (
-                    <p>
-                      {current?.result ??
-                        (typed
-                          ? trial
-                            ? "Press Enter to try the sample or write your own question."
-                            : direct
-                              ? "Only submitted text goes to OpenAI. Charges may apply."
-                              : "Questions stay out of your interview archive."
-                          : cfg.mode === "demo"
-                            ? direct
-                              ? "Type a question to ask GPT. Scripted prompts stay local."
-                              : "First scripted question at 4.7 seconds."
-                            : cfg.model
-                              ? "Local transcription enabled."
-                              : "Audio only. Type a question below.")}
-                    </p>
+                    <>
+                      {card &&
+                        card.question.trim() !== current?.text.trim() && (
+                          <strong>{card.question}</strong>
+                        )}
+                      {response}
+                    </>
                   )}
                 </div>
               </div>
