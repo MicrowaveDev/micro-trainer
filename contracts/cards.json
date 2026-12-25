@@ -6,7 +6,9 @@
     "answer": "A cache stores reusable results close to readers. Set a size limit and an expiry policy to control stale reads.",
     "tags": [
       "fern"
-    ]
+    ],
+    "senior": "Caching cuts latency and database load, but invalidation adds complexity. I’d choose an expiry time based on how stale the data can safely get and track the hit rate.",
+    "example": "Suppose a store caches its catalog for five minutes. Browsing stays fast, but checkout reads the current price directly before charging."
   },
   {
     "documentKey": "guide",
@@ -15,7 +17,9 @@
     "answer": "Retry transient failures with bounded exponential backoff and jitter. Make writes idempotent first.",
     "tags": [
       "orbit"
-    ]
+    ],
+    "senior": "I’d retry only transient errors within a deadline. Backoff and jitter limit synchronized spikes, while an idempotency key protects writes from duplicate side effects.",
+    "example": "Suppose a payment succeeds but its response times out. Retrying with the same idempotency key returns the original payment instead of charging twice."
   },
   {
     "documentKey": "guide",
@@ -24,7 +28,9 @@
     "answer": "An index maps keys to rows. It speeds selective reads at the cost of storage and write work.",
     "tags": [
       "fern"
-    ]
+    ],
+    "senior": "A selective index avoids a full table scan, but every write must maintain it. I’d check the query plan and measure write latency before keeping it.",
+    "example": "Suppose customers sign in by email. A unique index on email finds one account quickly and prevents duplicate registrations."
   },
   {
     "documentKey": "guide",
@@ -33,7 +39,9 @@
     "answer": "A balancer distributes requests across healthy instances. Round robin is simple when requests have similar costs.",
     "tags": [
       "orbit"
-    ]
+    ],
+    "senior": "Round robin works well for uniform requests. For long-running requests I’d consider least connections, with health checks and draining to avoid sending traffic to failing nodes.",
+    "example": "Imagine three servers handling uploads. If one fails its health check, the balancer sends new uploads to the other two."
   },
   {
     "documentKey": "guide",
@@ -42,7 +50,9 @@
     "answer": "Release to a small cohort, compare error rates and latency, then expand or roll back.",
     "tags": [
       "fern"
-    ]
+    ],
+    "senior": "A canary limits impact but needs representative traffic and a rollback plan. I’d expand only if error rates and latency stay within agreed limits.",
+    "example": "Suppose a checkout release reaches 5% of users. A spike in payment errors would trigger a rollback before wider rollout."
   },
   {
     "documentKey": "guide",
@@ -51,7 +61,9 @@
     "answer": "A queue buffers work between producers and consumers. Bound its depth and monitor the oldest message.",
     "tags": [
       "orbit"
-    ]
+    ],
+    "senior": "Queues absorb spikes but add delay and delivery complexity. I’d make consumers idempotent and monitor queue age as well as depth.",
+    "example": "Suppose a shop gets a burst of orders. Workers can send receipts from a queue while checkout stays responsive."
   },
   {
     "documentKey": "guide",
@@ -60,7 +72,9 @@
     "answer": "Track request duration histograms by route. Compare tail percentiles with a service objective.",
     "tags": [
       "fern"
-    ]
+    ],
+    "senior": "Averages can hide slow requests. I’d compare p95 and p99 by endpoint, checking sample size and tracing slow paths before tuning.",
+    "example": "Imagine most requests finish in 50 ms but one in a hundred takes two seconds. A tail latency alert would flag the slowdown."
   },
   {
     "documentKey": "guide",
@@ -69,7 +83,9 @@
     "answer": "The outcome depends on the order of concurrent operations. Protect shared updates with a lock or atomic operation.",
     "tags": [
       "orbit"
-    ]
+    ],
+    "senior": "A race lets scheduling change the result. Atomic updates can prevent lost writes, while larger critical sections reduce throughput.",
+    "example": "Suppose two buyers read the last item in stock at the same time. An atomic conditional decrement lets only one purchase succeed."
   },
   {
     "documentKey": "practice",

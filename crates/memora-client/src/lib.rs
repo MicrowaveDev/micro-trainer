@@ -41,6 +41,10 @@ pub struct Card {
     pub question: String,
     #[serde(alias = "body")]
     pub answer: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub senior: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub example: Option<String>,
     #[serde(alias = "keywords")]
     pub tags: Vec<String>,
 }

@@ -24,15 +24,23 @@ function restoredTag(cards: Card[]) {
   return cards.some((c) => c.tags.includes(tag)) ? tag : "";
 }
 
-type Card = {
+const fields = ["answer", "senior", "example"] as const;
+type Field = (typeof fields)[number];
+type Selection = Field | "original";
+type LocalResult = { pending?: boolean; error?: string; value?: Formulations };
+type Formulations = { answer: string; senior?: string; example?: string };
+function hasStyles(v?: Formulations) {
+  const texts = fields.map((k) => v?.[k]?.trim().toLowerCase());
+  return texts.every(Boolean) && new Set(texts).size === fields.length;
+}
+type Card = Formulations & {
   documentKey: string;
   blockKey: string;
   question: string;
-  answer: string;
   tags: string[];
 };
 type Turn = {
-  suggestion?: string;
+  suggestion?: Formulations;
   language?: string;
   translated?: boolean;
   turnId: string;
@@ -122,6 +130,7 @@ function App() {
     [question, type] = useState("");
   const [held, hold] = useState(""),
     [variants, pick] = useState<Record<string, number>>({}),
+    [styles, selectStyle] = useState<Record<string, Selection>>({}),
     [seen, read] = useState("");
   const find = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -157,6 +166,67 @@ function App() {
       Math.max(0, (current?.cards.length ?? 0) - 1),
     ),
     card = current?.cards[index];
+  const [styleModel, setStyleModel] = useState("");
+  const [local, setLocal] = useState<Record<string, LocalResult>>({});
+  const generation = useRef(0);
+  useEffect(() => {
+    if (!active) {
+      generation.current++;
+      setLocal({});
+    }
+  }, [active]);
+  const answerKey = JSON.stringify([
+    s.sessionId,
+    id,
+    current?.revision,
+    card?.documentKey,
+    card?.blockKey,
+  ]);
+  const result = local[answerKey];
+  const generated = result?.value;
+  const answer = current?.suggestion ?? generated ?? card;
+  const styled = hasStyles(answer);
+  const styleKey = generated ? answerKey : id;
+  const field: Selection = generated
+    ? (styles[styleKey] ?? "original")
+    : styled
+      ? (styles[id] ?? "answer")
+      : "answer";
+  // Keep the original reading position when a local result arrives.
+  const positionKey = JSON.stringify([
+    answerKey,
+    generated && field === "original"
+      ? "answer"
+      : generated
+        ? "local-" + field
+        : field,
+  ]);
+  function chooseStyle(next: Selection) {
+    hold(id);
+    selectStyle({ ...styles, [styleKey]: next });
+  }
+  async function generate() {
+    if (!card || !recording || result?.pending || !styleModel) return;
+    const token = generation.current;
+    hold(id);
+    const store = (entry: LocalResult) => {
+      if (token === generation.current)
+        setLocal((old) => ({ ...old, [answerKey]: entry }));
+    };
+    store({ pending: true });
+    try {
+      const value = await invoke<Formulations>("local_styles", {
+        model: styleModel,
+        text: card.answer,
+        language: current?.language ?? "en",
+      });
+      if (!hasStyles(value)) throw new Error("Incomplete local response.");
+      store({ value });
+    } catch (e) {
+      store({ error: String(e) });
+    }
+  }
+
   function report(e: unknown) {
     fail(String(e));
   }
@@ -229,7 +299,7 @@ function App() {
   useEffect(() => {
     if (settings || tab) return;
     if (live.current)
-      live.current.scrollTop = positions.current[id + ":" + index] ?? 0;
+      live.current.scrollTop = positions.current[positionKey] ?? 0;
     if (recording && !tab && card) {
       let frame = requestAnimationFrame(
         () =>
@@ -239,12 +309,13 @@ function App() {
                 turnId: id,
                 revision: current?.revision,
                 index,
+                field: generated ? "answer" : field,
               }),
           )),
       );
       return () => cancelAnimationFrame(frame);
     }
-  }, [settings, id, index, tab, current?.revision, card?.blockKey, recording]);
+  }, [settings, positionKey, index, tab, recording]);
   function move(d: number) {
     if (!current || current.cards.length < 2) return;
     hold(id);
@@ -254,7 +325,11 @@ function App() {
     });
   }
   function ask() {
-    if (!recording || !question.trim()) return;
+    if (
+      !recording ||
+      (!question.trim() && s.turns.at(-1)?.result !== "Skipped")
+    )
+      return;
     void control("ask", question);
     type("");
     hold("");
@@ -296,6 +371,11 @@ function App() {
         return;
       }
       if (!recording || tab || !current) return;
+      if (styled && !mod && !e.altKey && ["1", "2", "3"].includes(e.key)) {
+        chooseStyle(fields[Number(e.key) - 1]);
+        e.preventDefault();
+        return;
+      }
       const d = ["ArrowLeft", "ArrowUp"].includes(e.key) ? -1 : 1;
       if (["ArrowLeft", "ArrowRight"].includes(e.key) && current.cards.length)
         move(d);
@@ -316,7 +396,14 @@ function App() {
     fail("");
     try {
       const sessionId = await invoke<string>("start", {
-        options: { ...cfg, mic: cfg.mic || null, gpt, key: gpt ? apiKey : "" },
+        options: {
+          ...cfg,
+          model: cfg.model.trim(),
+          silero: cfg.silero.trim(),
+          mic: cfg.mic || null,
+          gpt,
+          key: gpt ? apiKey : "",
+        },
       });
       save("interviews", cfg.root);
       setSessionGpt(gpt);
@@ -326,6 +413,7 @@ function App() {
 
       hold("");
       pick({});
+      selectStyle({});
       positions.current = {};
       show(0);
       read("");
@@ -390,6 +478,7 @@ function App() {
           title="New session"
           onClick={() => {
             toggle(false);
+            show(0);
             update(empty);
             fail("");
           }}
@@ -401,17 +490,29 @@ function App() {
   const memora = cfg.provider === "connected" || cfg.provider === "browse";
   const warning = error || s.error;
   const mode =
-    cfg.mode === "demo"
-      ? "Demo"
-      : cfg.mode === "replay"
-        ? "WAV"
-        : "Live session";
+    cfg.mode === "demo" ? "Demo" : cfg.mode === "replay" ? "WAV" : "Call + Mic";
   function changeMode(mode: string) {
     if (mode === cfg.mode) return;
     set({ ...cfg, mode, consent: false, allow: false });
     enableGpt(false);
     changeKey("");
   }
+  function changeProvider(provider: string) {
+    if (provider === cfg.provider) return;
+    set({ ...cfg, provider, allow: false, tag: "", consent: false });
+    loaded(undefined);
+    enableGpt(false);
+    changeKey("");
+    search("");
+  }
+  function configure(selector: string) {
+    toggle(true);
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(selector)?.focus(),
+    );
+  }
+  const noSpeech = cfg.mode !== "demo" && (!info?.speech || !cfg.model.trim());
+  const searchable = cfg.provider !== "off" && cfg.provider !== "browse";
   const action =
     cfg.mode === "demo"
       ? "Start demo"
@@ -419,15 +520,16 @@ function App() {
         ? "Play replay"
         : cfg.provider === "off"
           ? "Record"
-          : "Start session";
+          : noSpeech
+            ? "Start without transcription"
+            : "Start session";
   const audioNotice =
     cfg.mode === "demo"
       ? "Saves demo audio only. Your mic is off."
-      : cfg.mode === "replay"
-        ? "Saves WAV replay only. Your mic is off."
-        : "Saves system audio and mic separately.";
+      : "Saves WAV replay only. Your mic is off.";
   const source = providers[cfg.provider as keyof typeof providers];
-  const noSpeech = cfg.mode !== "demo" && !cfg.model.trim();
+
+  const missingSilero = !noSpeech && cfg.mode !== "demo" && !cfg.silero.trim();
   const needsSetup = !info
     ? "Loading…"
     : !cards
@@ -436,9 +538,11 @@ function App() {
         ? "Choose an interview folder"
         : cfg.mode === "replay" && !cfg.replay.trim()
           ? "Choose a WAV folder"
-          : gpt && !apiKey.trim()
-            ? "Add the OpenAI API key"
-            : "";
+          : missingSilero
+            ? "Add the Silero model"
+            : gpt && !apiKey.trim()
+              ? "Add the OpenAI API key"
+              : "";
   const needsConsent =
     (cfg.mode === "device" && !cfg.consent) ||
     (cfg.provider === "connected" && !cfg.allow);
@@ -455,7 +559,7 @@ function App() {
       disabled={busy || s.status === "Finalizing" || (!active && !!reason)}
       onClick={() => (active ? control("stop") : start())}
     >
-      <Icon name={active ? "stop" : "play"} />
+      {active && <Icon name="stop" />}
       {active ? "Stop" : action}
     </button>
   );
@@ -593,6 +697,7 @@ function App() {
                         onChange={(e) => set({ ...cfg, model: e.target.value })}
                       />
                       <input
+                        id="silero"
                         placeholder="Silero model path"
                         value={cfg.silero}
                         onChange={(e) =>
@@ -629,20 +734,7 @@ function App() {
                   disabled={busy}
                   value={cfg.provider}
                   items={choices(providers)}
-                  onChange={(provider) => {
-                    if (provider === cfg.provider) return;
-                    set({
-                      ...cfg,
-                      provider,
-                      allow: false,
-                      tag: "",
-                      consent: false,
-                    });
-                    loaded(undefined);
-                    enableGpt(false);
-                    changeKey("");
-                    search("");
-                  }}
+                  onChange={changeProvider}
                 />
                 {cfg.provider === "import" && (
                   <input
@@ -724,6 +816,19 @@ function App() {
                   </>
                 )}
                 <label>
+                  Local answer style model
+                  <input
+                    placeholder="Optional Ollama model"
+                    value={styleModel}
+                    onChange={(e) => setStyleModel(e.target.value.trim())}
+                  />
+                </label>
+                <small>
+                  Generate styles sends only the selected answer to local Ollama
+                  on request. Requires OLLAMA_NO_CLOUD=1. Independent of
+                  translation.
+                </small>
+                <label>
                   Interview folder
                   <input
                     id="folder"
@@ -736,12 +841,33 @@ function App() {
             </>
           )}
           <small>
-            ⌘ / Ctrl F searches. ⌘ / Ctrl 1 and 2 switch views. ← → answers, ↑ ↓
-            scroll, Alt ↑ ↓ history. ⌘ / Ctrl Enter submits.
+            ⌘ / Ctrl F searches. ⌘ / Ctrl 1 and 2 switch views. 1/2/3 answer
+            styles, ← → matches, ↑ ↓ scroll, Alt ↑ ↓ history. ⌘ / Ctrl Enter
+            submits.
           </small>
         </section>
       )}
       <div className="workspace" hidden={settings}>
+        <nav aria-label="Interview views">
+          <button aria-pressed={!tab} onClick={() => show(0)}>
+            Live{" "}
+            {tab && last && seen !== last.turnId + ":" + last.revision
+              ? "●"
+              : ""}
+          </button>
+          <button aria-pressed={!!tab} onClick={() => show(1)}>
+            All Q&amp;A{" "}
+            <span className="badge" aria-hidden="true">
+              {matches.length}
+            </span>
+          </button>
+          {active && (
+            <small>
+              {mode} · {source}
+              {sessionGpt ? " · GPT" : ""}
+            </small>
+          )}
+        </nav>{" "}
         {!active && (
           <div className="bar">
             <Picker
@@ -761,71 +887,59 @@ function App() {
               hint="Auto follows the interviewer’s language. Library originals stay unchanged. Russian translation needs a local model."
               disabled={busy}
             />
-            {startButton}
           </div>
         )}
-        <nav aria-label="Interview views">
-          <button aria-pressed={!tab} onClick={() => show(0)}>
-            Live{" "}
-            {tab && last && seen !== last.turnId + ":" + last.revision
-              ? "●"
-              : ""}
-          </button>
-          <button aria-pressed={!!tab} onClick={() => show(1)}>
-            All Q&amp;A{" "}
-            <span className="badge" aria-hidden="true">
-              {matches.length}
-            </span>
-          </button>
-          <small>
-            {active ? (
-              <span>{mode} ·</span>
-            ) : (
-              <Picker
-                label="Audio input"
-                icon="audio"
-                value={cfg.mode}
-                compact={mode}
-                items={choices({
-                  demo: "Demo · Synthetic audio",
-                  device: "Live session · Call + Mic",
-                  replay: "WAV replay",
-                })}
-                onChange={changeMode}
-                disabled={busy || !info}
-              />
-            )}
-            <span>
-              {source}
-              {(active ? sessionGpt : gpt) ? " · GPT" : ""}
-            </span>
-          </small>
-        </nav>
-        {!active && reason && (
+        {!active && (
+          <div className="inputs">
+            <Picker
+              label="Audio input"
+              icon="audio"
+              value={cfg.mode}
+              compact={mode}
+              items={choices({
+                demo: "Demo · Synthetic audio",
+                device: "Live session · Call + Mic",
+                replay: "WAV replay",
+              })}
+              onChange={changeMode}
+              disabled={busy || !info}
+            />
+            <Picker
+              label="Library source"
+              icon="book"
+              items={choices(providers)}
+              compact={source + (gpt ? " · GPT" : "")}
+              value={cfg.provider}
+              onChange={changeProvider}
+              disabled={busy || !info}
+            />
+          </div>
+        )}
+        {!active && (needsSetup || (!!tab && needsConsent)) && (
           <button
             className="notice"
             disabled={!info}
             onClick={() => {
               if (needsSetup) {
-                toggle(true);
-                const target = !cards
-                  ? cfg.provider === "import"
-                    ? 'input[type="file"]'
-                    : 'input[name="origin"]'
-                  : !cfg.root.trim()
-                    ? "#folder"
-                    : cfg.mode === "replay" && !cfg.replay.trim()
-                      ? "#wav"
-                      : '[aria-label="OpenAI API key"]';
-                requestAnimationFrame(() =>
-                  document.querySelector<HTMLInputElement>(target)?.focus(),
+                configure(
+                  !cards
+                    ? cfg.provider === "import"
+                      ? 'input[type="file"]'
+                      : 'input[name="origin"]'
+                    : !cfg.root.trim()
+                      ? "#folder"
+                      : cfg.mode === "replay" && !cfg.replay.trim()
+                        ? "#wav"
+                        : missingSilero
+                          ? "#silero"
+                          : '[aria-label="OpenAI API key"]',
                 );
               } else {
                 show(0);
                 requestAnimationFrame(() =>
                   document
                     .querySelector<HTMLInputElement>(
-                      ".intro input:not(:checked)",
+                      ".permissions input:not(:checked)",
                     )
                     ?.focus(),
                 );
@@ -835,101 +949,99 @@ function App() {
             {reason} <Icon name="next" />
           </button>
         )}
-        {!active && !!tab && noSpeech && (
-          <small className="speech-note">
-            No speech model · Automatic transcription off
-          </small>
-        )}
         {!active && !!tab && !reason && (
-          <button
-            className="privacy"
-            title={audioNotice + " " + cfg.root}
-            onClick={() => show(0)}
-          >
-            {audioNotice} <Icon name="next" />
+          <button className="privacy" onClick={() => show(0)}>
+            Review and start <Icon name="next" />
           </button>
         )}
-        <section hidden={!!tab} className="panel">
+        <section hidden={!!tab} className={"panel" + (!active ? " setup" : "")}>
           {!active ? (
-            <div className="intro tile">
-              <small>{mode} · Setup</small>
-              <h2>
-                {cfg.mode === "demo"
-                  ? "Practice with sample questions"
-                  : cfg.mode === "replay"
-                    ? "Replay a recorded interview"
-                    : "System audio + microphone"}
-              </h2>
-              <p>
-                {providers[cfg.provider as keyof typeof providers]} ·{" "}
-                {cards?.length ?? 0} cards
-              </p>
-              {noSpeech && (
-                <button
-                  className="speech"
-                  onClick={() => {
-                    toggle(true);
-                    requestAnimationFrame(() =>
-                      document
-                        .querySelector<HTMLInputElement>("#whisper")
-                        ?.focus(),
-                    );
-                  }}
-                >
-                  <Icon name="audio" />
-                  {info?.speech
-                    ? "No speech model · Transcription off"
-                    : "Audio only · Whisper unavailable"}
-                  <Icon name="next" />
-                </button>
-              )}
-              {!noSpeech &&
-                cfg.provider !== "off" &&
-                cfg.provider !== "browse" && (
+            <>
+              <div className="intro">
+                <div className="readiness">
+                  <h2>
+                    {cfg.mode === "demo"
+                      ? "Practice with sample questions"
+                      : noSpeech
+                        ? "Transcription is off"
+                        : needsSetup
+                          ? "Finish setup"
+                          : "Ready to start"}
+                  </h2>
                   <p>
-                    {cfg.translator
-                      ? "Local translation · " + cfg.translator
-                      : cfg.language !== "en"
-                        ? "Russian translation needs a local model in Settings."
-                        : "English originals"}
+                    {cfg.mode === "demo"
+                      ? audioNotice
+                      : !searchable
+                        ? "Answer search is off."
+                        : noSpeech
+                          ? "Set up speech recognition for automatic answers, or type questions as you go."
+                          : "Questions will appear here with suggested answers."}
                   </p>
-                )}
-              <p>{audioNotice} Your folder may sync via iCloud or OneDrive.</p>
-              {gpt && (
-                <p>
-                  <b>GPT enabled.</b> Unmatched questions can go to OpenAI and
-                  incur charges.
-                  {!apiKey.trim() && " Add an API key in Settings."}
-                </p>
-              )}
-              <code>{cfg.root || "Select a folder in Settings"}</code>
-              {cfg.mode === "device" && (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={cfg.consent}
-                    onChange={(e) => set({ ...cfg, consent: e.target.checked })}
-                  />{" "}
-                  Everyone agrees to recording all system sound and my mic.
-                  Assistance is permitted.
-                </label>
-              )}
-              {cfg.provider === "connected" ? (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={cfg.allow}
-                    onChange={(e) => set({ ...cfg, allow: e.target.checked })}
-                  />{" "}
-                  Send Call questions and typed queries to Memora, including
-                  possible external embeddings.
-                </label>
-              ) : (
-                !gpt &&
-                cfg.provider !== "off" &&
-                cfg.provider !== "browse" && <p>Queries stay on this device.</p>
-              )}
-            </div>
+                  {cfg.mode === "replay" && <small>{audioNotice}</small>}
+                  {noSpeech &&
+                    (info?.speech ? (
+                      <button onClick={() => configure("#whisper")}>
+                        Set up speech recognition →
+                      </button>
+                    ) : (
+                      <small>
+                        Speech recognition requires a build with Whisper.
+                      </small>
+                    ))}
+                </div>
+                <div className="permissions">
+                  <div className="destination">
+                    Save both tracks to{" "}
+                    <button
+                      title={cfg.root}
+                      onClick={() => configure("#folder")}
+                    >
+                      <span>{cfg.root || "Choose a folder"}</span> ↗
+                    </button>
+                  </div>
+                  {cfg.root && cfg.root !== preference("interviews", "") && (
+                    <small>This folder may sync via iCloud or OneDrive.</small>
+                  )}
+                  {gpt && (
+                    <small>
+                      <b>GPT enabled.</b> Unmatched questions can go to OpenAI
+                      and incur charges.
+                    </small>
+                  )}
+                  {cfg.mode === "device" && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={cfg.consent}
+                        onChange={(e) =>
+                          set({ ...cfg, consent: e.target.checked })
+                        }
+                      />{" "}
+                      <span>
+                        Everyone agrees to recording all system audio and my
+                        mic. Assistance is allowed.
+                      </span>
+                    </label>
+                  )}
+                  {cfg.provider === "connected" && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={cfg.allow}
+                        onChange={(e) =>
+                          set({ ...cfg, allow: e.target.checked })
+                        }
+                      />{" "}
+                      <span>
+                        Send Call and typed questions to Memora, including
+                        possible external embeddings.
+                      </span>
+                    </label>
+                  )}
+                </div>
+              </div>
+              {startButton}
+            </>
           ) : (
             <>
               <div className="tile reader">
@@ -950,35 +1062,33 @@ function App() {
                   onWheel={() => id && hold(id)}
                   onPointerDown={() => id && hold(id)}
                   onScroll={(e) => {
-                    positions.current[id + ":" + index] =
-                      e.currentTarget.scrollTop;
+                    positions.current[positionKey] = e.currentTarget.scrollTop;
                   }}
                 >
                   <h2>
                     {current?.text ?? (recording ? "Listening…" : s.status)}
                   </h2>
-                  {current?.suggestion ? (
-                    <>
-                      <small>GPT · {current.language?.toUpperCase()}</small>
-                      <article>{current.suggestion}</article>
-                    </>
-                  ) : card ? (
+                  {answer ? (
                     <>
                       <div className="sub source">
                         <small>
-                          {current?.translated ? "Translated" : "Library"}
+                          {current?.suggestion
+                            ? "GPT · " + current.language?.toUpperCase()
+                            : current?.translated
+                              ? "Translated"
+                              : "Library"}
                         </small>
                         {current!.cards.length > 1 && (
                           <>
                             {index + 1} / {current!.cards.length}
                             <Tool
-                              label="Previous answer"
+                              label="Previous match"
                               icon="prev"
                               disabled={!index}
                               onClick={() => move(-1)}
                             />
                             <Tool
-                              label="Next answer"
+                              label="Next match"
                               icon="next"
                               disabled={index + 1 === current!.cards.length}
                               onClick={() => move(1)}
@@ -986,7 +1096,61 @@ function App() {
                           </>
                         )}
                       </div>
-                      <article>{card.answer}</article>
+                      {styled && (
+                        <div
+                          role="group"
+                          aria-label="Answer style"
+                          className="styles"
+                        >
+                          {generated && (
+                            <button
+                              aria-pressed={field === "original"}
+                              onClick={() => chooseStyle("original")}
+                            >
+                              Original
+                            </button>
+                          )}
+                          {fields.map((f, i) => (
+                            <button
+                              key={f}
+                              title={"Shortcut " + (i + 1)}
+                              aria-pressed={field === f}
+                              onClick={() => chooseStyle(f)}
+                            >
+                              {["Simple", "Senior", "Example"][i]}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {field === "example" && (
+                        <small>
+                          {current?.language === "ru"
+                            ? "Гипотетический пример"
+                            : "Hypothetical example"}
+                        </small>
+                      )}
+                      {generated && field !== "original" && (
+                        <small>
+                          {field === "example" ? " · " : ""}Local rewrite
+                        </small>
+                      )}
+                      <article>
+                        {field === "original" ? card?.answer : answer[field]}
+                      </article>
+                      {card && !styled && styleModel && (
+                        <>
+                          <button
+                            className="generate"
+                            disabled={!recording || result?.pending}
+                            onClick={generate}
+                          >
+                            {result?.pending
+                              ? "Generating locally…"
+                              : "Generate styles"}
+                          </button>
+                          {result?.error && <small>{result.error}</small>}
+                        </>
+                      )}
                     </>
                   ) : (
                     <p>
@@ -1014,7 +1178,14 @@ function App() {
                   onChange={(e) => type(e.target.value)}
                   placeholder="Type a question…"
                 />
-                <button disabled={!recording || !question.trim()}>Ask ↵</button>
+                <button
+                  disabled={
+                    !recording ||
+                    (!question.trim() && s.turns.at(-1)?.result !== "Skipped")
+                  }
+                >
+                  Ask ↵
+                </button>
               </form>
             </>
           )}

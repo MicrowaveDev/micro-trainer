@@ -1,9 +1,10 @@
+use mt_gpt_fallback::Formulations;
 use mt_memora_client::Card;
 
 #[derive(Debug, PartialEq)]
 pub enum Reply {
     Library(Vec<Card>),
-    Generated(String),
+    Generated(Formulations),
 }
 
 // Keep an empty library result, a failed lookup and a generated answer distinct.
@@ -13,7 +14,7 @@ pub fn resolve(
     key: Option<&str>,
     current: impl Fn() -> bool,
     waiting: impl FnOnce(),
-    generate: impl FnOnce(&str) -> Result<Option<String>, String>,
+    generate: impl FnOnce(&str) -> Result<Option<Formulations>, String>,
 ) -> Result<Reply, String> {
     let cards = lookup?;
     let Some(key) = key.filter(|k| !k.trim().is_empty() && cards.is_empty()) else {
@@ -58,8 +59,15 @@ mod tests {
             ));
         }
     }
+    fn sample() -> Formulations {
+        Formulations {
+            simple: "A cache reuses results.".into(),
+            senior: "Caching reduces latency but risks stale reads.".into(),
+            example: "Suppose a catalog caches prices for one minute.".into(),
+        }
+    }
     #[test]
-    fn delayed_response_abstention_and_peru() {
+    fn delayed_response_abstention_and_styles() {
         let live = Cell::new(true);
         let pending = Cell::new(false);
         let outcome = resolve(
@@ -70,7 +78,7 @@ mod tests {
             |_| {
                 assert!(pending.get());
                 live.set(false);
-                Ok(Some("Lima".into()))
+                Ok(Some(sample()))
             },
         );
         assert!(outcome.is_err());
@@ -84,9 +92,9 @@ mod tests {
                 Some("test"),
                 || true,
                 || {},
-                |_| Ok(Some("Лима".into()))
+                |_| Ok(Some(sample()))
             ),
-            Ok(Reply::Generated("Лима".into()))
+            Ok(Reply::Generated(sample()))
         );
     }
 }
