@@ -11,3 +11,4 @@ dist/
 *.bin
 *.sqlite*
 transcript.jsonl
+/.workers/
