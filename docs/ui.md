@@ -39,6 +39,20 @@ Use **1** for Simple, **2** for Senior and **3** for Example outside text fields
 - The UI writes only theme, reading size, language, the selected topic and the interview folder to local storage. A saved topic applies only if present in the loaded library. Input mode, permissions, credentials, queries and answers are never written to preferences. The interview folder is saved after Rust accepts Start. On relaunch the app scans that folder for interrupted sessions. Editing the folder or a rejected Start leaves the previous recovery location intact.
 - JetBrains Mono ships locally with its SIL Open Font License in `public/JetBrainsMono-LICENSE.txt`. Answer text uses the system font.
 
+## Interface review checklist
+
+Use the [shared design and review guide](https://github.com/MicrowaveDev/microwave-hub/blob/main/docs/agent-playbook/ui-design-review.md) for cross-product examples. The checks below work from this repository alone.
+
+Before drawing a screen, state what the person wants to accomplish, what pressing the primary button will do and what remains stable. Pick the applicable checks and give them to the reviewer with the build or screenshots.
+
+- **First run.** Assume no models, API key or Memora account. Can someone tell what they can try immediately, what they must obtain and how to verify it? Distinguish manual entry, automatic transcription and answer search. Test with sample or local cards and separately with simulated Memora browse and search. Files selected, transcription working and a useful answer are three different outcomes.
+- **Before Start.** Identify the mode, missing prerequisites, recording scope and any external processing or cost. Check cancellation, refusal, retry and explicit consent. Opening settings must not start capture or send a question. Keep optional setup off the main reading surface.
+- **While reading.** Change the answer style, then the match. Deliver a new question mid-scroll. Check the selected text, reading position and tab geometry until the reader chooses to move. Keep Stop reachable.
+- **Settings and completion.** Expand a section, edit a field, switch sections and return. Test file replacement and cancellation, failure to start, recovery after relaunch and the saved path after Stop. Check that secrets and consent do not become preferences.
+- **Visual and keyboard review.** Compare 360 × 460 and 440 × 540 in light and dark themes. Inspect wrapped labels, changing button text, badges, checkmarks and the first and last rows at fractional scale. Tab to a control, hover another, move away, open help and press Escape. Verify focus, menu options and highlights stay visible in the target WebView.
+
+Report the tested state, action, expected and observed result, evidence and any untested platform or native interaction. Add repeatable regressions to [the UI suite](../tests/ui.mjs). Label mock IPC evidence explicitly.
+
 ## Offline verification
 
 Run `npm run build` then `npm test` with Playwright Chromium installed or set `MT_BROWSER` to a Chrome executable. Mock IPC tests save synthetic screenshots under `.local/`. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml` for the startup argument and session tests. Use `npm run tauri -- build --features whisper --bundles app` on macOS with Rust and CMake installed. A bundle build does not verify physical devices or permissions.
