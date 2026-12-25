@@ -25,6 +25,7 @@ try {
             };
           if (cmd === "recover") return [];
           if (cmd === "start") {
+            window.options = args.options;
             const sessionId = String(++n);
             window.frame = {
               status: "Recording",
@@ -65,8 +66,12 @@ try {
   const shot = (name) => page.screenshot({ path: ".local/" + name + ".png" });
   await page.getByText("Sample library · 52 cards").waitFor();
   await shot("setup");
+  const language = page.getByLabel("Interview language");
+  assert.equal(await language.inputValue(), "auto");
+  await language.selectOption("ru");
   await toggle.click();
   await page.getByText("Question 1", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.options.language), "ru");
   await button("Next answer").click();
   await page.evaluate(() => {
     window.add(2);

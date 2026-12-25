@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod language;
 mod session;
 use mt_memora_client::{Card, Client};
 use serde_json::{json, Value};
@@ -221,6 +222,8 @@ fn probe(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         json!({"mode":"replay","replay":dir.join("replay"),"root":root,"provider":provider,"allow":true,"model":model,"silero":dir.join("silero.bin")}),
     )?;
     opts.measure = true;
+    opts.language = std::env::var("MT_TEST_LANGUAGE").unwrap_or_else(|_| "en".into());
+    opts.translator = std::env::var("MT_TEST_TRANSLATOR").unwrap_or_default();
     if let Some(window) = app.get_webview_window("main") {
         window.set_always_on_top(true)?;
     }
@@ -239,7 +242,10 @@ fn probe(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         std::thread::sleep(std::time::Duration::from_millis(500));
         let s = state.lock().unwrap();
         for t in s["turns"].as_array().unwrap() {
-            println!("Result {} {} {}", t["turnId"], t["result"], t["resolvedMs"]);
+            println!(
+                "Result {} {} {} {}",
+                t["turnId"], t["language"], t["result"], t["resolvedMs"]
+            );
         }
         println!("Replay {} {}", s["status"], s["path"]);
         app.exit(if s["status"] == "Saved" { 0 } else { 1 });

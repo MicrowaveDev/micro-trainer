@@ -1989,6 +1989,7 @@ dependencies = [
  "mt-audio",
  "mt-memora-client",
  "mt-transcription",
+ "mt-translation",
  "serde",
  "serde_json",
  "tauri",
@@ -2077,6 +2078,14 @@ name = "mt-transcription"
 version = "0.1.0"
 dependencies = [
  "whisper-rs",
+]
+
+[[package]]
+name = "mt-translation"
+version = "0.1.0"
+dependencies = [
+ "reqwest 0.12.28",
+ "serde_json",
 ]
 
 [[package]]

@@ -20,6 +20,8 @@ use uuid::Uuid;
 #[serde(default)]
 pub struct Options {
     pub root: PathBuf,
+    pub language: String,
+    pub translator: String,
     mode: String,
     tag: String,
     consent: bool,
@@ -114,6 +116,7 @@ impl Hub {
                 rx,
                 start: Instant::now(),
                 cursor: [0; 2],
+                interview: Default::default(),
                 reason: None,
                 network_down: Arc::new(AtomicBool::new(false)),
             };
@@ -145,6 +148,7 @@ struct Job {
     rx: Receiver<Command>,
     start: Instant,
     cursor: [u64; 2],
+    interview: crate::language::Interview,
     reason: Option<String>,
     network_down: Arc<AtomicBool>,
 }
@@ -232,7 +236,7 @@ impl Job {
         };
         let decoder = if self.opts.mode != "demo" && !self.opts.model.is_empty() {
             Some(decoder(
-                Speech::load(&self.opts.model, &self.opts.silero)?,
+                Speech::load_language(&self.opts.model, &self.opts.silero, &self.opts.language)?,
                 self.tx.clone(),
             ))
         } else {
@@ -245,6 +249,7 @@ impl Job {
         let mut a =
             Archive::start(&self.opts.root, id, &self.opts.tag, &self.opts.mode).map_err(err)?;
         let dir = a.dir.clone();
+        a.meta["language"] = json!(self.opts.language);
         a.meta["transcription"] = json!(decoder.is_some());
         let (tx, frames) = mpsc::sync_channel(256);
         let lost = Arc::new(AtomicBool::new(false));
@@ -583,7 +588,29 @@ impl Job {
         }
         Ok(())
     }
-    fn turn(&self, a: &mut Archive, mut t: Value, query: bool, live: bool) -> Result<(), String> {
+    fn turn(
+        &mut self,
+        a: &mut Archive,
+        mut t: Value,
+        query: bool,
+        live: bool,
+    ) -> Result<(), String> {
+        let duplicate = t["channel"] == "Call"
+            && self.state.lock().unwrap()["turns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|old| {
+                    old["turnId"] == t["turnId"]
+                        && (old["revision"].as_u64() > t["revision"].as_u64()
+                            || (old["revision"] == t["revision"]
+                                && !(old["result"] == "Skipped"
+                                    && t["result"] == "Skipped"
+                                    && query)))
+                });
+        if duplicate {
+            return Ok(());
+        }
         if t.get("result").is_none() && t["manual"] != true {
             a.turn(&json!({"turnId":t["turnId"],"revision":t["revision"],"channel":t["channel"],"startMs":t["startMs"],"endMs":t["endMs"],"text":t["text"]})).map_err(err)?
         }
@@ -593,6 +620,13 @@ impl Job {
         let id = t["turnId"].as_str().unwrap().to_string();
         let rev = t["revision"].as_u64().unwrap() as u32;
         let text = t["text"].as_str().unwrap().to_string();
+        let target = if query {
+            self.interview.target(&self.opts.language, &text)
+        } else {
+            "en"
+        };
+        t["language"] = json!(target);
+        t["translated"] = json!(target == "ru");
         let search = live
             && query
             && matches!(
@@ -623,27 +657,42 @@ impl Job {
             let stop = self.stop.clone();
             let down = self.network_down.clone();
             let state = self.state.clone();
+            let translator = self.opts.translator.clone();
             thread::spawn(move || {
-                if stop.requested()
-                    || !state.lock().unwrap()["turns"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|v| v["turnId"] == id && v["revision"] == rev)
-                {
-                    return;
-                }
-                let result = if down.load(SeqCst) {
-                    Err("Search offline".into())
-                } else if let Some(client) = &lib.client {
-                    client.search(&text, &tag, &lib.cards, true).map_err(|e| {
-                        down.store(true, SeqCst);
-                        err(e)
-                    })
-                } else {
-                    Ok(local_search(&text, &tag, &lib.cards))
+                let current = || {
+                    !stop.requested()
+                        && state.lock().unwrap()["turns"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|v| v["turnId"] == id && v["revision"] == rev)
                 };
-                if !stop.requested() {
+                let search = |query: &str| {
+                    if down.load(SeqCst) {
+                        return Err("Search offline".into());
+                    }
+                    if let Some(client) = &lib.client {
+                        client.search(query, &tag, &lib.cards, true).map_err(|e| {
+                            down.store(true, SeqCst);
+                            err(e)
+                        })
+                    } else {
+                        Ok(local_search(query, &tag, &lib.cards))
+                    }
+                };
+                let result = crate::language::answers(
+                    &text,
+                    target,
+                    search,
+                    |t, lang| {
+                        if translator.is_empty() {
+                            return Err("Local translation unavailable · select an Ollama model in Settings".into());
+                        }
+                        mt_translation::translate(&translator, t, lang)
+                    },
+                    current,
+                );
+                if current() {
                     let _ = tx.send(Command::Answer(id, rev, result));
                 }
             });
@@ -680,6 +729,7 @@ mod tests {
             rx,
             start: Instant::now(),
             cursor: [0; 2],
+            interview: Default::default(),
             reason: None,
             network_down: Default::default(),
         };
