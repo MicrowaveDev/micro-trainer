@@ -1,0 +1,18 @@
+[package]
+name = "mt-transcription"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+whisper = ["dep:whisper-rs"]
+
+[dependencies]
+whisper-rs = { version = "0.16", optional = true }
+
+[dev-dependencies]
+hound = "3.5"
+serde_json = "1"
+
+[[example]]
+name = "speech-replay"
+required-features = ["whisper"]
