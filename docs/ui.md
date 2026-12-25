@@ -27,6 +27,14 @@ open -n "src-tauri/target/release/bundle/macos/Micro Trainer.app" --args --demo
 
 Only the exact argument `--demo` selects demo on startup. It leaves Start demo idle. The debug synthetic replay probe keeps its separate launch path.
 
+## Live matches
+
+Live shows the interviewer’s question above up to three prepared questions in search order. A single answer opens immediately. With multiple results, the first is open and its counter shows the number of choices. A short tag or document and block keys distinguish identical questions. Select another heading with a click, Enter or Space. The current heading stays open if selected again.
+
+Left and Right move one match without wrapping. Switching opens the answer at its heading. A prepared style follows you across matches in the same question revision. Cards without styles temporarily show their plain answer. Local rewrites and their style selection stay with one match. Opening a match only displays the existing results.
+
+Reading pins the question. Use **New question** to catch up or **Follow live** to resume automatic updates. Returning through history or from All Q&A restores your match and reading position. A corrected question starts with its first answer.
+
 ## Answer styles
 
 Use **1** for Simple, **2** for Senior and **3** for Example outside text fields. Simple is a short spoken answer. Senior explains reasoning, constraints and trade-offs. Example is an explicitly hypothetical scenario. Selecting a style pins the question and keeps the selected library match. Each formulation has its own reading position.
@@ -38,7 +46,7 @@ Use **1** for Simple, **2** for Senior and **3** for Example outside text fields
 ## Navigation and privacy
 
 - Cmd/Ctrl+1 and 2 switch views outside text fields. Cmd/Ctrl+F searches questions and answers. Use arrows and Enter in pickers, Escape to close.
-- Left and right change library matches, up and down scroll, Alt/Option+Up and Down navigate question history. Reading pins the question. Use New question or Follow live to resume. Enter or Cmd/Ctrl+Enter submits the typed question.
+- Up and Down scroll. Alt/Option+Up and Down navigate question history. Enter or Cmd/Ctrl+Enter submits the typed question.
 - Tags such as `company:fern`, `role:backend_engineer` and `topic:cache` are grouped by prefix. Unprefixed tags appear under Topics. Filtering and session requests use the original tag. Each count includes a card at most once.
 - During a session Settings exposes only appearance, reading size and always-on-top. Stop stays available.
 - The UI writes only theme, reading size, language, the selected topic and the interview folder to local storage. A saved topic applies only if present in the loaded library. Input mode, permissions, credentials, queries and answers are never written to preferences. The interview folder is saved after Rust accepts Start. On relaunch the app scans that folder for interrupted sessions. Editing the folder or a rejected Start leaves the previous recovery location intact.

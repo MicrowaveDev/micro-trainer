@@ -16,10 +16,13 @@ try {
     (cards) => {
       let n = 0;
       window.commands = [];
+      window.shown = [];
       window.__TAURI_INTERNALS__ = {
         transformCallback: () => 1,
         invoke: async (cmd, args) => {
           window.commands.push(cmd === "control" ? args.action : cmd);
+          if (cmd === "control" && args.action === "shown")
+            window.shown.push(args.data);
           if (cmd === "init")
             return {
               cards,
@@ -634,24 +637,121 @@ try {
   await shot("example");
   await page.keyboard.press("1");
   assert.equal(await visibleAnswer(), simple);
+  const headings = page.locator(".reading .match");
+  const checkMatch = async (count, index) => {
+    await headings.nth(count - 1).waitFor();
+    assert.deepEqual(
+      await headings.evaluateAll((rows) =>
+        rows.map((row) => [
+          row.ariaExpanded,
+          row.ariaDisabled,
+          document.getElementById(row.getAttribute("aria-controls")).hidden,
+        ]),
+      ),
+      Array.from({ length: count }, (_, i) => [
+        String(i === index),
+        String(i === index),
+        i !== index,
+      ]),
+    );
+    assert.equal(await page.locator(".reading article").count(), 1);
+    assert.equal(
+      await headings.nth(index).locator("small").innerText(),
+      index + 1 + "/" + count,
+    );
+  };
+  const painted = () =>
+    page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+  const checkShown = async (index, field, revision = 1) => {
+    await painted();
+    assert.deepEqual(await page.evaluate(() => window.shown.at(-1)), {
+      turnId: "1",
+      revision,
+      index,
+      field,
+    });
+  };
+  await checkMatch(2, 0);
+  await checkShown(0, "answer");
   await page.evaluate(() => {
-    window.frame.turns[0].cards.push({
+    const cards = window.frame.turns[0].cards;
+    cards.push({
       documentKey: "mock",
-      blockKey: "plain",
+      blockKey: cards[0].blockKey,
+      question: cards[0].question,
+      tags: ["orbit"],
       answer: "Only one prepared body.",
     });
     window.frame.sequence++;
+    window.shown = [];
+    window.beforeMatches = window.commands.length;
   });
-  await page.getByText("1 / 3", { exact: false }).first().waitFor();
-  await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("ArrowRight");
+  await checkMatch(3, 0);
+  assert.match(await headings.first().innerText(), /fern/);
+  assert.match(await headings.last().innerText(), /orbit/);
+  await headings.last().click();
+  await checkMatch(3, 2);
   assert.equal(await visibleAnswer(), "Only one prepared body.");
   assert.equal(await button("Simple").count(), 0);
   assert.equal(await button("Generate styles").count(), 0);
+  await checkShown(2, "answer");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await checkMatch(3, 2);
+  await headings.nth(1).click();
+  await checkShown(1, "answer");
+  assert.deepEqual(
+    await page.evaluate(() => window.shown.map((v) => v.index)),
+    [2, 1],
+  );
   await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("2");
+  await checkShown(0, "senior");
+  await headings.last().press("Space");
+  await checkMatch(3, 2);
   await page.keyboard.press("ArrowLeft");
-  await button("Next match").click();
-  await button("Senior").click();
+  await checkMatch(3, 1);
+  assert(await headings.nth(1).evaluate((el) => el === document.activeElement));
+  assert.match(await visibleAnswer(), /synchronized spikes/);
+  await checkShown(1, "senior");
+  await page.evaluate(() => {
+    const cards = window.frame.turns[0].cards;
+    cards[2].tags = cards[0].tags;
+    cards.reverse();
+    cards.push(cards.splice(1, 1)[0]);
+    window.frame.sequence++;
+  });
+  await headings.last().locator("small").waitFor();
+  await checkMatch(3, 2);
+  assert.match(await headings.first().innerText(), /mock\/b0/);
+  assert.match(await headings.nth(1).innerText(), /guide\/b0/);
+  await checkShown(2, "senior");
+  await page.evaluate(async () => {
+    window.shown = [];
+    const rows = document.querySelectorAll(".match");
+    rows[0].click();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    rows[1].click();
+  });
+  await checkShown(1, "senior");
+  assert.deepEqual(
+    await page.evaluate(() => window.shown.map((v) => v.index)),
+    [1],
+  );
+  await headings.last().press("Enter");
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.commands
+        .slice(window.beforeMatches)
+        .filter((c) => !["snapshot", "shown"].includes(c)),
+    ),
+    [],
+  );
   await page.evaluate(() => {
     window.add(2);
     window.add(3);
@@ -720,6 +820,18 @@ try {
   await toggle.click();
   await page.getByText("Question 1", { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.options.key), "");
+  await checkMatch(2, 0);
+  assert.equal(await visibleAnswer(), simple);
+  await headings.last().click();
+  await button("Senior").click();
+  await page.evaluate(() => {
+    window.frame.turns[0].revision++;
+    window.frame.sequence++;
+  });
+  await headings.first().locator("small").waitFor();
+  assert.equal(await visibleAnswer(), simple);
+  await checkShown(0, "answer", 2);
+  await headings.last().click();
   await page.evaluate(() => {
     window.frame.turns[0].text = "Что такое кэш?";
     window.frame.turns[0].translated = true;
@@ -727,14 +839,20 @@ try {
     window.frame.turns[0].cards = [
       {
         documentKey: "mock",
-        blockKey: "a",
+        blockKey: "plain",
+        question: "Что такое кэш?",
+        tags: [],
         answer: "Кэш хранит данные для повторного чтения.",
       },
     ];
     window.frame.sequence++;
   });
   await page.getByText("Translated", { exact: true }).waitFor();
-  assert.equal(await button("Next match").count(), 0);
+  assert.equal(await headings.count(), 0);
+  assert.equal(
+    await page.locator(".reading").getByText("Что такое кэш?").count(),
+    1,
+  );
   await button("Settings").click();
   await expand("appearance");
   await choose("Theme", "Dark");
@@ -752,13 +870,26 @@ try {
   });
   await page.evaluate(() => window.add(2));
   await button("New question").waitFor();
+  await page.evaluate(() => {
+    window.frame.turns[0].cards.push(window.frame.turns[1].cards[0]);
+    window.frame.sequence++;
+  });
+  await headings.last().click();
   await page.evaluate(() => window.finishStyles());
+  await painted();
+  assert.equal(await visibleAnswer(), simple);
+  assert.equal(await button("Original").count(), 0);
+  await headings.first().click();
   await button("Original").waitFor();
   assert.equal(
     await visibleAnswer(),
     "Кэш хранит данные для повторного чтения.",
   );
   await button("Example").click();
+  assert.match(await visibleAnswer(), /Допустим/);
+  await checkShown(0, "answer", 2);
+  await headings.last().click();
+  await headings.first().click();
   assert.match(await visibleAnswer(), /Допустим/);
   await shot("local-example");
   await fits();
@@ -816,6 +947,7 @@ try {
     window.frame.sequence++;
   });
   await page.getByText("Waiting for GPT…").waitFor();
+  assert.equal(await headings.count(), 0);
   await page.evaluate(() => {
     Object.assign(window.frame.turns[1], {
       result: "GPT",
@@ -834,6 +966,33 @@ try {
   await button("Example").click();
   assert.match(await visibleAnswer(), /на карте/);
   await shot("gpt-example");
+  await page.evaluate(() => {
+    const turn = window.frame.turns[1];
+    turn.revision = 1;
+    turn.suggestion = null;
+    turn.cards = window.frame.turns[0].cards;
+    window.frame.elapsedMs = 7200000;
+    window.frame.sequence++;
+  });
+  await page.getByText("2:00:00").waitFor();
+  assert.match(await visibleAnswer(), /на карте/);
+  const calls = await page.evaluate(() => window.commands.length);
+  for (const result of ["No matches", "Library unavailable"]) {
+    await page.evaluate((result) => {
+      Object.assign(window.frame.turns[1], { revision: 3, cards: [], result });
+      window.frame.sequence++;
+    }, result);
+    await page.locator(".reading p").getByText(result).waitFor();
+    assert.equal(await headings.count(), 0);
+    assert.equal(await page.locator(".reading article").count(), 0);
+  }
+  assert.deepEqual(
+    await page.evaluate(
+      (start) => window.commands.slice(start).filter((c) => c !== "snapshot"),
+      calls,
+    ),
+    [],
+  );
   await page.evaluate(() => {
     window.frame = {
       ...window.frame,
@@ -978,7 +1137,7 @@ try {
   const question = page.getByLabel("Question", { exact: true });
   await page.getByText("Text only · No recording").waitFor();
   assert.equal(await question.inputValue(), "What is a cache?");
-  await page.waitForFunction(() => window.commands.includes("snapshot"));
+  await page.locator(".ask button:enabled").waitFor();
   await question.press("Enter");
   await page.locator(".reading article").waitFor();
   assert.equal(
@@ -1077,6 +1236,16 @@ try {
   });
   await page.getByText("GPT · EN").waitFor();
   await matrix("direct-answer");
+  assert.equal(await headings.count(), 0);
+  await page.evaluate(() => {
+    Object.assign(window.frame.turns[0], {
+      suggestion: null,
+      result: "GPT refused",
+    });
+    window.frame.sequence++;
+  });
+  await page.getByText("GPT refused").waitFor();
+  assert.equal(await page.locator(".reading article").count(), 0);
   await page.evaluate(() => {
     window.frame.turns[0] = {
       turnId: "text",
@@ -1128,6 +1297,138 @@ try {
   assert(
     !(await page.evaluate(() => window.commands.includes("install_speech"))),
   );
+  // Typed practice uses only synthetic IPC, including the interruption.
+  const reader = page.locator(".reading");
+  const readOffset = () => reader.evaluate((el) => el.scrollTop);
+  for (const width of [360, 440]) {
+    await page.setViewportSize({ width, height: width === 360 ? 460 : 540 });
+    for (const theme of ["light", "dark"])
+      for (const font of [17, 32]) {
+        const prefix = "matches-" + width + "-" + theme + "-" + font;
+        await page.evaluate(
+          ({ theme, font }) => {
+            location.hash = "";
+            localStorage.clear();
+            localStorage.theme = theme;
+            localStorage.font = String(font);
+          },
+          { theme, font },
+        );
+        await page.reload();
+        await page.getByTestId("try").click();
+        await page.getByText("Text only · No recording").waitFor();
+        await page.locator(".ask button:enabled").waitFor();
+        await question.fill("How do you keep reads fast?");
+        await question.press("Enter");
+        await checkMatch(2, 0);
+        await question.press("ArrowRight");
+        await question.press("2");
+        await checkMatch(2, 0);
+        await question.fill("");
+        await page.evaluate(() => {
+          const turn = window.frame.turns[0];
+          turn.revision++;
+          turn.text =
+            window.lastQuestion +
+            (localStorage.theme === "dark"
+              ? " Suppose a product price changes just before checkout. How would you prevent a stale price from appearing on the final invoice?"
+              : "");
+          turn.cards[0].answer = "Cache frequent reads.";
+          turn.cards.push({
+            documentKey: "guide",
+            blockKey: "ttl",
+            senior:
+              "Use a bounded lifetime. " +
+              "Choose the limit based on the cost of stale reads. ".repeat(10),
+            example: "Suppose a price changes during checkout.",
+            tags: [],
+            question:
+              "How do you refresh cached data after a product price changes?",
+            answer:
+              "Expire old values. " +
+              "Invalidate the entry after each write and check the price again at checkout. ".repeat(
+                8,
+              ),
+          });
+          window.frame.sequence++;
+        });
+        await checkMatch(3, 0);
+        await page.mouse.move(1, 1);
+        const tabs = await tabPositions();
+        await fits();
+        assert(
+          await reader.evaluate(
+            (el) =>
+              el.querySelector("article").getBoundingClientRect().top <
+              el.getBoundingClientRect().bottom,
+          ),
+        );
+        if (theme === "light") assert.equal(await readOffset(), 0);
+        await shot(prefix + "-first");
+        await headings.last().press("Enter");
+        await checkMatch(3, 2);
+        await fits();
+        assert(
+          await headings
+            .last()
+            .evaluate(
+              (el) =>
+                el.matches(":focus-visible") &&
+                Math.abs(
+                  el.getBoundingClientRect().top -
+                    el.closest(".reading").getBoundingClientRect().top,
+                ) < 1,
+            ),
+        );
+        await shot(prefix + "-third");
+        const top = await readOffset();
+        await page.keyboard.press("ArrowDown");
+        await painted();
+        const position = await readOffset();
+        assert(position > top);
+        await page.keyboard.press("2");
+        assert.match(await visibleAnswer(), /bounded lifetime/);
+        assert.equal(await readOffset(), top);
+        assert(
+          await reader.evaluate(
+            (el) =>
+              el.querySelector("article").getBoundingClientRect().top <
+              el.getBoundingClientRect().bottom,
+          ),
+        );
+        await checkShown(2, "senior", 2);
+        await shot(prefix + "-senior");
+        await page.keyboard.press("1");
+        assert.equal(await readOffset(), position);
+        await shot(prefix + "-reading");
+        await page.evaluate(() => window.add(2));
+        await button("New question").waitFor();
+        assert.equal(await readOffset(), position);
+        assert.deepEqual(await tabPositions(), tabs);
+        assert(
+          await headings.last().evaluate((el) => el === document.activeElement),
+        );
+        await shot(prefix + "-incoming");
+        for (const control of [toggle, question]) {
+          const box = await control.boundingBox();
+          assert(
+            box && box.y + box.height <= (await page.viewportSize()).height,
+          );
+        }
+        await button("All Q&A").click();
+        await button("Live").click();
+        assert.equal(await readOffset(), position);
+        await button("New question").click();
+        await page.keyboard.press("Alt+ArrowUp");
+        await checkMatch(3, 2);
+        assert.equal(await readOffset(), position);
+        await page.keyboard.press("ArrowLeft");
+        await page.keyboard.press("ArrowRight");
+        assert.equal(await readOffset(), top);
+        await toggle.click();
+        await button("Try without recording").waitFor();
+      }
+  }
   const fractional = await browser.newPage({
     viewport: { width: 360, height: 460 },
     deviceScaleFactor: 1.5,

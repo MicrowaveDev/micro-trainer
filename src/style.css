@@ -922,3 +922,42 @@ input::placeholder {
     padding-inline: 6px;
   }
 }
+.reader > .sub {
+  min-height: 30px;
+}
+.reading {
+  overflow-anchor: none;
+}
+.match-row {
+  border-top: 1px solid var(--line);
+  padding-block: 3px;
+}
+.match {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 6px 4px;
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--body);
+}
+.match span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.match[aria-expanded="true"] {
+  cursor: default;
+  color: var(--accent);
+  background: var(--soft);
+}
+.match small {
+  margin-left: auto;
+  flex: none;
+  font-family: var(--mono);
+}
+.match-row .source {
+  border: none;
+}
+.match-row article {
+  margin-bottom: 8px;
+}
