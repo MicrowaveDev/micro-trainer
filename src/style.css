@@ -647,7 +647,6 @@ input::placeholder {
 }
 
 .permissions label,
-.destination,
 .styles {
   display: flex;
   align-items: center;
@@ -687,6 +686,12 @@ input::placeholder {
   padding-top: 9px;
   flex: none;
 }
+.permissions:empty {
+  display: none;
+}
+.permissions > label:first-child {
+  margin-top: 0;
+}
 .permissions .recording-consent {
   color: var(--body);
   font-size: clamp(12px, 3.2vw, 13px);
@@ -704,19 +709,6 @@ input::placeholder {
 .permissions small,
 .readiness small {
   display: block;
-}
-.destination {
-  color: var(--muted);
-  font-size: 13px;
-  white-space: nowrap;
-  gap: 5px;
-}
-.destination button {
-  min-height: 25px;
-}
-.destination span {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .setup > .primary {
   width: 100%;

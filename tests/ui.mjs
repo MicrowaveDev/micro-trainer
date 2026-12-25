@@ -110,7 +110,9 @@ try {
     );
     await page.screenshot({ path: ".local/" + name + ".png" });
   };
-  await page.getByText("/temporary/Micro Trainer/Interviews").waitFor();
+  await page.waitForFunction(
+    () => window.recoveryRoot === "/temporary/Micro Trainer/Interviews",
+  );
   await page.evaluate(() => document.fonts.ready);
   const checkContrast = async () => {
     const ratios = await page.evaluate(() => {
@@ -149,9 +151,13 @@ try {
   await checkContrast();
   const checkRecordingConsent = async () => {
     assert.equal(await page.getByText(/may sync via/).count(), 0);
+    assert.equal(
+      await page.getByText("/temporary/Micro Trainer/Interviews").count(),
+      0,
+    );
     assert.match(
-      await page.locator(".destination").innerText(),
-      /all system audio \+ mic/,
+      await page.locator(".recording-consent").innerText(),
+      /system \+ mic/,
     );
     assert(
       await page
@@ -179,7 +185,7 @@ try {
   await page.locator("html[data-theme=light]").waitFor();
   assert.equal(await toggle.textContent(), "Start without transcription");
   assert(await toggle.isDisabled());
-  assert(!(await page.getByLabel(/Everyone agrees/).isChecked()));
+  assert(!(await page.getByLabel(/All agree/).isChecked()));
   assert.deepEqual(await page.evaluate(() => window.commands), [
     "init",
     "recover",
@@ -302,7 +308,7 @@ try {
   await button("Done").click();
   await button("All Q&A").click();
   await button("Review permissions").click();
-  const consent = page.getByLabel(/Everyone agrees/);
+  const consent = page.getByLabel(/All agree/);
   await consent.check();
   assert(await toggle.isEnabled());
   await shot("manual");
@@ -386,7 +392,9 @@ try {
   assert(await toggle.isDisabled());
   await page.evaluate(() => (location.hash = "demo"));
   await page.reload();
-  await page.getByText("/temporary/Micro Trainer/Interviews").waitFor();
+  await page.waitForFunction(
+    () => window.recoveryRoot === "/temporary/Micro Trainer/Interviews",
+  );
   assert.equal(await toggle.textContent(), "Start demo");
   assert(await toggle.isEnabled());
   assert.deepEqual(await page.evaluate(() => window.commands), [
@@ -510,8 +518,15 @@ try {
   assert.equal(await library.locator("details[open]").count(), 1);
   assert.equal(await library.evaluate((el) => el.scrollTop), 180);
   await toggle.click();
-  await page.getByRole("link").waitFor();
+  const savedFolder = page.getByRole("link", {
+    name: "/temporary/Interviews/example",
+    exact: true,
+  });
+  await savedFolder.waitFor();
+  assert(!(await page.evaluate(() => window.commands.includes("open"))));
   await shot("saved");
+  await savedFolder.click();
+  assert(await page.evaluate(() => window.commands.includes("open")));
   await button("New session").click();
   await button("Settings").click();
   await expand("assistance");
@@ -651,14 +666,17 @@ try {
   });
   await toggle.click();
   await page.getByText(/Disk full/).waitFor();
+  await savedFolder.waitFor();
   // Simulate an interrupted capture with mock IPC only.
   await page.evaluate(() => (location.hash = ""));
   await page.reload();
-  await page.getByText("/temporary/Micro Trainer/Interviews").waitFor();
+  await page.waitForFunction(
+    () => window.recoveryRoot === "/temporary/Micro Trainer/Interviews",
+  );
   const archive = "/temporary/Custom archive";
   await button("Settings").click();
   await expand("audio");
-  await selectPath("Change · Save to", archive, true);
+  await selectPath("Change · Recording folder", archive, true);
   assert.equal(await page.evaluate(() => window.recoveryRoot), archive);
   await expand("assistance");
   await gpt.click();
@@ -686,7 +704,8 @@ try {
     interviews: archive,
   });
   await page.reload();
-  await page.getByText(archive, { exact: true }).waitFor();
+  await page.waitForFunction((path) => window.recoveryRoot === path, archive);
+  assert.equal(await page.getByText(archive).count(), 0);
   assert.equal(await page.getByText(/may sync via/).count(), 0);
   assert.equal(await page.evaluate(() => window.recoveryRoot), archive);
   assert.deepEqual(await page.evaluate(() => window.commands), [
