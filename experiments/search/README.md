@@ -43,3 +43,25 @@ server {
 ```
 
 Validate nginx configuration before loading. Enter the same HTTPS origin in Micro Trainer. The viewer login sends that Origin, expects a 303 to / and keeps the Secure, HttpOnly viewer cookie in Rust memory for at most eight hours. A 403 can indicate an Origin mismatch. Never forge a replacement Origin in the proxy. Plain HTTP is refused before sending credentials. A search-only bearer is optional for viewing the library. Enable question processing only with consent and knowledge of the server's embedding provider, which may forward text externally even on loopback. This proxy example is an operator procedure, separate from the isolated experiment.
+
+## Desktop measurement on macOS
+
+Use the English synthetic replay and model paths from the [speech experiment](../speech/README.md). Run from the repository root with a local graphical session. Use only synthetic fixtures. This option starts the debug desktop binary in replay mode and keeps its window above other windows during the measurement. It exits after the replay and leaves an archive under the supplied fixture directory. No microphone or system capture is opened. Avoid running other builds during the benchmark.
+
+```sh
+unset CARGO_TARGET_DIR MT_TEST_LANGUAGE MT_TEST_TRANSLATOR
+D="$PWD/experiments/speech/.local"
+npm run build
+cargo build --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol,whisper
+bash experiments/search/run.sh /path/to/memora contracts "$D/base-both.jsonl" "$D" base.bin > "$D/desktop.log" 2>&1
+python3 experiments/search/paint.py "$D/replay/labels.json" "$D/desktop.log"
+```
+
+The wrapper compares text and precomputed ASR first. Then the desktop process authenticates independently using ephemeral credentials on stdin, the isolated CA and the existing synthetic server. Desktop search uses the all-topics setting. The separate comparison uses each case's tag. The measurement starts from the reference sound end in labels.json, with speech sampled in 40 ms blocks. Rust records the final text, completed lookup and acknowledgement after two animation frames in React. This last timestamp includes polling and IPC, and approximates paint. It does not measure physical display latency. Only correct first responses contribute to latency. The script reports missing and wrong answers separately and compares all samples in both WAVs. A partial result causes a nonzero wrapper exit. Keep the log for diagnosis.
+
+For a separate local bilingual run, prepare a directory containing `replay/Call.wav` and `replay/Mic.wav` from the bilingual experiment, multilingual `base.bin` and `silero.bin`. With a trusted cloud-disabled local translator already running, use this command. Omitting the server argument selects only the built-in sample library.
+
+```sh
+MT_TEST_LANGUAGE=auto MT_TEST_TRANSLATOR=qwen2.5:1.5b \
+  src-tauri/target/debug/micro-trainer --synthetic-replay /absolute/path/to/bilingual-fixtures base.bin
+```

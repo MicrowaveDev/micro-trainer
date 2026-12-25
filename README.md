@@ -1,7 +1,63 @@
 # Micro Trainer
 
-Desktop interview practice with local transcripts and a Memora knowledge library. Planned for macOS, Windows and Linux.
+Experimental Tauri 2 interview assistant. The optional demo needs no account, model, microphone or network. Use only in sessions that allow recording and assistance.
 
-[Implementation plan](docs/plan.md) · [Design review](docs/plan-review.md) · [Tracking issue](https://github.com/MicrowaveDev/micro-trainer/issues/1)
+[Plan and evidence](docs/plan.md) · [Tracking issue](https://github.com/MicrowaveDev/micro-trainer/issues/1) · [Design review](docs/plan-review.md)
 
-Use only in sessions where recording and assistance are permitted. Keep personal materials, credentials and recordings outside this repository.
+## Run
+
+Install current stable Rust, Node 22 and [Tauri build prerequisites](https://v2.tauri.app/start/prerequisites/). Linux builds need ALSA development headers. The optional speech build also needs CMake and Clang with libclang.
+
+```sh
+npm ci
+npm run tauri -- dev
+# Or enable local speech
+npm run tauri -- dev --features whisper
+```
+
+On macOS 14.2+ this command builds a local unsigned app with embedded UI and speech support. It installs no models.
+
+```sh
+npm run tauri -- build --debug --features whisper --bundles app --no-sign
+open "src-tauri/target/debug/bundle/macos/Micro Trainer.app"
+```
+
+1. Check the audio input, interview folder, topic and language before starting. In the redesigned window, normal launch selects **Live session**. It waits for consent and **Start session** before recording. For a rehearsal, choose **Demo** in the input menu or launch the redesigned build with `--demo` (development command `npm run demo`). Select **Start demo** to save synthetic tones and use English reference text. The first scripted question arrives after about 4.7 seconds. Try typing `What is a cache?` and pressing Enter.
+2. In **Live**, use ← and → for variants, ↑ and ↓ to scroll, Alt/Option ↑ and ↓ for question history. Reading manually pins the current answer. Use **New question** to catch up. Cmd/Ctrl Enter sends a typed question or the latest skipped Call turn. An empty submission never repeats a completed search.
+3. **All Q&A** filters by topic. Search or expand an answer there while Live follows new questions. Cmd/Ctrl 1 and 2 switch views outside text inputs.
+4. **Stop** ends capture. Click the saved path to open the folder or select and copy it. Use + for a new session. A partial result includes the reason. Keep the files if a write fails. After freeing space, restart with the same folder to retry interrupted recovery.
+
+## Inputs and privacy
+
+- **Settings → Input** offers scripted tones, WAV replay or opt-in system audio and microphone. Replay expects a folder with `Call.wav` and `Mic.wav`, mono PCM16 at 16 kHz. A blank Whisper path means audio only. See [model hashes, synthetic voices and replay](experiments/speech/README.md). Use a multilingual model without the .en suffix for Auto or Русский, plus Silero VAD. Only Call or manual text can trigger a search.
+- **Device input captures all system output**. Close unrelated applications. Choose the microphone before Start. Run the [five-second manual meter](crates/audio/README.md) with approved test signals first. macOS uses a Core Audio tap, Windows uses WASAPI loopback and Linux uses a pinned PipeWire sink via pw-record. Hardware operation is unverified.
+- **Storage** defaults to the OS Documents folder under `Micro Trainer/Interviews`. Check iCloud or OneDrive sync and folder access. Allow about 230 MB per hour for two WAV tracks. The archive includes a transcript journal, spoken Markdown and session metadata. The hidden owner lock protects active sessions. Model files, API keys, generated suggestions and manual lookups are excluded. The app remembers the archive folder locally. Use a private folder, especially on Windows where access controls are inherited.
+- **Knowledge** defaults to fictional cards. For disconnected use, import an English JSON array shaped like [cards.json](contracts/cards.json). Each pair of documentKey and blockKey must be unique. Imports stay in memory. An empty answer is browse-only. The sample library and JSON import use lexical retrieval.
+- **Memora** requires an exact HTTPS origin and viewer password. Browse-only downloads the library. Connected search also needs its own search bearer and explicit permission to send Call questions or typed queries. The server may use external embeddings. Never enter a management token. A failed search disables further network searches for that session. There is no delayed resend. Select Record only when the server is unavailable. See [isolated server and HTTPS setup for loopback](experiments/search/README.md). HTTP-only installations can use local JSON without changing the service.
+- **Interview language** controls Whisper and the Live answer. Auto infers the answer language from Call text and retains it for short follow-ups. Russian questions are translated to English for retrieval. Russian Live variants are translated copies. All Q&A keeps the English originals. For translation, start [cloud-disabled Ollama](crates/translation/README.md) and enter an installed model tag in Settings. No model is downloaded by the app. A missing translator leaves English searches usable and reports a translation error when required. On the synthetic set qwen2.5:1.5b mistranslated some technical terms and a cold qwen3:4b request exceeded 30 seconds. Review source answers before relying on them.
+- **Optional GPT fallback** is off by default. In Settings explicitly enable it and enter a separate OpenAI API key for one session. Unmatched Call questions, including WAV replay, and typed questions can go to OpenAI and incur charges. Scripted demo prompts are excluded. Only successful empty lookups qualify. A search or translation error never invokes GPT. The request uses gpt-5.4-mini, store=false, a 12-second timeout and no retries. It contains the original question and language instructions, without audio, history or card text. Personal-question filters are incomplete. Keep it off for confidential meetings. GPT suggestions are labeled and never written back to the library. Stopping ignores outstanding results but cannot retract a request already sent. No real OpenAI calls were made in verification.
+- Memora credentials are memory-only for the running application. GPT consent and key reset at Start in the UI. The session worker retains the key only for its requests. There is no persistent credential store.
+
+## Verify
+
+First install dependencies and the Chromium binary. Default tests use synthetic data, mock IPC and loopback fixtures. No live devices or paid services are required.
+
+```sh
+npm ci
+npx playwright install chromium
+npm run build
+npm test
+for name in archive audio memora-client transcription translation gpt-fallback; do
+  cargo test --locked --manifest-path crates/$name/Cargo.toml
+done
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+git diff --check
+```
+
+With populated caches add --offline to Cargo commands. The [audio](crates/audio/README.md), [speech](experiments/speech/README.md) and [search](experiments/search/README.md) experiments document optional measurements. To test translation using only a synthetic load-balancing question and a trusted local daemon, run the following.
+
+```sh
+MT_TEST_TRANSLATOR=qwen2.5:1.5b cargo test --locked --manifest-path src-tauri/Cargo.toml local_russian_loop -- --ignored --nocapture
+```
+
+CI builds desktop binaries on three operating systems. Real device, installer, signing and update acceptance are still open.
