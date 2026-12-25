@@ -1,5 +1,7 @@
 # Micro Trainer
 
+Before designing, changing or reviewing UI, use the [interface review checklist](docs/ui.md#interface-review-checklist). Include the affected flows and expected behavior in reviewer handoffs. Check the actual transitions before sign-off.
+
 Read [docs/plan.md](docs/plan.md) for milestones, ownership, privacy boundaries and acceptance tests. Keep progress and remaining verification there. The product name and Documents folder are Micro Trainer. Memora is a separate knowledge service.
 
 Use feature branches and pull requests against main. Track work in GitHub issues. Never merge a PR on behalf of the owner. Never commit credentials, private corpora, personal interviews, build products or model weights. Use synthetic fixtures, temporary stores and an isolated test server. Keep tests offline by default. No live microphone, meeting capture, paid calls or publication of releases as part of unattended tests.
@@ -9,3 +11,5 @@ Run the checks documented in README.md for changed components. Update this guide
 Use the verification commands in README.md. For UI work run npm run build before npm test. The browser test uses mocked IPC. Test Rust with each affected crate manifest plus src-tauri/Cargo.toml. Enable whisper explicitly for native replay. The isolated Memora comparison and local translation probe are separate opt-in experiments. Keep OpenAI tests offline. Never supply a real key for automated checks.
 
 The [real speech setup check](README.md#verify) is an ignored, network-dependent test. Run only on request with a fresh empty MT_SPEECH_TEST_DIR. Keep downloaded weights out of the repository.
+
+For the opt-in retrieval experiment in experiments/semantic-search, follow its README. After setup run npm test and node probe.mjs offline from that directory. Keep model files out of Git and report candidate ranking separately from accepted answers.

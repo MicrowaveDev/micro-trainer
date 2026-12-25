@@ -747,10 +747,15 @@ input::placeholder {
   display: block;
 }
 .setup > .primary {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  margin: 0;
+  box-shadow: none;
   width: 100%;
   height: 43px;
   flex: none;
-  font: 650 14px var(--mono);
+  font: 650 14px/20px var(--mono);
 }
 .styles {
   gap: 3px;

@@ -1,0 +1,36 @@
+en	guide/b3	How can incoming traffic be spread among several working servers?
+en	guide/b4	How would you limit the impact of a bad software rollout?
+en	guide/b5	What lets producers hand off jobs to slower consumers asynchronously?
+en	guide/b6	How can we tell if the slowest requests are meeting our response time target?
+en	guide/b7	Why might two simultaneous writes produce different outcomes depending on timing?
+en	practice/alt	Which response time metric should the Orbit team compare across locations?
+en	practice/x25	How did you assess the overhead of backups?
+en	practice/x8	What did you measure before adopting tracing?
+ru	guide/b3	Как распределить поток клиентов между несколькими исправными узлами?
+ru	guide/b4	Как выкатить новую версию с минимальным риском для пользователей?
+ru	guide/b5	Для чего нужна очередь сообщений между отправителем и обработчиком?
+ru	guide/b6	Как следить за задержками обработки запросов в сервисе?
+ru	guide/b7	Что такое состояние гонки и как защитить общие данные?
+ru	practice/alt	Как в проекте Orbit отслеживают время отклика по регионам?
+ru	practice/x25	Как оценивали затраты на резервное копирование?
+ru	practice/x8	Как вы определили стоимость трассировки?
+asr	guide/b3	how does low balancing work
+asr	guide/b4	how do you deep loy safely
+asr	guide/b5	what is a message cue
+asr	guide/b6	how do you monitor late and see
+asr	guide/b7	what is a raise condition
+asr	practice/alt	how do you monitor late n c on orbit
+asr	practice/x25	how did you evaluate back ups
+asr	practice/x8	how did you evaluate tray sing
+near	-	How did you evaluate compaction?
+near	-	Which port does the load balancer listen on?
+near	-	What was Orbit's actual p99 latency yesterday?
+near	-	Как настроить авторизацию в очереди сообщений?
+near	-	What is the retention period for backups?
+near	-	Как установить агент трассировки?
+near	-	Which command deploys a Helm chart?
+near	-	Какой инструмент в Go обнаруживает гонки данных?
+near	-	How did you evaluate authentication?
+near	-	Как восстановить базу из резервной копии?
+far	-	Where do penguins live?
+far	-	Кто написал Евгения Онегина?

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { useSpeech } from "./speech";
@@ -242,6 +242,7 @@ function App() {
         : field,
   ]);
   function chooseStyle(next: Selection) {
+    if (live.current) positions.current[positionKey] = live.current.scrollTop;
     hold(id);
     selectStyle({ ...styles, [styleKey]: next });
   }
@@ -337,7 +338,7 @@ function App() {
   useEffect(() => {
     if (!settings && !tab && last) read(last.turnId + ":" + last.revision);
   }, [settings, tab, last?.turnId, last?.revision]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (settings || tab) return;
     if (live.current)
       live.current.scrollTop = positions.current[positionKey] ?? 0;

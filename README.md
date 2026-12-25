@@ -72,6 +72,8 @@ For a separate opt-in check of the actual download, native model loading and off
 MT_SPEECH_TEST_DIR="$(mktemp -d)" cargo test --locked --manifest-path src-tauri/Cargo.toml --features whisper real_speech_setup -- --ignored --nocapture
 ```
 
+For the optional [multilingual retrieval prototype](experiments/semantic-search/README.md), run `bash setup.sh` once from `experiments/semantic-search` to download dependencies and model files. Run `npm test` and `node probe.mjs` there offline. This experiment does not change live search.
+
 With populated caches add --offline to Cargo commands. The [audio](crates/audio/README.md), [speech](experiments/speech/README.md) and [search](experiments/search/README.md) experiments document optional measurements. To test translation using only a synthetic load-balancing question and a trusted local daemon, run the following.
 
 ```sh

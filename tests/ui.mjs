@@ -329,6 +329,23 @@ try {
   await shot("permissions");
   await button("Live").click();
   await shot("setup-small");
+  const startGeometry = () =>
+    toggle.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      const text = range.getBoundingClientRect();
+      return {
+        x: box.x,
+        y: box.y,
+        height: box.height,
+        width: box.width,
+        center: Math.round(text.x + text.width / 2),
+        baseline: text.bottom,
+      };
+    });
+  const initialStart = await startGeometry();
+  assert.equal(initialStart.center, 180);
   await fits();
   assert(
     await page
@@ -457,6 +474,7 @@ try {
   await consent.check();
   assert(await toggle.isEnabled());
   await shot("manual");
+  assert.deepEqual(await startGeometry(), initialStart);
   await button("Set up speech recognition →").click();
   await page.locator("#download:focus").waitFor();
   await page.locator("#advanced summary").click();
@@ -503,6 +521,7 @@ try {
   assert(await toggle.isEnabled());
   await page.getByText("Ready to start").waitFor();
   await shot("ready");
+  assert.deepEqual(await startGeometry(), initialStart);
   await choose("Audio input", /WAV replay/);
   assert.equal(await indicator.textContent(), "WAV replay");
   await shot("replay-mode");
@@ -664,10 +683,20 @@ try {
   await page.waitForTimeout(200);
   await shot("expanded");
   await library.evaluate((el) => (el.scrollTop = 180));
+  const tabPositions = () =>
+    page.locator("nav > button").evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const { x, y } = button.getBoundingClientRect();
+        return [x, y];
+      }),
+    );
+  const beforeUnread = await tabPositions();
   await page.evaluate(() => window.add(4));
   await button("Live ●").waitFor();
+  assert.deepEqual(await tabPositions(), beforeUnread);
   await shot("library");
   await button("Live ●").click();
+  assert.deepEqual(await tabPositions(), beforeUnread);
   await button("All Q&A").click();
   assert.equal(await search.inputValue(), "evaluate");
   assert.equal(await library.locator("details[open]").count(), 1);
