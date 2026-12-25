@@ -24,19 +24,36 @@
   border: 1px solid var(--line);
   background: var(--card);
   border-radius: 13px;
-  padding: 0 13px;
+  --inset: 13px;
+  padding-inline: var(--inset);
 }
 .group + .group {
   border-top: 1px solid var(--line);
 }
 .group-title {
-  width: 100%;
+  --gap: 4px;
+  width: calc(100% + 2 * var(--inset));
+  margin-inline: calc(-1 * var(--inset));
+  padding-inline: calc(var(--inset) - var(--gap));
+  border: var(--gap) solid transparent;
+  border-radius: 12px;
+  background-clip: padding-box;
   min-height: clamp(45px, 9.5vh, 53px);
   justify-content: start;
   color: var(--ink);
   font-size: 15px;
   font-weight: 620;
   gap: 10px;
+}
+.group-title:hover,
+.groups:not(:has(.group-title:hover)) .group-title:focus-visible {
+  background-color: var(--soft);
+}
+@media (forced-colors: none) {
+  .group-title:focus-visible {
+    outline: none;
+    color: var(--accent);
+  }
 }
 .group-title svg:first-child {
   color: var(--accent);
@@ -116,20 +133,31 @@
   width: 15px;
   border-radius: 50%;
 }
-.help span {
+.help[aria-describedby] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--soft);
+}
+.help [role="tooltip"] {
   position: absolute;
   top: 100%;
   left: 0;
   right: 0;
   z-index: 1;
-  padding: 9px;
-  background: var(--ink);
-  color: var(--card);
-  border-radius: 7px;
+  padding: 5px 10px;
+  background: #23202c;
+  color: #f0ebf7;
+  border: 1px solid #827096;
+  border-radius: 9px;
+  box-shadow:
+    0 5px 16px #100b1b38,
+    0 1px 3px #100b1b24;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
   text-align: left;
   font-size: 12px;
   font-weight: 450;
-  line-height: 1.45;
+  line-height: 1.35;
   max-height: 110px;
   overflow: auto;
 }
@@ -204,7 +232,7 @@
     padding-left: 0;
   }
   .groups {
-    padding: 0 10px;
+    --inset: 10px;
   }
 }
 @media (max-height: 480px) {

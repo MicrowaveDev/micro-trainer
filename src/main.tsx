@@ -602,7 +602,7 @@ function App() {
       };
     if (!cfg.root.trim())
       return {
-        message: "Choose an interview folder",
+        message: "Choose a recording folder",
         group: "audio",
         target: "#folder",
       };
@@ -808,7 +808,7 @@ function App() {
                   )}
                   <Location
                     folder
-                    label="Save to"
+                    label="Recording folder"
                     id="folder"
                     path={cfg.root}
                     hint="Both audio tracks are saved here."
@@ -1141,17 +1141,6 @@ function App() {
                     ))}
                 </div>
                 <div className="permissions">
-                  <div className="destination">
-                    {cfg.mode === "device"
-                      ? "Save all system audio + mic to"
-                      : "Save both tracks to"}{" "}
-                    <button
-                      title={cfg.root}
-                      onClick={() => configure("audio", "#folder")}
-                    >
-                      <span>{cfg.root || "Choose a folder"}</span> ↗
-                    </button>
-                  </div>
                   {gpt && !!apiKey.trim() && (
                     <small>
                       <b>GPT enabled.</b> Unmatched questions can go to OpenAI
@@ -1167,7 +1156,9 @@ function App() {
                           set({ ...cfg, consent: e.target.checked })
                         }
                       />{" "}
-                      <span>Everyone agrees to recording and assistance.</span>
+                      <span>
+                        All agree to recording (system + mic) and assistance.
+                      </span>
                     </label>
                   )}
                   {cfg.provider === "connected" && (

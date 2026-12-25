@@ -110,7 +110,9 @@ try {
     );
     await page.screenshot({ path: ".local/" + name + ".png" });
   };
-  await page.getByText("/temporary/Micro Trainer/Interviews").waitFor();
+  await page.waitForFunction(
+    () => window.recoveryRoot === "/temporary/Micro Trainer/Interviews",
+  );
   await page.evaluate(() => document.fonts.ready);
   const checkContrast = async () => {
     const ratios = await page.evaluate(() => {
@@ -149,9 +151,13 @@ try {
   await checkContrast();
   const checkRecordingConsent = async () => {
     assert.equal(await page.getByText(/may sync via/).count(), 0);
+    assert.equal(
+      await page.getByText("/temporary/Micro Trainer/Interviews").count(),
+      0,
+    );
     assert.match(
-      await page.locator(".destination").innerText(),
-      /all system audio \+ mic/,
+      await page.locator(".recording-consent").innerText(),
+      /system \+ mic/,
     );
     assert(
       await page
@@ -175,11 +181,42 @@ try {
   await page.locator("html[data-theme=dark]").waitFor();
   await checkContrast();
   await shot("setup-dark");
+  const checkTabHover = async (width) => {
+    const tabPositions = () =>
+      page
+        .locator("nav > button")
+        .evaluateAll((rows) =>
+          rows.map((el) => [el.offsetLeft, el.offsetWidth]),
+        );
+    const before = await tabPositions();
+    for (const name of ["All Q&A", "Live"]) {
+      const tab = button(name);
+      await tab.hover();
+      assert(
+        await tab.evaluate((el) => {
+          const hover = getComputedStyle(el, "::before");
+          return (
+            parseFloat(hover.left) < 0 &&
+            parseFloat(hover.right) < 0 &&
+            hover.backgroundColor !== "rgba(0, 0, 0, 0)"
+          );
+        }),
+      );
+      assert.deepEqual(await tabPositions(), before);
+      await shot(
+        "hover-" + (name === "Live" ? "live" : "library") + "-" + width,
+      );
+    }
+    await page.mouse.move(1, 1);
+  };
+  await button("All Q&A").click();
+  await checkTabHover(440);
+  await button("Live").click();
   await page.emulateMedia({ colorScheme: "light" });
   await page.locator("html[data-theme=light]").waitFor();
   assert.equal(await toggle.textContent(), "Start without transcription");
   assert(await toggle.isDisabled());
-  assert(!(await page.getByLabel(/Everyone agrees/).isChecked()));
+  assert(!(await page.getByLabel(/All agree/).isChecked()));
   assert.deepEqual(await page.evaluate(() => window.commands), [
     "init",
     "recover",
@@ -241,6 +278,7 @@ try {
   await page.setViewportSize({ width: 360, height: 460 });
   await fits();
   await shot("narrow");
+  await checkTabHover(360);
   await choose("Company, role or topic", /All topics/);
   await choose("Audio input", /System audio/);
   assert.equal(await indicator.count(), 0);
@@ -284,14 +322,85 @@ try {
       await page.locator("html[data-theme=" + colorScheme + "]").waitFor();
       await fits();
       await shot("settings-" + colorScheme + "-" + width);
-      await expand("speech");
+      assert(
+        await page.locator(".groups").evaluate((card) => {
+          const bounds = card.getBoundingClientRect();
+          return Array.from(card.querySelectorAll(".group-title")).every(
+            (row) => {
+              const box = row.getBoundingClientRect();
+              return (
+                box.left === bounds.left + card.clientLeft &&
+                box.width === card.clientWidth
+              );
+            },
+          );
+        }),
+      );
+      await button("Done").focus();
+      await page.keyboard.press("Tab");
+      await section("appearance").hover();
+      assert(
+        await page.locator(".groups").evaluate((card) => {
+          const painted = Array.from(
+            card.querySelectorAll(".group-title"),
+          ).filter(
+            (row) =>
+              getComputedStyle(row).backgroundColor !== "rgba(0, 0, 0, 0)",
+          );
+          if (painted.length !== 1 || !painted[0].matches(":hover"))
+            return false;
+          const style = getComputedStyle(painted[0]);
+          return (
+            style.backgroundClip === "padding-box" &&
+            parseFloat(style.borderWidth) > 0
+          );
+        }),
+      );
+      await shot("last-row-" + colorScheme + "-" + width);
       await page.mouse.move(1, 1);
+      await button("Done").focus();
+      await page.keyboard.press("Tab");
+      assert(
+        await section("speech").evaluate((el) => {
+          const style = getComputedStyle(el);
+          return (
+            el.matches(":focus-visible") &&
+            style.outlineStyle === "none" &&
+            style.backgroundColor !== "rgba(0, 0, 0, 0)"
+          );
+        }),
+      );
+      await page.keyboard.press("Enter");
+      assert.equal(
+        await section("speech").getAttribute("aria-expanded"),
+        "true",
+      );
+      await fits();
       assert(
         await page
           .locator(".settings")
           .evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
       );
       await shot("speech-" + colorScheme + "-" + width);
+      await button("Speech model details").hover();
+      const tip = page.getByRole("tooltip");
+      await tip.waitFor();
+      assert(
+        await tip.evaluate((el) => {
+          const style = getComputedStyle(el);
+          const box = el.getBoundingClientRect();
+          const rgb = style.backgroundColor.match(/\d+/g).map(Number);
+          return (
+            rgb.slice(0, 3).every((channel) => channel < 80) &&
+            style.borderTopStyle === "solid" &&
+            box.left >= 0 &&
+            box.right <= innerWidth &&
+            box.bottom <= innerHeight
+          );
+        }),
+      );
+      await shot("hint-" + colorScheme + "-" + width);
+      await page.keyboard.press("Escape");
       await section("speech").click();
     }
   }
@@ -302,7 +411,7 @@ try {
   await button("Done").click();
   await button("All Q&A").click();
   await button("Review permissions").click();
-  const consent = page.getByLabel(/Everyone agrees/);
+  const consent = page.getByLabel(/All agree/);
   await consent.check();
   assert(await toggle.isEnabled());
   await shot("manual");
@@ -319,8 +428,15 @@ try {
   await help.click();
   await page.getByRole("tooltip").waitFor();
   await page.keyboard.press("Escape");
-  await selectPath("Choose file · Speech model", "/mock/model.bin");
+  const longModelPath = "/mock/" + "long-folder".repeat(12) + "/model.bin";
+  await selectPath("Choose file · Speech model", longModelPath);
   await selectPath("Change · Speech model", null);
+  await help.hover();
+  const pathTip = page.getByRole("tooltip");
+  await pathTip.waitFor();
+  assert((await pathTip.textContent()).includes(longModelPath));
+  assert(await pathTip.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await page.keyboard.press("Escape");
   await page.getByText("model.bin", { exact: true }).waitFor();
   await button("Clear files").click();
   await selectPath("Choose file · Speech model", "/mock/model.bin");
@@ -386,7 +502,9 @@ try {
   assert(await toggle.isDisabled());
   await page.evaluate(() => (location.hash = "demo"));
   await page.reload();
-  await page.getByText("/temporary/Micro Trainer/Interviews").waitFor();
+  await page.waitForFunction(
+    () => window.recoveryRoot === "/temporary/Micro Trainer/Interviews",
+  );
   assert.equal(await toggle.textContent(), "Start demo");
   assert(await toggle.isEnabled());
   assert.deepEqual(await page.evaluate(() => window.commands), [
@@ -510,8 +628,15 @@ try {
   assert.equal(await library.locator("details[open]").count(), 1);
   assert.equal(await library.evaluate((el) => el.scrollTop), 180);
   await toggle.click();
-  await page.getByRole("link").waitFor();
+  const savedFolder = page.getByRole("link", {
+    name: "/temporary/Interviews/example",
+    exact: true,
+  });
+  await savedFolder.waitFor();
+  assert(!(await page.evaluate(() => window.commands.includes("open"))));
   await shot("saved");
+  await savedFolder.click();
+  assert(await page.evaluate(() => window.commands.includes("open")));
   await button("New session").click();
   await button("Settings").click();
   await expand("assistance");
@@ -651,14 +776,17 @@ try {
   });
   await toggle.click();
   await page.getByText(/Disk full/).waitFor();
+  await savedFolder.waitFor();
   // Simulate an interrupted capture with mock IPC only.
   await page.evaluate(() => (location.hash = ""));
   await page.reload();
-  await page.getByText("/temporary/Micro Trainer/Interviews").waitFor();
+  await page.waitForFunction(
+    () => window.recoveryRoot === "/temporary/Micro Trainer/Interviews",
+  );
   const archive = "/temporary/Custom archive";
   await button("Settings").click();
   await expand("audio");
-  await selectPath("Change · Save to", archive, true);
+  await selectPath("Change · Recording folder", archive, true);
   assert.equal(await page.evaluate(() => window.recoveryRoot), archive);
   await expand("assistance");
   await gpt.click();
@@ -686,7 +814,8 @@ try {
     interviews: archive,
   });
   await page.reload();
-  await page.getByText(archive, { exact: true }).waitFor();
+  await page.waitForFunction((path) => window.recoveryRoot === path, archive);
+  assert.equal(await page.getByText(archive).count(), 0);
   assert.equal(await page.getByText(/may sync via/).count(), 0);
   assert.equal(await page.evaluate(() => window.recoveryRoot), archive);
   assert.deepEqual(await page.evaluate(() => window.commands), [

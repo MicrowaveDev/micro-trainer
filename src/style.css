@@ -63,6 +63,19 @@ h2 {
 }
 nav > button {
   font-size: 13px;
+  position: relative;
+  isolation: isolate;
+}
+/* Extend the hit area without moving the label or the active underline. */
+nav > button::before {
+  content: "";
+  position: absolute;
+  inset: 4px calc(var(--space) / -2);
+  border-radius: 6px;
+  z-index: -1;
+}
+nav > button:hover::before {
+  background: var(--soft);
 }
 * {
   box-sizing: border-box;
@@ -175,7 +188,7 @@ button {
   gap: 6px;
   color: var(--accent);
 }
-button:hover:not(:disabled),
+button:where(:not(nav > button, .group-title)):hover:not(:disabled),
 summary:hover,
 dialog button[aria-pressed="true"],
 details[open],
@@ -647,7 +660,6 @@ input::placeholder {
 }
 
 .permissions label,
-.destination,
 .styles {
   display: flex;
   align-items: center;
@@ -687,6 +699,12 @@ input::placeholder {
   padding-top: 9px;
   flex: none;
 }
+.permissions:empty {
+  display: none;
+}
+.permissions > label:first-child {
+  margin-top: 0;
+}
 .permissions .recording-consent {
   color: var(--body);
   font-size: clamp(12px, 3.2vw, 13px);
@@ -704,19 +722,6 @@ input::placeholder {
 .permissions small,
 .readiness small {
   display: block;
-}
-.destination {
-  color: var(--muted);
-  font-size: 13px;
-  white-space: nowrap;
-  gap: 5px;
-}
-.destination button {
-  min-height: 25px;
-}
-.destination span {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .setup > .primary {
   width: 100%;
