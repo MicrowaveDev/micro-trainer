@@ -1,0 +1,40 @@
+name: Desktop
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev
+      - run: rustup default stable
+      - run: npm ci
+      - run: npm run build
+      - if: runner.os == 'Linux'
+        run: |
+          npx playwright install --with-deps chromium
+          npm test
+      - shell: bash
+        run: |
+          for name in archive audio memora-client transcription; do
+            cargo test --locked --manifest-path crates/$name/Cargo.toml
+          done
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+          cargo build --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
+      - if: runner.os == 'macOS'
+        run: cargo build --locked --manifest-path src-tauri/Cargo.toml --features whisper,custom-protocol

@@ -1,0 +1,241 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod session;
+use mt_memora_client::{Card, Client};
+use serde_json::{json, Value};
+use session::*;
+use std::{
+    path::PathBuf,
+    sync::{atomic::Ordering, Arc, Mutex},
+};
+use tauri::{Manager, State};
+type Store = Mutex<Hub>;
+#[tauri::command]
+fn init(app: tauri::AppHandle) -> Value {
+    #[cfg(debug_assertions)]
+    if let Some(probe) = app.try_state::<ReplayProbe>() {
+        return probe.0.clone();
+    }
+    let root = app
+        .path()
+        .document_dir()
+        .ok()
+        .map(|p| p.join("Micro Trainer/Interviews"));
+    json!({"root":root,"cards":*fixture().cards,"speech":cfg!(feature="whisper")})
+}
+#[tauri::command]
+fn recover(root: PathBuf) -> Result<Vec<(PathBuf, String)>, String> {
+    mt_archive::recover(&root).map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn devices() -> Result<Vec<String>, String> {
+    mt_audio::microphones()
+}
+#[tauri::command]
+fn pin(window: tauri::Window, on: bool) -> Result<(), String> {
+    window.set_always_on_top(on).map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn load(
+    store: State<'_, Store>,
+    origin: String,
+    password: String,
+    token: String,
+    import: Option<String>,
+) -> Result<Vec<Card>, String> {
+    let lib = tauri::async_runtime::spawn_blocking(move || -> Result<Library, String> {
+        if let Some(data) = import {
+            let cards: Vec<Card> = serde_json::from_str(&data).map_err(|_| "Invalid card JSON")?;
+            let mut seen = std::collections::HashSet::new();
+            if cards.iter().any(|c| {
+                c.document_key.is_empty()
+                    || c.block_key.is_empty()
+                    || c.question.trim().is_empty()
+                    || !seen.insert((&c.document_key, &c.block_key))
+            }) {
+                return Err("Missing or duplicate card keys".into());
+            }
+            return Ok(Library {
+                cards: Arc::new(cards),
+                client: None,
+            });
+        }
+        let client = Client::login(&origin, &password, &token).map_err(|e| e.to_string())?;
+        let cards = client.library().map_err(|e| e.to_string())?;
+        Ok(Library {
+            client: Some(client),
+            cards: Arc::new(cards),
+        })
+    })
+    .await
+    .map_err(|_| "Loading failed")??;
+    let cards = (*lib.cards).clone();
+    let mut hub = store.lock().unwrap();
+    if hub.busy() {
+        return Err("Session active".into());
+    }
+    hub.library = Some(lib);
+    Ok(cards)
+}
+#[tauri::command]
+fn start(store: State<Store>, options: Options) -> Result<String, String> {
+    store.lock().unwrap().start(options)
+}
+#[tauri::command]
+fn snapshot(store: State<Store>) -> Value {
+    store
+        .lock()
+        .unwrap()
+        .active
+        .as_ref()
+        .map(|h| h.snapshot.lock().unwrap().clone())
+        .unwrap_or_default()
+}
+#[tauri::command]
+fn control(
+    store: State<Store>,
+    session: String,
+    action: String,
+    data: Value,
+) -> Result<(), String> {
+    let hub = store.lock().unwrap();
+    let h = hub
+        .active
+        .as_ref()
+        .filter(|h| h.id == session)
+        .ok_or("Session expired")?;
+    let cmd = match action.as_str() {
+        "stop" => {
+            hub.stop();
+            return Ok(());
+        }
+        "ask" => Command::Ask(
+            data.as_str()
+                .unwrap_or_default()
+                .trim()
+                .chars()
+                .take(2000)
+                .collect(),
+        ),
+        "shown" => Command::Shown(
+            data["turnId"].as_str().unwrap_or_default().to_string(),
+            data["revision"].as_u64().unwrap_or_default() as u32,
+            data["index"].as_u64().unwrap_or_default() as usize,
+        ),
+        "open" => {
+            let s = h.snapshot.lock().unwrap();
+            if !matches!(s["status"].as_str(), Some("Saved" | "Partial")) {
+                return Err("Archive unavailable".into());
+            }
+            let bin = if cfg!(target_os = "macos") {
+                "open"
+            } else if cfg!(target_os = "windows") {
+                "explorer"
+            } else {
+                "xdg-open"
+            };
+            return std::process::Command::new(bin)
+                .arg(s["path"].as_str().ok_or("No path")?)
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| e.to_string());
+        }
+        _ => return Err("Unknown command".into()),
+    };
+    h.commands.send(cmd).map_err(|_| "Session ended".into())
+}
+fn main() {
+    tauri::Builder::default()
+        .manage(Store::default())
+        .setup(|app| {
+            #[cfg(debug_assertions)]
+            if std::env::args().nth(1).as_deref() == Some("--synthetic-replay") {
+                probe(app)?;
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            init, recover, devices, pin, load, start, snapshot, control
+        ])
+        .on_window_event(|w, e| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+                let store = w.state::<Store>();
+                let hub = store.lock().unwrap();
+                if hub.busy() {
+                    api.prevent_close();
+                    hub.stop();
+                    let done = hub.active.as_ref().unwrap().done.clone();
+                    let window = w.clone();
+                    std::thread::spawn(move || {
+                        while !done.load(Ordering::SeqCst) {
+                            std::thread::sleep(std::time::Duration::from_millis(30))
+                        }
+                        let _ = window.destroy();
+                    });
+                }
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("Desktop startup failed")
+}
+
+// Debug-only integration probe. Neither device capture nor real credentials are accepted.
+#[cfg(debug_assertions)]
+struct ReplayProbe(Value);
+#[cfg(debug_assertions)]
+fn probe(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = std::env::args().skip(2);
+    let dir = PathBuf::from(args.next().ok_or("Missing fixture directory")?).canonicalize()?;
+    let root = dir.join("runs");
+    let model = dir.join(args.next().ok_or("Missing model")?);
+    let mut lib = fixture();
+    if let Some(origin) = args.next() {
+        if !origin.starts_with("https://127.0.0.1:") {
+            return Err("Expected loopback".into());
+        }
+        let credentials: Value = serde_json::from_reader(std::io::stdin())?;
+        let client = Client::login_with_ca(
+            &origin,
+            credentials["password"].as_str().unwrap(),
+            credentials["search"].as_str().unwrap(),
+            &std::fs::read("ca.pem")?,
+        )?;
+        let cards = client.library()?;
+        if cards.len() != 52 {
+            return Err("Expected isolated corpus".into());
+        }
+        lib = Library {
+            cards: Arc::new(cards),
+            client: Some(client),
+        }
+    }
+    let provider = if lib.client.is_some() {
+        "connected"
+    } else {
+        "fixture"
+    };
+    let store = app.state::<Store>();
+    let mut hub = store.lock().unwrap();
+    let cards = lib.cards.clone();
+    hub.library = Some(lib);
+    let opts = serde_json::from_value(
+        json!({"mode":"replay","replay":dir.join("replay"),"root":root,"provider":provider,"allow":true,"model":model,"silero":dir.join("silero.bin")}),
+    )?;
+    let id = hub.start(opts)?;
+    app.manage(ReplayProbe(
+        json!({"root":root,"cards":*cards,"speech":true,"probe":id,"provider":provider}),
+    ));
+    let h = hub.active.as_ref().unwrap();
+    let done = h.done.clone();
+    let state = h.snapshot.clone();
+    let app = app.handle().clone();
+    std::thread::spawn(move || {
+        while !done.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(100))
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let s = state.lock().unwrap();
+        println!("Replay {} {}", s["status"], s["path"]);
+        app.exit(if s["status"] == "Saved" { 0 } else { 1 });
+    });
+    Ok(())
+}

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { buildApp } from './src/app.ts';
 import { loadEnv } from './src/config/env.ts';
 
-const [, , fixtures, binary] = process.argv;
+const [, , fixtures, binary, speechDir, model, desktop] = process.argv;
 const cards = JSON.parse(file(fixtures + '/cards.json'));
 const cases = JSON.parse(file(fixtures + '/cases.json'));
 let expectedQueries = cases.reduce((n, c) => n + c.queries, 0);
@@ -110,6 +110,14 @@ async function compare(tls) {
     if (tls) {
       assert.equal(pageCount, Math.ceil(cards.length / 50));
       assert.equal(queryCount, expectedQueries);
+      if (speechDir) {
+        const probe = spawn('/usr/bin/time', ['-l', desktop, '--synthetic-replay', speechDir, model, origin],
+          {stdio: ['pipe', 'inherit', 'inherit']});
+        probe.stdin.end(JSON.stringify({password, search}));
+        const [code] = await once(probe, 'close');
+        assert.equal(code, 0);
+        console.log('Desktop search requests', queryCount - expectedQueries);
+      }
     }
   } finally {
     server.close();

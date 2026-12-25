@@ -20,7 +20,7 @@ cp experiments/search/server.mjs "$scratch/"
 if [[ -n ${3:-} ]]; then cp "$3" "$scratch/replay.jsonl"; fi
 cargo build --manifest-path crates/memora-client/Cargo.toml --example compare
 target=$(cargo metadata --format-version 1 --no-deps --manifest-path crates/memora-client/Cargo.toml | node -pe 'JSON.parse(require("fs").readFileSync(0)).target_directory')
-env -i LC_ALL=C HOME="$HOME" PATH="$PATH" bash -eu -o pipefail -s -- "$scratch" "$contracts" "$target/debug/examples/compare" <<'ISOLATED'
+env -i LC_ALL=C HOME="$HOME" PATH="$PATH" bash -eu -o pipefail -s -- "$scratch" "$contracts" "$target/debug/examples/compare" "${4:-}" "${5:-tiny.bin}" "$root/src-tauri/target/debug/micro-trainer" <<'ISOLATED'
 cd "$1"
 pnpm install --offline --frozen-lockfile >/dev/null
 DATABASE_URL=postgresql://unused@127.0.0.1:1/db pnpm prisma:generate >/dev/null
@@ -33,5 +33,5 @@ pg_ctl -D pg -l pg.log -o "-h '' -k '$PWD'" -w start >/dev/null
 for file in prisma/migrations/*/migration.sql; do
   psql -X -v ON_ERROR_STOP=1 -U trainer -h "$PWD" -d postgres -f "$file" >/dev/null
 done
-node --import tsx server.mjs "$2" "$3"
+node --import tsx server.mjs "$2" "$3" "$4" "$5" "$6"
 ISOLATED
