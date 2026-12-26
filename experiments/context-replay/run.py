@@ -40,20 +40,62 @@ def retrieve(proc, text):
     return json.loads(proc.stdout.readline())
 
 
-def select(proc, cards, mode, jobs, log):
+def model_files(directory):
+    files = sorted(p for p in directory.iterdir()
+                   if p.suffix in {".json", ".txt", ".safetensors", ".model"})
+    if not any(p.suffix == ".safetensors" for p in files):
+        raise ValueError("Missing local model weights")
+    return files
+
+
+def verify_tracks(fixture, archive):
+    for channel in ("Call", "Mic"):
+        with wave.open(str(fixture / "replay" / (channel + ".wav"))) as source, \
+                wave.open(str(archive / (channel.lower() + ".wav"))) as saved:
+            if source.getparams() != saved.getparams() or not saved.getnframes():
+                raise RuntimeError(f"Incomplete replay of {channel}")
+            remaining = source.getnframes()
+            while remaining:
+                n = min(remaining, 65536)
+                chunk = source.readframes(n)
+                if len(chunk) != n * 2 or chunk != saved.readframes(n):
+                    raise RuntimeError(f"PCM mismatch on {channel}")
+                remaining -= n
+
+
+def verify_run(d, log, events):
+    prefix = 'Replay "Saved" '
+    paths = [json.loads(line[len(prefix):]) for line in log.read_text().splitlines()
+             if line.startswith(prefix)]
+    if len(paths) != 1 or Path(paths[0]).resolve().parent != (d / "runs").resolve():
+        raise RuntimeError("Missing native archive")
+    verify_tracks(d, Path(paths[0]))
+    if not any(x["event"] == "view" for x in events):
+        raise RuntimeError("No WebView telemetry")
+    if any(x.get("status") == "show" for x in events) and not any(
+            x["event"] == "shown" for x in events):
+        raise RuntimeError("No display acknowledgements for selector decisions")
+
+
+def select(proc, cards, mode, jobs, log, stopped):
     import llm
     if proc.stdout.readline().strip() != "ready":
         raise RuntimeError("Could not initialize E5")
     llm.generate(prompt("What is a cache?", [], cards[:5]), max_tokens=8)
+
     def process(app):
-        while True:
-            job = jobs.get()
-            if job is None:
-                return
-            t, previous, received = job
+        while not stopped.is_set():
+            try:
+                t, previous, received = jobs.get(timeout=0.1)
+            except queue.Empty:
+                continue
             started = time.monotonic()
+            if started - received >= 2:
+                continue
             indices = retrieve(proc, t["text"])
             retrieved = time.monotonic()
+            if stopped.is_set() or retrieved - received >= 2:
+                continue
             context = previous if mode == "C" else []
             choice = llm.generate(prompt(t["text"], context, [cards[i] for i in indices]), max_tokens=8)
             finished = time.monotonic()
@@ -85,17 +127,23 @@ def run(args):
     if args.mode != "A":
         inputs.extend([args.stream, args.runtime / "ort.dylib", args.runtime / "e5/onnx/model_quantized.onnx",
                        args.runtime / "e5/tokenizer.json", args.model / "llm.py"])
-    duration = None
+    hashes = {p.name: digest(p) for p in inputs}
+    if args.mode != "A":
+        hashes.update({"qwen/" + p.name: digest(p) for p in model_files(args.model / "model")})
+    frames = None
     for channel in ("Call", "Mic"):
-        inputs.append(d/"replay"/(channel+".wav"))
-        with wave.open(str(inputs[-1])) as f:
+        track = d / "replay" / (channel + ".wav")
+        hashes[track.name] = digest(track)
+        with wave.open(str(track)) as f:
             if (f.getnchannels(), f.getframerate(), f.getsampwidth()) != (1,16000,2):
                 raise ValueError("Expected mono PCM16 at 16 kHz")
-            if duration is not None and f.getnframes() != duration * 16000:
+            if frames is not None and f.getnframes() != frames:
                 raise ValueError("Track length mismatch")
-            duration = f.getnframes()/16000
+            frames = f.getnframes()
+    duration = frames / 16000
     (out/"config.json").write_text(json.dumps(dict(mode=args.mode, duration=duration,
-        hashes={p.name:digest(p) for p in inputs}, maxTokens=8, temperature=0), indent=2))
+        hashes=hashes, maxTokens=8, temperature=0), indent=2))
+    stopped = threading.Event()
     jobs = queue.Queue(maxsize=4)
     turns = []
     worker = None
@@ -109,7 +157,7 @@ def run(args):
                 proc = subprocess.Popen([args.stream, r/"ort.dylib", r/"e5", d/"cards.json"],
                                         stdin=-1, stdout=-1, stderr=log, text=True)
                 signal.alarm(120)
-                worker = select(proc, cards, args.mode, jobs, choices)
+                worker = select(proc, cards, args.mode, jobs, choices, stopped)
                 signal.alarm(0)
             app = subprocess.Popen([args.app, "--synthetic-replay", d, "whisper.bin",
                                     "--selector" if worker else "--baseline"],
@@ -146,13 +194,17 @@ def run(args):
             code = app.wait(timeout=5)
             watchdog.cancel()
             if worker:
-                jobs.put_nowait(None)
+                stopped.set()
                 thread.join(5)
                 if not completed.is_set():
                     raise RuntimeError("Selector failed or timed out")
             if code:
                 raise RuntimeError("Native replay failed")
+            log.flush()
+            verify_run(d, out / "native.log", [json.loads(line) for line in
+                       (out / "events.jsonl").read_text().splitlines()])
         finally:
+            stopped.set()
             for child in (app, proc):
                 if child and child.poll() is None:
                     child.kill()
