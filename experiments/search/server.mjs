@@ -10,7 +10,8 @@ import { buildApp } from './src/app.ts';
 import { loadEnv } from './src/config/env.ts';
 
 const [, , fixtures, binary, speechDir, model, desktop] = process.argv;
-const filtered = process.env.MT_SEARCH_REPLAY === "filtered";
+const prepared = process.env.MT_SEARCH_REPLAY === "prepared";
+const filtered = prepared || process.env.MT_SEARCH_REPLAY === "filtered";
 const cards = JSON.parse(file(fixtures + '/cards.json'));
 const cases = JSON.parse(file(fixtures + '/cases.json'));
 let expectedQueries = cases.reduce((n, c) => n + c.queries, 0);
@@ -59,9 +60,12 @@ async function proxy(req, res) {
     assert.equal(req.headers.cookie, undefined);
     const payload = JSON.parse(body);
     assert.equal(typeof payload.query, 'string');
-    assert.deepEqual(payload, filtered
+    const expected = filtered
       ? {query: payload.query, type: 'questions_answers', answeredOnly: true}
-      : {query: payload.query});
+      : {query: payload.query};
+    // The second probe opts in. Neither previous revision accepts tags.
+    if (prepared && queryCount === 1) expected.preferredTags = ['company:fern'];
+    assert.deepEqual(payload, expected);
     queryCount++;
   } else {
     assert.equal(req.headers.authorization, undefined);
@@ -130,27 +134,33 @@ async function compare(tls) {
     if (tls) {
       for (const [key, items] of Object.entries(Object.groupBy(cards, card => card.documentKey))) {
         const document = {key, title: key, type: 'questions_answers',
-          blocks: items.map(c => ({key: c.blockKey, title: c.question, body: c.answer || c.question, keywords: c.tags}))};
+          blocks: items.map(c => ({key: c.blockKey, title: c.question, body: c.answer || c.question, keywords: c.tags,
+            ...(prepared && {senior: c.senior, example: c.example})}))};
         const response = await app.inject({method:'PUT', url:'/api/materials/' + key,
           headers: {authorization: 'Bearer ' + admin}, payload: {document, expectedRevision: 0}});
         assert.equal(response.statusCode, 200);
+        if (prepared) {
+          const repeat = await app.inject({method:'PUT', url:'/api/materials/' + key,
+            headers: {authorization: 'Bearer ' + admin}, payload: {document, expectedRevision: 1}});
+          assert.equal(repeat.json().changed, false);
+        }
       }
     }
-    const env = {MT_MEMORA_ANSWERED_ORIGIN: filtered ? origin : 'https://other.invalid'};
+    const env = {MT_SEARCH_REPLAY: process.env.MT_SEARCH_REPLAY, MT_MEMORA_ANSWERED_ORIGIN: filtered ? origin : 'https://other.invalid'};
     const child = spawn(binary, [origin, fixtures], {stdio: ['pipe', 'inherit', 'inherit'], env});
     child.stdin.end(JSON.stringify({password, search}));
     const [exit] = await once(child, 'close');
     assert.equal(exit, 0);
     if (tls) {
       assert.equal(pageCount, Math.ceil(cards.length / 50));
-      assert.equal(queryCount, expectedQueries);
+      assert.equal(queryCount, expectedQueries + 2);
       if (speechDir) {
         const probe = spawn('/usr/bin/time', ['-l', desktop, '--synthetic-replay', speechDir, model, origin],
           {stdio: ['pipe', 'inherit', 'inherit'], env: {...process.env, ...env}});
         probe.stdin.end(JSON.stringify({password, search}));
         const [code] = await once(probe, 'close');
         assert.equal(code, 0);
-        console.log('Desktop search requests', queryCount - expectedQueries);
+        console.log('Desktop search requests', queryCount - expectedQueries - 2);
       }
       if (filtered) await checkPreLimitFilter();
     }

@@ -36,6 +36,9 @@ function hasStyles(v?: Formulations) {
   const texts = fields.map((k) => v?.[k]?.trim().toLowerCase());
   return texts.every(Boolean) && new Set(texts).size === fields.length;
 }
+function hasPreparedVariant(card: Formulations) {
+  return !!(card.senior?.trim() || card.example?.trim());
+}
 type Card = Formulations & {
   translations?: Partial<
     Record<Field, string | { pending?: number; error?: number }>
@@ -169,6 +172,13 @@ function App() {
       update(empty);
     }
   }, [s.status]);
+  const [supportsTags, setSupportsTags] = useState(false);
+  const [sharedCompany, setSharedCompany] = useState("");
+  const canShareCompany =
+    cfg.provider === "connected" &&
+    cfg.allow &&
+    supportsTags &&
+    cfg.tag.startsWith("company:");
   const [remote, loaded] = useState<Card[]>(),
     [devices, list] = useState<string[]>([]),
     [tab, show] = useState(0),
@@ -338,7 +348,14 @@ function App() {
     selectStyle({ ...styles, [styleKey]: next });
   }
   async function generate() {
-    if (!card || !recording || result?.pending || !styleModel) return;
+    if (
+      !card ||
+      hasPreparedVariant(card) ||
+      !recording ||
+      result?.pending ||
+      !styleModel
+    )
+      return;
     const token = generation.current;
     hold(id);
     const store = (entry: LocalResult) => {
@@ -578,6 +595,7 @@ function App() {
             ? { provider: "fixture", language: "en", tag: "", allow: false }
             : {}),
           model: textOnly ? "" : cfg.model.trim(),
+          shareCompany: !trial && canShareCompany && sharedCompany === cfg.tag,
           managedSpeech: !textOnly && speech.managed(cfg),
           silero: textOnly ? "" : cfg.silero.trim(),
           mic: textOnly ? null : cfg.mic || null,
@@ -603,6 +621,7 @@ function App() {
       read("");
       type(trial ? (info?.cards[0]?.question ?? "") : "");
       markTrial(trial ? sessionId : "");
+      setSharedCompany("");
       set((c) => ({ ...c, consent: false, allow: false }));
       if (textOnly)
         requestAnimationFrame(() =>
@@ -621,15 +640,21 @@ function App() {
     wait(true);
     fail("");
     loaded(undefined);
+    setSupportsTags(false);
+    setSharedCompany("");
     setLibraryState("loading");
     try {
-      const dataCards = await invoke<Card[]>("load", {
+      const { cards: dataCards, preferredTags } = await invoke<{
+        cards: Card[];
+        preferredTags: boolean;
+      }>("load", {
         origin: values.get("origin") || "",
         password: values.get("password") || "",
         token: values.get("token") || "",
         import: file ? await file.text() : null,
       });
       loaded(dataCards);
+      setSupportsTags(preferredTags);
       setLibraryState("idle");
       set((c) => ({ ...c, tag: restoredTag(dataCards), allow: false }));
     } catch (e) {
@@ -641,12 +666,14 @@ function App() {
     }
   }
   const tags = React.useMemo(() => topics(cards ?? []), [cards]);
+  const selectedTopic = tags.find((t) => t.value === cfg.tag)?.label;
   const matches = React.useMemo(
     () =>
       cards?.filter(
         (c) =>
           (!cfg.tag || c.tags.includes(cfg.tag)) &&
-          (c.question + " " + c.answer)
+          [c.question, c.answer, c.senior, c.example]
+            .join(" ")
             .toLowerCase()
             .includes(filter.trim().toLowerCase()),
       ) ?? [],
@@ -692,6 +719,7 @@ function App() {
         : "Call + Mic";
   function changeMode(mode: string) {
     if (mode === cfg.mode) return;
+    setSharedCompany("");
     prepare(false);
     set({
       ...cfg,
@@ -709,6 +737,8 @@ function App() {
     if (provider === cfg.provider) return;
     set({ ...cfg, provider, allow: false, tag: "", consent: false });
     loaded(undefined);
+    setSupportsTags(false);
+    setSharedCompany("");
     setLibraryState("idle");
     enableGpt(false);
     changeKey("");
@@ -846,6 +876,7 @@ function App() {
     (cfg.provider === "connected" && !cfg.allow);
   const reason = needsSetup || (needsConsent ? "Review permissions" : "");
   function selectTag(tag: string) {
+    setSharedCompany("");
     set({ ...cfg, tag });
     save("topic", tag);
     search("");
@@ -973,7 +1004,7 @@ function App() {
         </small>
       )}
       <article>{displayed}</article>
-      {card && !styled && styleModel && (
+      {card && !styled && !hasPreparedVariant(card) && styleModel && (
         <>
           <button
             className="generate"
@@ -1616,15 +1647,30 @@ function App() {
                       <input
                         type="checkbox"
                         checked={cfg.allow}
-                        onChange={(e) =>
-                          set({ ...cfg, allow: e.target.checked })
-                        }
+                        onChange={(e) => {
+                          setSharedCompany("");
+                          set({ ...cfg, allow: e.target.checked });
+                        }}
                       />{" "}
                       <span>
                         {typed
                           ? "Send typed questions"
                           : "Send Call and typed questions"}{" "}
                         to Memora, including possible external embeddings.
+                      </span>
+                    </label>
+                  )}
+                  {canShareCompany && (
+                    <label title="Memora gives this company priority only when answers are equally relevant.">
+                      <input
+                        type="checkbox"
+                        checked={sharedCompany === cfg.tag}
+                        onChange={(e) =>
+                          setSharedCompany(e.target.checked ? cfg.tag : "")
+                        }
+                      />
+                      <span>
+                        Share {selectedTopic} with Memora for this session.
                       </span>
                     </label>
                   )}
@@ -1638,7 +1684,7 @@ function App() {
                 <div className="sub">
                   <small title={cfg.tag}>
                     {!direct && cfg.provider !== "off" && (
-                      <>{tags.find((t) => t.value === cfg.tag)?.label} · </>
+                      <>{selectedTopic} · </>
                     )}
                     {(current?.language || cfg.language).toUpperCase()}
                   </small>
@@ -1769,6 +1815,20 @@ function App() {
                       <Icon name="down" />
                     </summary>
                     <article>{c.answer || "Answer not prepared"}</article>
+                    {c.answer && c.senior?.trim() && (
+                      <article>
+                        <strong>Senior</strong>
+                        {"\n"}
+                        {c.senior}
+                      </article>
+                    )}
+                    {c.answer && c.example?.trim() && (
+                      <article>
+                        <strong>Hypothetical example</strong>
+                        {"\n"}
+                        {c.example}
+                      </article>
+                    )}
                   </details>
                 ))}
               </div>

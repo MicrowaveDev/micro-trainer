@@ -69,7 +69,14 @@ try {
           if (cmd === "devices") return ["Synthetic microphone"];
           if (cmd === "load") {
             if (args.import === "bad") throw new Error("Invalid card JSON");
-            return cards;
+            return {
+              cards: cards.map((c, i) =>
+                i
+                  ? c
+                  : { ...c, senior: "Partial details.", example: undefined },
+              ),
+              preferredTags: args.origin === "https://mock.invalid",
+            };
           }
           if (cmd === "recover") {
             window.recoveryRoot = args.root;
@@ -573,7 +580,52 @@ try {
   await button("Done").click();
   await consent.check();
   assert(await toggle.isDisabled());
+  await choose("Company, role or topic", /micro1/i);
+  const companyConsent = page.getByLabel(
+    "Share Micro1 with Memora for this session.",
+  );
+  assert.equal(await companyConsent.count(), 0);
   await page.getByLabel(/Send Call and typed/).check();
+  assert(!(await companyConsent.isChecked()));
+  await companyConsent.check();
+  await fits();
+  await shot("company-consent");
+  const companyLabel = page.locator("label").filter({ has: companyConsent });
+  await companyLabel.hover();
+  assert.match(await companyLabel.getAttribute("title"), /equally relevant/);
+  await button("All Q&A").click();
+  assert.equal(await page.getByTestId("library").locator("details").count(), 1);
+  await page.getByTestId("library").locator("summary").click();
+  await page
+    .getByTestId("library")
+    .getByText(/Partial details/)
+    .waitFor();
+  await choose("Company, role or topic", /All topics/);
+  await choose("Company, role or topic", /micro1/i);
+  await button("Live").click();
+  assert(!(await companyConsent.isChecked()));
+  await companyConsent.check();
+  await toggle.click();
+  await page.getByText("Question 1", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.options.shareCompany), true);
+  assert.equal(await page.evaluate(() => window.options.tag), "company:micro1");
+  await toggle.click();
+  await button("New session").click();
+  await consent.check();
+  await page.getByLabel(/Send Call and typed/).check();
+  assert(!(await companyConsent.isChecked()));
+  await companyConsent.check();
+  await button("Settings").click();
+  await expand("library");
+  await page.locator("[name=origin]").fill("https://legacy.invalid");
+  await page.locator("[name=password]").fill("mock-password");
+  await page.locator("[name=token]").fill("mock-token");
+  await button("Load library").click();
+  await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
+  await button("Done").click();
+  await page.getByLabel(/Send Call and typed/).check();
+  assert.equal(await companyConsent.count(), 0);
+  await choose("Company, role or topic", /All topics/);
   assert(await toggle.isEnabled());
   await choose("Audio input", /Demo/);
   assert.equal(await indicator.textContent(), "Demo");
@@ -613,6 +665,7 @@ try {
     font: "18",
     topic: "",
     language: "ru",
+    interviews: "/temporary/Micro Trainer/Interviews",
   });
   await toggle.click();
   await page.getByText("Question 1", { exact: true }).waitFor();
@@ -707,6 +760,7 @@ try {
       question: cards[0].question,
       tags: ["orbit"],
       answer: "Only one prepared body.",
+      senior: "Partial details.",
     });
     window.frame.sequence++;
     window.shown = [];
@@ -843,6 +897,16 @@ try {
   assert.equal(await page.evaluate(() => window.options.key), "");
   await checkMatch(2, 0);
   assert.equal(await visibleAnswer(), simple);
+  assert.equal(await button("Generate styles").count(), 0);
+  await button("Example").click();
+  await page
+    .locator(".reading")
+    .getByText(/Hypothetical example|Гипотетический пример/)
+    .first()
+    .waitFor();
+  assert(
+    !(await page.evaluate(() => window.commands.includes("local_styles"))),
+  );
   await headings.last().click();
   await button("Senior").click();
   await page.evaluate(() => {
@@ -885,6 +949,18 @@ try {
   await page.waitForTimeout(200);
   await shot("live-dark");
   assert.equal(await button("Simple").count(), 0);
+  await page.evaluate(() => {
+    window.frame.turns[0].cards[0].senior = "Partial details.";
+    window.frame.sequence++;
+  });
+  await button("Generate styles").waitFor({ state: "detached" });
+  assert(
+    !(await page.evaluate(() => window.commands.includes("local_styles"))),
+  );
+  await page.evaluate(() => {
+    delete window.frame.turns[0].cards[0].senior;
+    window.frame.sequence++;
+  });
   await button("Generate styles").click();
   assert.deepEqual(await page.evaluate(() => window.styleArgs), {
     model: "mock-local",
