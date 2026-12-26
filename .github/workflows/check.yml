@@ -38,5 +38,18 @@ jobs:
           done
           cargo test --locked --manifest-path src-tauri/Cargo.toml
           cargo build --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
+      - name: Check portable Whisper dependencies
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          cargo tree --locked --manifest-path src-tauri/Cargo.toml --features whisper -e features > "$RUNNER_TEMP/whisper-tree.txt"
+          grep -F 'whisper-rs v' "$RUNNER_TEMP/whisper-tree.txt"
+          if grep -E 'whisper-rs(-sys)? feature "metal"| (ort|ort-sys|tokenizers) v' "$RUNNER_TEMP/whisper-tree.txt"; then
+            exit 1
+          fi
       - if: runner.os == 'macOS'
-        run: cargo build --locked --manifest-path src-tauri/Cargo.toml --features whisper,custom-protocol
+        run: |
+          cargo test --locked --manifest-path crates/transcription/Cargo.toml --features whisper
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --features whisper-cpu
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --features whisper
+          cargo build --locked --manifest-path src-tauri/Cargo.toml --features whisper,custom-protocol

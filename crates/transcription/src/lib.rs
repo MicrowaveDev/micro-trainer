@@ -4,12 +4,13 @@
 #[cfg(feature = "whisper")]
 mod native;
 #[cfg(feature = "whisper")]
-pub use native::Speech;
+pub use native::{Speech, SpeechBackend};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Turn {
     pub channel: String,
     pub start_ms: u64,
+    pub segment_ms: u64,
     pub end_ms: u64,
     pub text: String,
     pub turn_id: String,
@@ -160,6 +161,7 @@ impl History {
         let mut next = Turn {
             channel: channel.to_owned(),
             start_ms,
+            segment_ms: start_ms,
             end_ms,
             text,
             turn_id: format!("voice-{channel}-{start_ms}"),

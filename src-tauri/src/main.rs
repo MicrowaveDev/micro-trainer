@@ -2,8 +2,14 @@
 #[cfg(debug_assertions)]
 mod context;
 mod display;
+#[cfg(early_live)]
+mod e5;
+#[cfg(early_live)]
+mod early;
 mod fallback;
 mod models;
+#[cfg(early_live)]
+mod prefix;
 use models::*;
 mod language;
 mod session;
@@ -42,7 +48,8 @@ fn init(app: tauri::AppHandle) -> Value {
     json!({
         "root":root,
         "cards":*fixture().cards,
-        "speech":cfg!(feature="whisper"),
+        "speech":cfg!(feature="whisper-cpu"),
+        "earlyAvailable":cfg!(early_live),
         "demo":demo_requested(std::env::args_os())
     })
 }
@@ -178,7 +185,16 @@ fn control(
             if let Some(p) = _app.try_state::<ReplayProbe>().and_then(|r| r.1.clone()) {
                 p.emit(json!({"event":"shown","data":data}));
             }
-            Command::Shown(serde_json::from_value(data).map_err(|_| "Invalid display event")?)
+            let display =
+                serde_json::from_value(data.clone()).map_err(|_| "Invalid display event")?;
+            #[cfg(early_live)]
+            if h.early {
+                return h
+                    .commands
+                    .send(Command::EarlyPaint(data))
+                    .map_err(|_| "Session ended".into());
+            }
+            Command::Shown(display)
         }
         "retryTranslation" if !h.stop.requested() => {
             let attempt = data["attempt"].as_u64().ok_or("Missing attempt")?;
@@ -257,8 +273,17 @@ fn main() {
                 }
             }
         })
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("Desktop startup failed")
+        .run(|_app, _event| {
+            #[cfg(early_live)]
+            if matches!(_event, tauri::RunEvent::Exit) {
+                let hub = _app.state::<Store>();
+                if let Some(handle) = &hub.lock().unwrap().active {
+                    handle.runtime.lock().unwrap().take();
+                };
+            }
+        })
 }
 
 // Debug-only integration probe. Neither device capture nor real credentials are accepted.

@@ -38,6 +38,7 @@ try {
               cards,
               root: "/temporary/Micro Trainer/Interviews",
               speech: true,
+              earlyAvailable: true,
               demo: location.hash === "#demo",
             };
           if (cmd === "speech_files") {
@@ -101,6 +102,8 @@ try {
               window.frame.sequence++;
             };
             if (args.options.mode === "typed") window.frame.status = "Typing";
+            else if (args.options.early && window.prepareEarly)
+              window.frame.status = "Preparing";
             else window.add(1);
             return sessionId;
           }
@@ -123,7 +126,7 @@ try {
           if (cmd === "control" && args.action === "stop") {
             if (window.delayStop)
               await new Promise((resolve) => (window.releaseStop = resolve));
-            if (window.frame.status === "Typing") {
+            if (["Preparing", "Typing"].includes(window.frame.status)) {
               window.frame.status = "Idle";
               window.frame.turns = [];
               window.frame.sequence++;
@@ -1838,6 +1841,197 @@ try {
         await button("Try without recording").waitFor();
       }
   }
+  await page.evaluate(() => {
+    location.hash = "";
+    localStorage.clear();
+    sessionStorage.models = JSON.stringify({
+      model: "/mock/model.bin",
+      silero: "/mock/vad.bin",
+    });
+  });
+  await page.reload();
+  await button("Settings").click();
+  await expand("library");
+  await choose("Library source", "Local JSON");
+  await upload("[]");
+  await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
+  assert.match(await button("Live answers").innerText(), /Standard/);
+  await choose("Live answers", "Early");
+  await button("Done").click();
+  await button("Choose offline E5 pack").click();
+  await selectPath("Choose offline E5 pack", "/mock/runtime", true);
+  await selectPath("Change offline E5 pack", null, true);
+  await page.getByText(/\/mock\/runtime/).waitFor();
+  await page.mouse.move(0, 0);
+  await matrix("early-setup");
+  await choose("Live answers", "Standard");
+  assert.equal(await button("Change offline E5 pack").count(), 0);
+  await choose("Live answers", "Early");
+  await page.setViewportSize({ width: 360, height: 460 });
+  await button("Done").click();
+  await accept();
+  await choose("Interview language", "Русский");
+  assert(await toggle.isDisabled());
+  await choose("Interview language", "English");
+  await page.evaluate(() => (window.rejectStart = true));
+  await toggle.click();
+  await page.getByRole("alert").waitFor();
+  await page.evaluate(() => {
+    window.rejectStart = false;
+    window.prepareEarly = true;
+  });
+  const backend = page.getByTestId("speech-backend");
+  const earlyStatus = async (changes) =>
+    page.evaluate((changes) => {
+      Object.assign(window.frame, changes);
+      window.frame.sequence++;
+    }, changes);
+  await toggle.click();
+  await page.getByText("Preparing Early…").waitFor();
+  await earlyStatus({ speechBackend: "CPU · GPU setup failed" });
+  await backend.filter({ hasText: "GPU setup failed" }).waitFor();
+  await page.mouse.move(0, 0);
+  await matrix("early-preparing");
+  await toggle.click();
+  await backend.waitFor({ state: "hidden" });
+  await toggle.click();
+  await page.getByText("Preparing Early…").waitFor();
+  await earlyStatus({ status: "Failed", error: "Cannot initialize Whisper" });
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "Cannot initialize Whisper" })
+    .waitFor();
+  await toggle.click();
+  await page.getByText("Preparing Early…").waitFor();
+  await earlyStatus({ speechBackend: "Auto" });
+  await backend.filter({ hasText: "Auto" }).waitFor();
+  await page.setViewportSize({ width: 360, height: 460 });
+  await page.evaluate(() => {
+    window.frame.status = "Recording";
+    window.add(1);
+    window.shown = [];
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    });
+    window.frame.liveId = "1";
+    window.frame.turns[0].text = "Long question ".repeat(100);
+    window.frame.turns[0].cards.length = 1;
+    window.frame.turns[0].cards[0].answer = "Pinned answer. ".repeat(200);
+    window.frame.sequence++;
+  });
+  await page.locator("article").filter({ hasText: "Pinned answer" }).waitFor();
+  await page.waitForTimeout(140);
+  assert(!(await page.evaluate(() => window.shown.some((d) => d.following))));
+  await page.evaluate(() => {
+    delete document.visibilityState;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForFunction(() =>
+    window.shown.some((d) => d.following && d.firstLine),
+  );
+  const optionsEarly = await page.evaluate(() => window.options);
+  assert(
+    optionsEarly.early &&
+      !optionsEarly.gpt &&
+      !optionsEarly.translator &&
+      !optionsEarly.key,
+  );
+  assert.equal(optionsEarly.earlyPack, "/mock/runtime");
+  await page.setViewportSize({ width: 360, height: 460 });
+  const earlyReader = page.locator(".reading");
+  await earlyReader.focus();
+  const beforeArrow = await earlyReader.evaluate((e) => e.scrollTop);
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(200);
+  assert((await earlyReader.evaluate((e) => e.scrollTop)) > beforeArrow);
+  await page.keyboard.press("PageDown");
+  await button("Follow live").waitFor();
+  await page.waitForTimeout(300);
+  const position = await earlyReader.evaluate((e) => e.scrollTop);
+  assert(position > 0);
+  const readerBox = await earlyReader.boundingBox();
+  await earlyStatus({ speechBackend: "CPU · Auto decode failed" });
+  await backend.filter({ hasText: "CPU · Auto decode failed" }).waitFor();
+  assert.deepEqual(await earlyReader.boundingBox(), readerBox);
+  await earlyStatus({ earlyWarning: "Early search timed out." });
+  await page.getByRole("alert").waitFor();
+  await earlyStatus({ earlyWarning: null });
+  await page.getByRole("alert").waitFor({ state: "hidden" });
+  assert.match(await backend.innerText(), /CPU/);
+  await page.evaluate(() => {
+    window.frame.liveId = null;
+    window.frame.sequence++;
+  });
+  await page.waitForTimeout(160);
+  assert.match(await earlyReader.innerText(), /Pinned answer/);
+  await page.evaluate(() => {
+    window.add(2);
+    window.frame.liveId = "2";
+  });
+  await button("New question").waitFor();
+  assert.equal(await earlyReader.evaluate((e) => e.scrollTop), position);
+  await fits();
+  await page.mouse.move(0, 0);
+  await matrix("early-held");
+  assert.match(await earlyReader.innerText(), /Pinned answer/);
+  assert.match(await backend.innerText(), /CPU/);
+  assert(await toggle.isEnabled());
+  await button("New question").click();
+  await page.getByText("Question 2", { exact: true }).waitFor();
+  await page.evaluate(() => {
+    window.frame.liveId = null;
+    window.frame.sequence++;
+  });
+  await page.getByText("Listening…", { exact: true }).waitFor();
+  await page.keyboard.press("Alt+ArrowUp");
+  await page.getByText("Question 2", { exact: true }).waitFor();
+  await button("Follow live").click();
+  await page.getByText("Listening…", { exact: true }).waitFor();
+  // Pin after a new publication commits, before the second paint frame.
+  await page.evaluate(() => {
+    const reader = document.querySelector(".reading");
+    const observer = new MutationObserver(() => {
+      if (!reader.textContent.includes("Question 3")) return;
+      observer.disconnect();
+      requestAnimationFrame(() =>
+        reader.dispatchEvent(
+          new PointerEvent("pointerdown", { bubbles: true }),
+        ),
+      );
+    });
+    observer.observe(reader, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+    window.add(3);
+    window.frame.turns.at(-1).cards.length = 1;
+    window.frame.liveId = "3";
+  });
+  await button("Follow live").waitFor();
+  await page.waitForTimeout(150);
+  assert(
+    !(await page.evaluate(() =>
+      window.shown.some((d) => d.turnId === "3" && d.following),
+    )),
+  );
+  await page.evaluate(() => {
+    window.add(4);
+    window.frame.liveId = "4";
+  });
+  await button("New question").waitFor();
+  await button("New question").click();
+  await page.getByText("Question 4", { exact: true }).waitFor();
+  assert.match(await backend.innerText(), /CPU/);
+  await toggle.click();
+  await button("New session").click();
+  await choose("Audio input", /Demo/);
+  await toggle.click();
+  await page.getByLabel("Recording").waitFor();
+  assert.equal(await page.evaluate(() => window.options.early), false);
+  await toggle.click();
+  await button("New session").waitFor();
   const fractional = await browser.newPage({
     viewport: { width: 360, height: 460 },
     deviceScaleFactor: 1.5,
