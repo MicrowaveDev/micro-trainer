@@ -39,6 +39,9 @@ pub struct Options {
     allow: bool,
     #[serde(skip)]
     pub measure: bool,
+    #[cfg(debug_assertions)]
+    #[serde(skip)]
+    pub probe: Option<crate::context::Probe>,
 }
 #[derive(Clone)]
 pub struct Library {
@@ -66,6 +69,8 @@ pub struct Handle {
 pub enum Command {
     Ask(String),
     Shown(Display),
+    #[cfg(debug_assertions)]
+    Decision(Value),
     RetryTranslation(Display, u64),
     Translation(Display, Option<String>),
     Pending(String, u32),
@@ -353,6 +358,10 @@ impl Job {
             return Ok(());
         }
         self.start = Instant::now();
+        #[cfg(debug_assertions)]
+        if let Some(p) = &self.opts.probe {
+            let _ = p.start.set(self.start);
+        }
         self.update(|s| {
             s["status"] = json!("Recording");
             s["path"] = json!(dir)
@@ -583,6 +592,17 @@ impl Job {
         });
     }
     fn commands(&mut self, mut a: Option<&mut Archive>, live: bool) -> Result<(), String> {
+        #[cfg(debug_assertions)]
+        if let Some(p) = &mut self.opts.probe {
+            let ms = self.start.elapsed().as_millis() as u64;
+            if !live
+                || p.pending
+                    .as_ref()
+                    .is_some_and(|t| ms.saturating_sub(t["finalMs"].as_u64().unwrap()) >= 2000)
+            {
+                p.expire(ms, if live { "timeout" } else { "stop" });
+            }
+        }
         while let Ok(cmd) = self.rx.try_recv() {
             match cmd {
                 Command::Speech(Err(e)) => self.reason = Some(e),
@@ -635,6 +655,11 @@ impl Job {
                         .find(|t| t["turnId"] == id && t["revision"] == rev)
                     {
                         t["resolvedMs"] = json!(self.ms());
+                        #[cfg(debug_assertions)]
+                        if let Some(p)=&self.opts.probe {
+                            let keys=match &result { Ok(Reply::Library(cards)) => Some(cards.iter().map(|c|&c.block_key).collect::<Vec<_>>()), _=>None };
+                            p.emit(json!({"event":"baseline","turnId":id,"revision":rev,"keys":keys}));
+                        }
                         match result {
                             Ok(Reply::Generated(answer)) => {
                                 t["result"] = json!("GPT");
@@ -652,6 +677,23 @@ impl Job {
                         }
                     }
                 }),
+                #[cfg(debug_assertions)]
+                Command::Decision(v) => {
+                    let ms = self.ms();
+                    if let Some(p) = self.opts.probe.as_mut().filter(|p| p.select) {
+                        let status = match p.pending.as_mut() {
+                            Some(row) if live && !self.stop.requested() => crate::context::decide(row, &v, &self.lib.cards, ms),
+                            _ => "stale",
+                        };
+                        p.emit(json!({"event":"decision","reply":v,"status":status}));
+                        if status != "stale" {
+                            let row = p.pending.take().unwrap();
+                            if status == "show" {
+                                self.publish(row);
+                            }
+                        }
+                    }
+                }
                 Command::Shown(display) => {
                     let input = display.shown(
                         &mut self.state.lock().unwrap(),
@@ -679,6 +721,16 @@ impl Job {
         }
         Ok(())
     }
+    fn publish(&self, t: Value) {
+        self.update(|s| {
+            let list = s["turns"].as_array_mut().unwrap();
+            if let Some(item) = list.iter_mut().find(|x| x["turnId"] == t["turnId"]) {
+                *item = t
+            } else {
+                list.push(t)
+            }
+        });
+    }
     fn turn(
         &mut self,
         a: Option<&mut Archive>,
@@ -705,6 +757,12 @@ impl Job {
         if t.get("result").is_none() && t["manual"] != true {
             a.ok_or("Unexpected speech")?.turn(&json!({"turnId":t["turnId"],"revision":t["revision"],"channel":t["channel"],"startMs":t["startMs"],"endMs":t["endMs"],"text":t["text"]})).map_err(err)?
         }
+        #[cfg(debug_assertions)]
+        if let Some(p) = &self.opts.probe {
+            p.emit(json!({"event":"speech","turn":t,"query":query,"live":live}));
+        }
+        #[cfg(debug_assertions)]
+        let query = query || self.opts.probe.as_ref().is_some_and(|p| p.select);
         if t["channel"] != "Call" {
             return Ok(());
         }
@@ -741,14 +799,15 @@ impl Job {
         });
         t["cards"] = json!([]);
         t["finalMs"] = json!(self.ms());
-        self.update(|s| {
-            let list = s["turns"].as_array_mut().unwrap();
-            if let Some(item) = list.iter_mut().find(|x| x["turnId"] == id) {
-                *item = t
-            } else {
-                list.push(t)
+        #[cfg(debug_assertions)]
+        if let Some(p) = self.opts.probe.as_mut().filter(|p| p.select) {
+            if live {
+                p.expire(t["finalMs"].as_u64().unwrap(), "superseded");
+                p.pending = Some(t);
             }
-        });
+            return Ok(());
+        }
+        self.publish(t);
         if search || ask_direct {
             let lib = self.lib.clone();
             let tag = self.opts.tag.clone();

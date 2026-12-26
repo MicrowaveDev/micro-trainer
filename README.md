@@ -87,3 +87,5 @@ CI builds desktop binaries on three operating systems. Real device, installer, s
 ### Offline interview replay
 
 Use the [Unix interview-eval guide](docs/interview-eval.md) for private local snapshots, Markdown, prepared questions or normalized dual WAV. This diagnostic never opens the app or provisions models. Run synthetic tests with `cargo test --locked --manifest-path crates/interview-eval/Cargo.toml`. Add `--features whisper` for native builds.
+
+For the opt-in [native Live comparison](experiments/context-replay/README.md), use a Whisper-enabled debug build, isolated WAV fixtures and local inference. Run the synthetic checks before evaluating private inputs.
