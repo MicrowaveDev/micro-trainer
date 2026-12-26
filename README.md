@@ -83,3 +83,7 @@ MT_TEST_TRANSLATOR=qwen2.5:1.5b cargo test --locked --manifest-path src-tauri/Ca
 ```
 
 CI builds desktop binaries on three operating systems. Real device, installer, signing and update acceptance are still open.
+
+### Offline interview replay
+
+Use the [Unix interview-eval guide](docs/interview-eval.md) for private local snapshots, Markdown, prepared questions or normalized dual WAV. This diagnostic never opens the app or provisions models. Run synthetic tests with `cargo test --locked --manifest-path crates/interview-eval/Cargo.toml`. Add `--features whisper` for native builds.

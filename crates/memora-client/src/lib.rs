@@ -1,5 +1,7 @@
 //! Blocking Memora reader. Run on a worker thread, never the audio callback.
 //! An authenticated reader has one immutable HTTPS origin, with no redirects.
+pub mod language;
+
 use reqwest::{
     blocking::{Client as Http, RequestBuilder, Response},
     header::{HeaderValue, COOKIE, LOCATION, ORIGIN, SET_COOKIE},
