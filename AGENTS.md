@@ -15,3 +15,5 @@ The [real speech setup check](README.md#verify) is an ignored, network-dependent
 For the opt-in retrieval experiment in experiments/semantic-search, follow its README. After setup run npm test and node probe.mjs offline from that directory. Keep model files out of Git and report candidate ranking separately from accepted answers.
 
 For the Unix [offline evaluation CLI](docs/interview-eval.md), run `cargo test --locked --manifest-path crates/interview-eval/Cargo.toml`. Keep cases, outputs and model weights outside Git. Use only synthetic inputs in development and CI.
+
+For [contextual Live replay](experiments/context-replay/README.md), run the offline Python and native synthetic checks first. Keep debug pipe logs, model files, private recordings and evaluation results outside Git. Separate WebView display acknowledgements from actual on-screen visibility.

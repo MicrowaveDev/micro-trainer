@@ -88,6 +88,7 @@ type Snapshot = {
 type Init = {
   demo?: boolean;
   probe?: string;
+  measureView?: boolean;
   provider?: string;
   root: string;
   cards: Card[];
@@ -499,6 +500,37 @@ function App() {
       }
     }
     reveal.current = null;
+    // Only the opt-in debug probe observes geometry. Never move the reader.
+    function view() {
+      const article = reader?.querySelector("article");
+      const bounds = reader?.getBoundingClientRect();
+      const rect = article?.getBoundingClientRect();
+      const line = article && parseFloat(getComputedStyle(article).lineHeight);
+      return {
+        visible: document.visibilityState === "visible",
+        focused: document.hasFocus(),
+        following: !held,
+        firstLine: !!(
+          rect && bounds && line && rect.width &&
+          rect.top >= Math.max(0, bounds.top) &&
+          rect.top + line <= Math.min(innerHeight, bounds.bottom)
+        ),
+      };
+    }
+    const observe = () =>
+      void control("probeView", {
+        ...displayEvent,
+        ...view(),
+        hasCard: !!card,
+      });
+    const measuring = info?.measureView && recording;
+    if (measuring) {
+      observe();
+      document.addEventListener("visibilitychange", observe);
+    }
+    const cleanup = () => {
+      if (measuring) document.removeEventListener("visibilitychange", observe);
+    };
     if (recording && !stopping && !tab && card) {
       let frame = requestAnimationFrame(
         () =>
@@ -506,13 +538,18 @@ function App() {
             () =>
               void control("shown", {
                 ...displayEvent,
+                ...(measuring ? view() : {}),
                 translated,
                 ...(rewriting ? { rewrite: displayed } : {}),
               }),
           )),
       );
-      return () => cancelAnimationFrame(frame);
+      return () => {
+        cleanup();
+        cancelAnimationFrame(frame);
+      };
     }
+    return cleanup;
   }, [settings, positionKey, index, tab, recording, stopping, displayed]);
   function chooseMatch(next: number) {
     const target = ranked[next];

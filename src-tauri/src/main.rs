@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(debug_assertions)]
+mod context;
 mod display;
 mod fallback;
 mod models;
@@ -138,6 +140,7 @@ fn snapshot(store: State<Store>) -> Value {
 }
 #[tauri::command]
 fn control(
+    _app: tauri::AppHandle,
     store: State<Store>,
     session: String,
     action: String,
@@ -162,7 +165,19 @@ fn control(
                 .take(2000)
                 .collect(),
         ),
+        #[cfg(debug_assertions)]
+        "probeView" => {
+            if let Some(p) = _app.try_state::<ReplayProbe>().and_then(|r| r.1.clone()) {
+                p.emit(json!({"event":"view","data":data}));
+                return Ok(());
+            }
+            return Err("No replay probe".into());
+        }
         "shown" => {
+            #[cfg(debug_assertions)]
+            if let Some(p) = _app.try_state::<ReplayProbe>().and_then(|r| r.1.clone()) {
+                p.emit(json!({"event":"shown","data":data}));
+            }
             Command::Shown(serde_json::from_value(data).map_err(|_| "Invalid display event")?)
         }
         "retryTranslation" if !h.stop.requested() => {
@@ -201,7 +216,10 @@ fn main() {
         .setup(|_app| {
             #[cfg(debug_assertions)]
             if std::env::args().nth(1).as_deref() == Some("--synthetic-replay") {
-                probe(_app)?;
+                if let Err(error) = probe(_app) {
+                    eprintln!("Replay setup failed: {error}");
+                    _app.handle().exit(1);
+                }
             }
             Ok(())
         })
@@ -245,7 +263,7 @@ fn main() {
 
 // Debug-only integration probe. Neither device capture nor real credentials are accepted.
 #[cfg(debug_assertions)]
-struct ReplayProbe(Value);
+struct ReplayProbe(Value, Option<context::Probe>);
 #[cfg(debug_assertions)]
 fn probe(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(2);
@@ -253,27 +271,54 @@ fn probe(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let root = dir.join("runs");
     let model = dir.join(args.next().ok_or("Missing model")?);
     let mut lib = fixture();
+    let mut experiment = None;
     if let Some(origin) = args.next() {
-        if !origin.starts_with("https://127.0.0.1:") {
-            return Err("Expected loopback".into());
-        }
-        let credentials: Value = serde_json::from_reader(std::io::stdin())?;
-        let client = Client::login_with_ca(
-            &origin,
-            credentials["password"].as_str().unwrap(),
-            credentials["search"].as_str().unwrap(),
-            &std::fs::read("ca.pem")?,
-        )?;
-        let cards = client.library()?;
-        if cards.len() != 52 {
-            return Err("Expected isolated corpus".into());
-        }
-        lib = Library {
-            cards: Arc::new(cards),
-            client: Some(client),
+        if matches!(origin.as_str(), "--baseline" | "--selector") {
+            use std::io::IsTerminal;
+            if std::io::stdout().is_terminal()
+                || std::io::stdin().is_terminal()
+                || std::env::var("MT_REPLAY_PIPE").as_deref() != Ok("1")
+            {
+                return Err("Use the offline replay runner".into());
+            }
+            let cards: Vec<Card> =
+                serde_json::from_reader(std::fs::File::open(dir.join("cards.json"))?)?;
+            let mut keys = std::collections::HashSet::new();
+            if cards.len() < 5
+                || cards.iter().any(|c| {
+                    c.question.trim().is_empty()
+                        || c.answer.trim().is_empty()
+                        || !keys.insert((&c.document_key, &c.block_key))
+                })
+            {
+                return Err("Invalid replay cards".into());
+            }
+            lib.cards = Arc::new(cards);
+            experiment = Some(context::Probe::new(origin == "--selector"));
+        } else {
+            if !origin.starts_with("https://127.0.0.1:") {
+                return Err("Expected loopback".into());
+            }
+            let credentials: Value = serde_json::from_reader(std::io::stdin())?;
+            let client = Client::login_with_ca(
+                &origin,
+                credentials["password"].as_str().unwrap(),
+                credentials["search"].as_str().unwrap(),
+                &std::fs::read("ca.pem")?,
+            )?;
+            let cards = client.library()?;
+            if cards.len() != 52 {
+                return Err("Expected isolated corpus".into());
+            }
+            lib = Library {
+                cards: Arc::new(cards),
+                client: Some(client),
+            }
         }
     }
-    let provider = if lib.client.is_some() {
+    let provider = if experiment.is_some() {
+        "import"
+    } else if lib.client.is_some() {
         "connected"
     } else {
         "fixture"
@@ -287,13 +332,24 @@ fn probe(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     )?;
     opts.measure = true;
     opts.language = std::env::var("MT_TEST_LANGUAGE").unwrap_or_else(|_| "en".into());
-    opts.translator = std::env::var("MT_TEST_TRANSLATOR").unwrap_or_default();
+    opts.probe = experiment.clone();
+    if experiment.is_none() {
+        opts.translator = std::env::var("MT_TEST_TRANSLATOR").unwrap_or_default();
+    }
     if let Some(window) = app.get_webview_window("main") {
         window.set_always_on_top(true)?;
+        if experiment.is_some() {
+            window.show()?;
+            window.set_focus()?;
+        }
     }
     let id = hub.start(opts)?;
+    if let Some(p) = &experiment {
+        p.listen(hub.active.as_ref().unwrap().commands.clone());
+    }
     app.manage(ReplayProbe(
-        json!({"root":root,"cards":*cards,"speech":true,"probe":id,"provider":provider}),
+        json!({"root":root,"cards":*cards,"speech":true,"probe":id,"measureView":experiment.is_some(),"provider":provider}),
+        experiment,
     ));
     let h = hub.active.as_ref().unwrap();
     let done = h.done.clone();
