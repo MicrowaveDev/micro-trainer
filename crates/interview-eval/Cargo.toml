@@ -1,0 +1,23 @@
+[package]
+name = "interview-eval"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+whisper = ["mt-transcription/whisper"]
+
+[dependencies]
+mt-transcription = { path = "../transcription" }
+mt-memora-client = { path = "../memora-client" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+hound = "3"
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev.package.whisper-rs-sys]
+opt-level = 3

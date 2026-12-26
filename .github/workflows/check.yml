@@ -29,6 +29,8 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           npm test
+      - if: runner.os != 'Windows'
+        run: cargo test --locked --manifest-path crates/interview-eval/Cargo.toml
       - shell: bash
         run: |
           for name in archive audio memora-client transcription translation gpt-fallback; do
