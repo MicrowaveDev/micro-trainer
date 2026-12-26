@@ -6,6 +6,7 @@ import "./style.css";
 import "./settings.css";
 import { Section, Switch, Location, Shortcuts, type Group } from "./settings";
 import { Icon, Picker, Tool, choices, topics, elapsed } from "./controls";
+const termsVersion = "1";
 const themes = { system: "System", light: "Light", dark: "Dark" };
 const languages = { auto: "Auto language", en: "English", ru: "Русский" };
 function preference(key: string, fallback: string) {
@@ -35,6 +36,9 @@ type Formulations = { answer: string; senior?: string; example?: string };
 function hasStyles(v?: Formulations) {
   const texts = fields.map((k) => v?.[k]?.trim().toLowerCase());
   return texts.every(Boolean) && new Set(texts).size === fields.length;
+}
+function hasPreparedVariant(card: Formulations) {
+  return !!(card.senior?.trim() || card.example?.trim());
 }
 type Card = Formulations & {
   translations?: Partial<
@@ -136,8 +140,6 @@ function App() {
       silero: "",
       replay: "",
       mic: "",
-      allow: false,
-      consent: false,
       tag: "",
     });
   const [manual, prepare] = useState(false);
@@ -169,6 +171,25 @@ function App() {
       update(empty);
     }
   }, [s.status]);
+  const termsDialog = useRef<HTMLDialogElement>(null);
+  const [accepted, setAccepted] = useState(
+    () => preference("termsVersion", "") === termsVersion,
+  );
+  const [storageNotice, setStorageNotice] = useState("");
+  function acceptTerms(accept: boolean) {
+    setAccepted(accept);
+    setStorageNotice("");
+    try {
+      if (accept) localStorage.setItem("termsVersion", termsVersion);
+      else localStorage.removeItem("termsVersion");
+    } catch {
+      setStorageNotice(
+        accept
+          ? "Storage unavailable. Accepted until the app closes."
+          : "Could not update storage. Check acceptance when you reopen the app.",
+      );
+    }
+  }
   const [remote, loaded] = useState<Card[]>(),
     [devices, list] = useState<string[]>([]),
     [tab, show] = useState(0),
@@ -338,7 +359,14 @@ function App() {
     selectStyle({ ...styles, [styleKey]: next });
   }
   async function generate() {
-    if (!card || !recording || result?.pending || !styleModel) return;
+    if (
+      !card ||
+      hasPreparedVariant(card) ||
+      !recording ||
+      result?.pending ||
+      !styleModel
+    )
+      return;
     const token = generation.current;
     hold(id);
     const store = (entry: LocalResult) => {
@@ -563,6 +591,7 @@ function App() {
     return () => window.removeEventListener("keydown", key);
   });
   async function start(trial = false) {
+    if (!accepted) return;
     const textOnly = trial || typed;
     const useKey = !trial && gpt;
     const mode = trial ? "typed" : cfg.mode;
@@ -573,10 +602,10 @@ function App() {
         options: {
           ...cfg,
           mode,
-          ...(textOnly ? { root: "", consent: false, replay: "" } : {}),
-          ...(trial
-            ? { provider: "fixture", language: "en", tag: "", allow: false }
-            : {}),
+          ...(textOnly ? { root: "", replay: "" } : {}),
+          consent: !trial && mode === "device",
+          allow: !trial && cfg.provider === "connected",
+          ...(trial ? { provider: "fixture", language: "en", tag: "" } : {}),
           model: textOnly ? "" : cfg.model.trim(),
           managedSpeech: !textOnly && speech.managed(cfg),
           silero: textOnly ? "" : cfg.silero.trim(),
@@ -603,7 +632,7 @@ function App() {
       read("");
       type(trial ? (info?.cards[0]?.question ?? "") : "");
       markTrial(trial ? sessionId : "");
-      set((c) => ({ ...c, consent: false, allow: false }));
+
       if (textOnly)
         requestAnimationFrame(() =>
           document.querySelector<HTMLInputElement>(".ask input")?.select(),
@@ -623,15 +652,15 @@ function App() {
     loaded(undefined);
     setLibraryState("loading");
     try {
-      const dataCards = await invoke<Card[]>("load", {
+      const library = await invoke<Card[]>("load", {
         origin: values.get("origin") || "",
         password: values.get("password") || "",
         token: values.get("token") || "",
         import: file ? await file.text() : null,
       });
-      loaded(dataCards);
+      loaded(library);
       setLibraryState("idle");
-      set((c) => ({ ...c, tag: restoredTag(dataCards), allow: false }));
+      set((c) => ({ ...c, tag: restoredTag(library) }));
     } catch (e) {
       setLibraryState("error");
       report(e);
@@ -641,12 +670,14 @@ function App() {
     }
   }
   const tags = React.useMemo(() => topics(cards ?? []), [cards]);
+  const selectedTopic = tags.find((t) => t.value === cfg.tag)?.label;
   const matches = React.useMemo(
     () =>
       cards?.filter(
         (c) =>
           (!cfg.tag || c.tags.includes(cfg.tag)) &&
-          (c.question + " " + c.answer)
+          [c.question, c.answer, c.senior, c.example]
+            .join(" ")
             .toLowerCase()
             .includes(filter.trim().toLowerCase()),
       ) ?? [],
@@ -699,15 +730,13 @@ function App() {
       ...(mode === "typed" && cfg.provider === "off"
         ? { provider: "fixture" }
         : {}),
-      consent: false,
-      allow: false,
     });
     enableGpt(false);
     changeKey("");
   }
   function changeProvider(provider: string) {
     if (provider === cfg.provider) return;
-    set({ ...cfg, provider, allow: false, tag: "", consent: false });
+    set({ ...cfg, provider, tag: "" });
     loaded(undefined);
     setLibraryState("idle");
     enableGpt(false);
@@ -841,10 +870,35 @@ function App() {
   }
   const setup = pendingSetup();
   const needsSetup = info ? setup?.message : "Loading…";
-  const needsConsent =
-    (cfg.mode === "device" && !cfg.consent) ||
-    (cfg.provider === "connected" && !cfg.allow);
-  const reason = needsSetup || (needsConsent ? "Review permissions" : "");
+  const needsConsent = !accepted && !(typed && cfg.provider === "browse");
+  const reason = needsSetup || (needsConsent ? "Review Terms of Use" : "");
+  const termsLink = (
+    <button
+      className="terms-link"
+      aria-haspopup="dialog"
+      onClick={() => termsDialog.current?.showModal()}
+    >
+      Terms of Use
+    </button>
+  );
+  const agreement = (
+    <>
+      {needsConsent && (
+        <div className="agreement">
+          <label>
+            <input
+              type="checkbox"
+              aria-label="Accept Terms of Use"
+              onChange={() => acceptTerms(true)}
+            />
+            I accept the
+          </label>
+          {termsLink}
+        </div>
+      )}
+      {storageNotice && <small>{storageNotice}</small>}
+    </>
+  );
   function selectTag(tag: string) {
     set({ ...cfg, tag });
     save("topic", tag);
@@ -973,7 +1027,7 @@ function App() {
         </small>
       )}
       <article>{displayed}</article>
-      {card && !styled && styleModel && (
+      {card && !styled && !hasPreparedVariant(card) && styleModel && (
         <>
           <button
             className="generate"
@@ -993,7 +1047,7 @@ function App() {
           ? trial
             ? "Press Enter to try the sample or write your own question."
             : direct
-              ? "Only submitted text goes to OpenAI. Charges may apply."
+              ? "Type a question to ask GPT."
               : "Questions stay out of your interview archive."
           : cfg.mode === "demo"
             ? direct
@@ -1010,6 +1064,41 @@ function App() {
       className={settings ? "preferences" : undefined}
       style={{ "--reading": font + "px" } as React.CSSProperties}
     >
+      <dialog className="terms" ref={termsDialog} aria-labelledby="terms-title">
+        <h2 id="terms-title">Terms of Use</h2>
+        <p>
+          <b>Before each recording</b>, get everyone’s permission to record and
+          use assistance. Calls capture system audio and mic.
+        </p>
+        <p>
+          <b>Storage.</b> Your chosen folder may sync recordings and
+          transcripts. Demo and replay save their own tracks. Text mode records
+          nothing.
+        </p>
+        <p>
+          <b>Memora search</b> sends questions to your connected server and
+          includes the selected company tag if supported. Questions may use
+          external embeddings.
+        </p>
+        <p>
+          <b>GPT</b> sends eligible questions to OpenAI. Charges may apply.
+        </p>
+        <p>Accept once on this device. Withdraw in Settings.</p>
+        <div>
+          {accepted && (
+            <button
+              className="withdraw"
+              onClick={() => {
+                acceptTerms(false);
+                termsDialog.current?.close();
+              }}
+            >
+              Withdraw acceptance
+            </button>
+          )}
+          <button onClick={() => termsDialog.current?.close()}>Close</button>
+        </div>
+      </dialog>
       {settings && (
         <header>
           <h1>Settings</h1>
@@ -1093,8 +1182,7 @@ function App() {
                   </div>
                   {typed && (
                     <small>
-                      No audio, permissions or recording files. Type in Live
-                      after Start.
+                      No audio or recording files. Type in Live after Start.
                     </small>
                   )}
                   {cfg.mode === "device" && (
@@ -1108,7 +1196,7 @@ function App() {
                           ...devices.map((d) => ({ label: d, value: d })),
                         ]}
                         value={cfg.mic}
-                        onChange={(mic) => set({ ...cfg, mic, consent: false })}
+                        onChange={(mic) => set({ ...cfg, mic })}
                       >
                         <button
                           disabled={refreshing}
@@ -1225,7 +1313,7 @@ function App() {
                       <small>
                         Load sends credentials to the Memora server.{" "}
                         {cfg.provider === "connected"
-                          ? "Search can send Call and typed questions for external embeddings after consent."
+                          ? "Search sends questions and, if supported, the selected company tag to your connected server. Questions may use external embeddings."
                           : "Browse only. Questions stay on this device."}
                       </small>
                       <form
@@ -1395,7 +1483,10 @@ function App() {
               />
             </Section>
           </div>
-          <Shortcuts />
+          <div className="settings-links">
+            <Shortcuts />
+            {!active && termsLink}
+          </div>
         </section>
       )}
       <div className="workspace" hidden={settings}>
@@ -1425,10 +1516,19 @@ function App() {
               <button
                 className="badge"
                 disabled={busy || !info}
+                title={
+                  cfg.provider === "connected"
+                    ? "Memora search sends questions and the selected company tag if supported. Questions may use external embeddings."
+                    : undefined
+                }
                 data-testid="source-summary"
                 onClick={() => configure("library", "#library .pick")}
               >
-                {direct ? "Direct GPT" : source}
+                {direct
+                  ? "Direct GPT"
+                  : gpt
+                    ? librarySource + " + GPT"
+                    : source}
                 <Icon name="down" />
               </button>
             )}
@@ -1477,9 +1577,7 @@ function App() {
                 show(0);
                 requestAnimationFrame(() =>
                   document
-                    .querySelector<HTMLInputElement>(
-                      ".permissions input:not(:checked)",
-                    )
+                    .querySelector<HTMLInputElement>(".agreement input")
                     ?.focus(),
                 );
               }
@@ -1516,7 +1614,7 @@ function App() {
                 </button>
               )}
               <button
-                disabled={busy || !info}
+                disabled={busy || !info || !accepted}
                 className={info?.speech ? "practice" : "primary"}
                 data-testid="try"
                 onClick={() => start(true)}
@@ -1530,6 +1628,7 @@ function App() {
               >
                 Record without transcription
               </button>
+              <div className="welcome-terms">{agreement}</div>
             </div>
           ) : !active ? (
             <>
@@ -1539,7 +1638,6 @@ function App() {
                     className="back"
                     onClick={() => {
                       prepare(false);
-                      set({ ...cfg, consent: false });
                     }}
                   >
                     <Icon name="prev" />
@@ -1585,50 +1683,7 @@ function App() {
                     </button>
                   )}
                 </div>
-                <div className="permissions">
-                  {gpt && !!apiKey.trim() && (
-                    <small>
-                      <b>GPT enabled.</b>{" "}
-                      {direct
-                        ? typed || cfg.mode === "demo"
-                          ? "Submitted questions"
-                          : "Call and submitted questions"
-                        : "Unmatched questions"}{" "}
-                      can go to OpenAI and incur charges.
-                    </small>
-                  )}
-                  {cfg.mode === "device" && (
-                    <label className="recording-consent">
-                      <input
-                        type="checkbox"
-                        checked={cfg.consent}
-                        onChange={(e) =>
-                          set({ ...cfg, consent: e.target.checked })
-                        }
-                      />{" "}
-                      <span>
-                        All agree to recording (system + mic) and assistance.
-                      </span>
-                    </label>
-                  )}
-                  {cfg.provider === "connected" && (
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={cfg.allow}
-                        onChange={(e) =>
-                          set({ ...cfg, allow: e.target.checked })
-                        }
-                      />{" "}
-                      <span>
-                        {typed
-                          ? "Send typed questions"
-                          : "Send Call and typed questions"}{" "}
-                        to Memora, including possible external embeddings.
-                      </span>
-                    </label>
-                  )}
-                </div>
+                {agreement}
               </div>
               {startButton}
             </>
@@ -1638,7 +1693,7 @@ function App() {
                 <div className="sub">
                   <small title={cfg.tag}>
                     {!direct && cfg.provider !== "off" && (
-                      <>{tags.find((t) => t.value === cfg.tag)?.label} · </>
+                      <>{selectedTopic} · </>
                     )}
                     {(current?.language || cfg.language).toUpperCase()}
                   </small>
@@ -1769,6 +1824,20 @@ function App() {
                       <Icon name="down" />
                     </summary>
                     <article>{c.answer || "Answer not prepared"}</article>
+                    {c.answer && c.senior?.trim() && (
+                      <article>
+                        <strong>Senior</strong>
+                        {"\n"}
+                        {c.senior}
+                      </article>
+                    )}
+                    {c.answer && c.example?.trim() && (
+                      <article>
+                        <strong>Hypothetical example</strong>
+                        {"\n"}
+                        {c.example}
+                      </article>
+                    )}
                   </details>
                 ))}
               </div>

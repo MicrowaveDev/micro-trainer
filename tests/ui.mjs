@@ -69,7 +69,9 @@ try {
           if (cmd === "devices") return ["Synthetic microphone"];
           if (cmd === "load") {
             if (args.import === "bad") throw new Error("Invalid card JSON");
-            return cards;
+            return cards.map((c, i) =>
+              i ? c : { ...c, senior: "Partial details.", example: undefined },
+            );
           }
           if (cmd === "recover") {
             window.recoveryRoot = args.root;
@@ -198,26 +200,17 @@ try {
     assert(Math.min(...ratios) >= 4.5);
   };
   await checkContrast();
+  const agreement = page.getByLabel("Accept Terms of Use");
+  const terms = page.getByRole("dialog", { name: "Terms of Use" });
+  const review = button("Terms of Use");
+  const accept = async () => {
+    await agreement.click();
+    assert.equal(await agreement.count(), 0);
+  };
   const checkRecordingConsent = async () => {
-    assert.equal(await page.getByText(/may sync via/).count(), 0);
-    assert.equal(
-      await page.getByText("/temporary/Micro Trainer/Interviews").count(),
-      0,
-    );
-    assert.match(
-      await page.locator(".recording-consent").innerText(),
-      /system \+ mic/,
-    );
-    assert(
-      await page
-        .locator(".recording-consent span")
-        .evaluate(
-          (el) =>
-            el.offsetHeight <=
-              Math.ceil(parseFloat(getComputedStyle(el).lineHeight)) &&
-            el.scrollWidth <= el.clientWidth,
-        ),
-    );
+    await page.getByText("System audio + mic", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("checkbox").count(), 1);
+    assert(await toggle.isDisabled());
   };
   const prepareCall = async () =>
     button("Record without transcription").click();
@@ -264,7 +257,7 @@ try {
   await prepareCall();
   assert.equal(await toggle.textContent(), "Start without transcription");
   assert(await toggle.isDisabled());
-  assert(!(await page.getByLabel(/All agree/).isChecked()));
+  assert(!(await agreement.isChecked()));
   assert.deepEqual(await page.evaluate(() => window.commands), [
     "init",
     "speech_files",
@@ -344,6 +337,7 @@ try {
   await shot("permissions");
   await button("Live").click();
   await shot("setup-small");
+  await shot("first-run-360");
   const startGeometry = () =>
     toggle.evaluate((button) => {
       const box = button.getBoundingClientRect();
@@ -484,9 +478,16 @@ try {
   await page.keyboard.press("Escape");
   await button("Done").click();
   await button("All Q&A").click();
-  await button("Review permissions").click();
-  const consent = page.getByLabel(/All agree/);
-  await consent.check();
+  await button("Review Terms of Use").click();
+  await review.click();
+  await terms.waitFor();
+  await terms.getByText(/selected company tag/).waitFor();
+  await shot("terms-first");
+  await page.keyboard.press("Escape");
+  await terms.waitFor({ state: "hidden" });
+  assert(await review.evaluate((el) => document.activeElement === el));
+  assert(await toggle.isDisabled());
+  await accept();
   assert(await toggle.isEnabled());
   await shot("manual");
   assert.deepEqual(await startGeometry(), initialStart);
@@ -544,7 +545,7 @@ try {
   assert.equal(await toggle.textContent(), "Play replay");
   await choose("Audio input", /Listen to the call/);
   assert.equal(await indicator.count(), 0);
-  assert(!(await consent.isChecked()));
+  assert.equal(await agreement.count(), 0);
   await button("Settings").click();
   await shot("settings");
   await expand("appearance");
@@ -571,13 +572,50 @@ try {
   await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
   await shot("memora");
   await button("Done").click();
-  await consent.check();
-  assert(await toggle.isDisabled());
-  await page.getByLabel(/Send Call and typed/).check();
   assert(await toggle.isEnabled());
+  const beforeTag = await page.evaluate(() => window.commands.length);
+  await choose("Company, role or topic", /micro1/i);
+  assert.equal(await page.locator(".permissions").count(), 0);
+  assert.match(
+    await page.getByTestId("source-summary").getAttribute("title"),
+    /company tag/,
+  );
+  assert.equal(await page.getByRole("checkbox").count(), 0);
+  await fits();
+  await shot("company-selected");
+  await page.setViewportSize({ width: 440, height: 540 });
+  await fits();
+  await shot("company-selected-440");
+  await page.setViewportSize({ width: 360, height: 460 });
+  await button("All Q&A").click();
+  assert.equal(await page.getByTestId("library").locator("details").count(), 1);
+  await page.getByTestId("library").locator("summary").click();
+  await page
+    .getByTestId("library")
+    .getByText(/Partial details/)
+    .waitFor();
+  await choose("Company, role or topic", /All topics/);
+  await button("Live").click();
+
+  await choose("Company, role or topic", /micro1/i);
+  assert.equal(await page.evaluate(() => window.commands.length), beforeTag);
+  await toggle.click();
+  await page.getByText("Question 1", { exact: true }).waitFor();
+  assert(
+    await page.evaluate(
+      () =>
+        window.options.allow &&
+        window.options.consent &&
+        window.options.tag === "company:micro1" &&
+        !("shareCompany" in window.options),
+    ),
+  );
+  await toggle.click();
+  await button("New session").click();
+  await choose("Company, role or topic", /All topics/);
   await choose("Audio input", /Demo/);
   assert.equal(await indicator.textContent(), "Demo");
-  assert(await toggle.isDisabled());
+  assert(await toggle.isEnabled());
   await page.evaluate(() => (location.hash = "demo"));
   await page.reload();
   await page.waitForFunction(
@@ -604,15 +642,21 @@ try {
   await page.locator('[aria-label="OpenAI API key"]:focus').waitFor();
   await page.getByLabel("OpenAI API key").fill("mock-only");
   await button("Done").click();
-  await page.getByText("GPT enabled.").waitFor();
+  assert.match(await page.getByTestId("source-summary").innerText(), /GPT/);
+  assert.doesNotMatch(
+    await page.locator(".workspace").innerText(),
+    /OpenAI|charges/i,
+  );
   const language = button("Interview language");
   assert.equal(await language.textContent(), "Auto language");
   await choose("Interview language", "Русский");
   assert.deepEqual(await page.evaluate(() => ({ ...localStorage })), {
+    termsVersion: "1",
     theme: "light",
     font: "18",
     topic: "",
     language: "ru",
+    interviews: "/temporary/Micro Trainer/Interviews",
   });
   await toggle.click();
   await page.getByText("Question 1", { exact: true }).waitFor();
@@ -707,6 +751,7 @@ try {
       question: cards[0].question,
       tags: ["orbit"],
       answer: "Only one prepared body.",
+      senior: "Partial details.",
     });
     window.frame.sequence++;
     window.shown = [];
@@ -843,6 +888,16 @@ try {
   assert.equal(await page.evaluate(() => window.options.key), "");
   await checkMatch(2, 0);
   assert.equal(await visibleAnswer(), simple);
+  assert.equal(await button("Generate styles").count(), 0);
+  await button("Example").click();
+  await page
+    .locator(".reading")
+    .getByText(/Hypothetical example|Гипотетический пример/)
+    .first()
+    .waitFor();
+  assert(
+    !(await page.evaluate(() => window.commands.includes("local_styles"))),
+  );
   await headings.last().click();
   await button("Senior").click();
   await page.evaluate(() => {
@@ -885,6 +940,18 @@ try {
   await page.waitForTimeout(200);
   await shot("live-dark");
   assert.equal(await button("Simple").count(), 0);
+  await page.evaluate(() => {
+    window.frame.turns[0].cards[0].senior = "Partial details.";
+    window.frame.sequence++;
+  });
+  await button("Generate styles").waitFor({ state: "detached" });
+  assert(
+    !(await page.evaluate(() => window.commands.includes("local_styles"))),
+  );
+  await page.evaluate(() => {
+    delete window.frame.turns[0].cards[0].senior;
+    window.frame.sequence++;
+  });
   await button("Generate styles").click();
   assert.deepEqual(await page.evaluate(() => window.styleArgs), {
     model: "mock-local",
@@ -1049,7 +1116,7 @@ try {
   await gpt.click();
   await page.getByLabel("OpenAI API key").fill("mock-recovery-key");
   await button("Done").click();
-  await consent.check();
+  assert.equal(await agreement.count(), 0);
   await page.evaluate(() => (window.rejectStart = true));
   await toggle.click();
   await page
@@ -1064,6 +1131,7 @@ try {
   await toggle.click();
   await page.getByText("Question 1", { exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => ({ ...localStorage })), {
+    termsVersion: "1",
     theme: "dark",
     font: "18",
     topic: "",
@@ -1081,8 +1149,8 @@ try {
     "recover",
   ]);
   await prepareCall();
-  assert(!(await consent.isChecked()));
-  assert(await toggle.isDisabled());
+  assert.equal(await agreement.count(), 0);
+  assert(await toggle.isEnabled());
   await button("Settings").click();
   await expand("assistance");
   assert(!(await gpt.isChecked()));
@@ -1150,12 +1218,14 @@ try {
   ]);
   await page.evaluate(() => {
     localStorage.clear();
+    localStorage.termsVersion = "outdated";
     location.hash = "";
   });
   await page.reload();
   await page.getByTestId("source-summary").click();
   await page.locator("#library .pick:focus").waitFor();
   await button("Done").click();
+  await accept();
   await page.getByTestId("try").click();
   const question = page.getByLabel("Question", { exact: true });
   await page.getByText("Text only · No recording").waitFor();
@@ -1224,6 +1294,28 @@ try {
   await matrix("direct");
   await button("Done").click();
   await matrix("typed");
+  assert.match(await page.getByTestId("source-summary").innerText(), /GPT/);
+  assert.doesNotMatch(
+    await page.locator(".workspace").innerText(),
+    /OpenAI|charges/i,
+  );
+  assert.equal(await agreement.count(), 0);
+  await reviewWithdrawal();
+  async function reviewWithdrawal() {
+    await button("Settings").click();
+    await review.click();
+    await matrix("terms");
+    await button("Withdraw acceptance").click();
+    assert.equal(
+      await page.evaluate(() => localStorage.termsVersion),
+      undefined,
+    );
+    await button("Done").click();
+    assert(await toggle.isDisabled());
+    await matrix("terms-required");
+    await accept();
+    assert(await toggle.isEnabled());
+  }
   await toggle.click();
   await page.getByText("Text only · No recording").waitFor();
   assert(
@@ -1338,6 +1430,7 @@ try {
           { theme, font },
         );
         await page.reload();
+        await accept();
         await page.getByTestId("try").click();
         await page.getByText("Text only · No recording").waitFor();
         await page.locator(".ask button:enabled").waitFor();
@@ -1756,6 +1849,13 @@ try {
           cmd === "init" ? { speech: true, cards: [], root: "" } : null,
       }),
   );
+  await fractional.addInitScript(() =>
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new Error("blocked");
+      },
+    }),
+  );
   await fractional.goto(server.resolvedUrls.local[0]);
   await fractional.getByTestId("try").waitFor();
   assert.equal(
@@ -1765,6 +1865,12 @@ try {
       .evaluate((el) => getComputedStyle(el).boxShadow),
     "none",
   );
+  assert(await fractional.getByTestId("try").isDisabled());
+  await fractional.getByLabel("Accept Terms of Use").click();
+  await fractional.getByText(/Storage unavailable/).waitFor();
+  assert(await fractional.getByTestId("try").isEnabled());
+  await fractional.reload();
+  await fractional.getByLabel("Accept Terms of Use").waitFor();
   await fractional.screenshot({ path: ".local/fractional.png" });
   await fractional.close();
   assert.deepEqual(errors, []);

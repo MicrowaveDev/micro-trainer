@@ -18,7 +18,8 @@ trap cleanup EXIT
 case ${MT_SEARCH_REPLAY:-legacy} in
   legacy) revision=e34f9dbaac242ec6d0331d1975edff68fd3accd2 ;;
   filtered) revision=6847a1debd5d863f5f6fa0f644c0325df920421f ;;
-  *) echo "Expected legacy or filtered" >&2; exit 1 ;;
+  prepared) revision=621604e3afa0411da2e083277f28b9f7d52ce85f ;;
+  *) echo "Expected legacy, filtered or prepared" >&2; exit 1 ;;
 esac
 git -C "$source_repo" archive "$revision" src prisma package.json pnpm-lock.yaml prisma.config.ts tsconfig.json | tar -xf - -C "$scratch"
 cp experiments/search/server.mjs "$scratch/"

@@ -87,6 +87,7 @@ pub struct Client {
     created: Instant,
     token: String,
     answered_only: bool,
+    preferred_tags: bool,
 }
 
 fn request(builder: RequestBuilder, expected: u16) -> Result<Response, Error> {
@@ -198,6 +199,13 @@ impl Client {
             cookie: viewer_cookie(raw)?,
             created,
             token: search_token.into(),
+            preferred_tags: headers
+                .get("memora-search-features")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| {
+                    v.split(',')
+                        .any(|feature| feature.trim() == "preferredTags")
+                }),
             answered_only: std::env::var("MT_MEMORA_ANSWERED_ORIGIN").as_deref() == Ok(origin),
         })
     }
@@ -232,11 +240,7 @@ impl Client {
         if query.is_empty() || query.encode_utf16().count() > 2000 || query.contains('\0') {
             return Err(Error::Query);
         }
-        let body = if self.answered_only {
-            serde_json::json!({"query":query,"type":"questions_answers","answeredOnly":true})
-        } else {
-            serde_json::json!({"query":query})
-        };
+        let body = search_body(query, tag, self.answered_only, self.preferred_tags);
         let result: Search = json(
             self.http
                 .post(format!("{}/v1/materials/search", self.origin))
@@ -246,6 +250,22 @@ impl Client {
         )?;
         resolve(query, tag, cards, result)
     }
+}
+
+fn search_body(query: &str, tag: &str, answered_only: bool, supported: bool) -> serde_json::Value {
+    let mut body = serde_json::json!({"query":query});
+    if answered_only {
+        body["type"] = "questions_answers".into();
+        body["answeredOnly"] = true.into();
+    }
+    if supported
+        && tag
+            .strip_prefix("company:")
+            .is_some_and(|name| !name.trim().is_empty())
+    {
+        body["preferredTags"] = serde_json::json!([tag]);
+    }
+    body
 }
 
 fn load_library(mut read: impl FnMut(usize) -> Result<Page, Error>) -> Result<Vec<Card>, Error> {
@@ -550,6 +570,63 @@ mod tests {
             resolve("What is a cache?", "", &cards, result).unwrap(),
             cards[1..]
         );
+    }
+
+    #[test]
+    fn only_a_selected_company_goes_to_compatible_search() {
+        for (supported, tag) in [
+            (false, "company:fern"),
+            (true, "role:dev"),
+            (true, "topic:cache"),
+            (true, "company:"),
+            (true, ""),
+        ] {
+            assert_eq!(
+                search_body("q", tag, false, supported),
+                json!({"query":"q"})
+            );
+        }
+        assert_eq!(
+            search_body("q", "company:fern", true, true),
+            json!({"query":"q","type":"questions_answers","answeredOnly":true,"preferredTags":["company:fern"]})
+        );
+    }
+
+    #[test]
+    fn library_preserves_optional_styles_and_breaks_ties_locally() {
+        let cards = load_library(|_| {
+            let mut items = Vec::new();
+            for i in 0..4 {
+                let mut value = json!({
+                    "documentKey": "doc", "blockKey": i.to_string(),
+                    "type": "questions_answers", "title": "Cache?",
+                    "body": "Simple", "keywords": []
+                });
+                if i % 2 == 1 {
+                    value["senior"] = json!("Details");
+                }
+                if i >= 2 {
+                    value["example"] = json!("Suppose");
+                }
+                if i == 3 {
+                    value["keywords"] = json!(["company:fern"]);
+                }
+                items.push(serde_json::from_value(value).unwrap());
+            }
+            Ok(Page {
+                items,
+                total: 4,
+                page: 1,
+                page_size: 50,
+            })
+        })
+        .unwrap();
+        for (i, c) in cards.iter().enumerate() {
+            assert_eq!(c.answer, "Simple");
+            assert_eq!(c.senior.as_deref(), (i % 2 == 1).then_some("Details"));
+            assert_eq!(c.example.as_deref(), (i >= 2).then_some("Suppose"));
+        }
+        assert_eq!(local_search("Cache?", "company:fern", &cards)[0], cards[3]);
     }
 
     #[test]

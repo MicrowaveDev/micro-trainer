@@ -59,10 +59,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         started.elapsed()
     );
     let mut expected: Vec<Card> = serde_json::from_slice(&fs::read(format!("{dir}/cards.json"))?)?;
-    // Both pinned server schemas accept only the main answer in the seed.
-    for card in &mut expected {
-        card.senior = None;
-        card.example = None;
+    let prepared = env::var("MT_SEARCH_REPLAY").as_deref() == Ok("prepared");
+    if !prepared {
+        for card in &mut expected {
+            card.senior = None;
+            card.example = None;
+        }
     }
     assert_eq!(expected.len(), cards.len());
     assert!(expected.iter().all(|c| cards.contains(c)));
@@ -70,6 +72,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         reader.search("denied", "", &cards, false),
         Err(Error::Disabled)
     );
+    for tag in ["", "company:fern", "topic:cache"] {
+        reader.search(&cards[0].question, tag, &cards, true)?;
+    }
     let cases: Vec<Case> = serde_json::from_slice(&fs::read(format!("{dir}/cases.json"))?)?;
     println!("Reference text");
     measure(&reader, &cards, &cases)?;

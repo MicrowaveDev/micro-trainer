@@ -9,9 +9,24 @@ bash experiments/search/run.sh /path/to/memora
 bash experiments/search/run.sh /path/to/memora contracts experiments/speech/.local/both.jsonl
 ```
 
-The runner exports tracked files from Memora e34f9db into a temporary directory under .local, installs its dependencies offline and generates the Prisma client. It creates a private PostgreSQL cluster without TCP, checks the data directory before seeding and removes the temporary tree at exit. No existing server, database, environment file or credential is needed. The experiment issues a temporary CA and leaf certificate without changing system trust. A local Node HTTP/HTTPS bridge forwards requests into the real Memora Fastify routes. Only the server fixture gets the ephemeral management credential.
+To compare server versions, use a checkout containing all three commits.
+Run from the product root after caching build dependencies.
 
-The injected embedding provider counts four-character word prefixes in 1,536 hashed bins. The experiment uses a 0.12 similarity cutoff. It exercises the real index, retrieval, login, two library pages, query-only requests and separate credentials. These numbers characterize this fixture and provider only. The reader keeps complete cached answers, rejects absent keys, projects and unanswered cards, and prefers a matching tag on ties among relevant hits. Server-side filtering by type and tag before limiting results to three would require a separate API change. The library has no snapshot revision. The reader retries a changed total or duplicate key once but cannot detect every concurrent edit.
+```sh
+for mode in legacy filtered prepared; do
+  MT_SEARCH_REPLAY="$mode" bash experiments/search/run.sh /path/to/memora
+done
+```
+
+The prepared replay pins [Memora #10](https://github.com/MicrowaveDev/memora/pull/10) at 621604e.
+It imports variants twice, checks the second PUT is unchanged and compares all fields
+after reading the library. Three extra HTTPS requests per mode test All topics, a company and a regular topic
+before timing the reference set. The proxy checks that only the second request on
+the supporting revision carries preferredTags.
+
+The runner exports tracked files from Memora e34f9db by default (6847a1d for filtered, 621604e for prepared) into a temporary directory under .local, installs its dependencies offline and generates the Prisma client. It creates a private PostgreSQL cluster without TCP, checks the data directory before seeding and removes the temporary tree at exit. No existing server, database, environment file or credential is needed. The experiment issues a temporary CA and leaf certificate without changing system trust. A local Node HTTP/HTTPS bridge forwards requests into the real Memora Fastify routes. Only the server fixture gets the ephemeral management credential.
+
+The injected embedding provider counts four-character word prefixes in 1,536 hashed bins. The experiment uses a 0.12 similarity cutoff. It exercises the real index, retrieval, login, two library pages, query-only requests and separate credentials. These numbers characterize this fixture and provider only. The reader keeps complete cached answers, rejects absent keys, projects and unanswered cards, and prefers a matching tag on ties among relevant hits. Filtered and prepared modes also verify server eligibility before the three-hit limit. The library has no snapshot revision. The reader retries a changed total or duplicate key once but cannot detect every concurrent edit.
 
 Reference text uses the expected request flags. ASR replay assigns one event per six-second slot by startMs and only submits Call events with query set. Missing expected questions count as misses. Timings cover retrieval and client filtering, excluding recognition and rendering. The simple English baseline is for explicit synthetic comparison. The production client never falls back to it on network failure.
 
