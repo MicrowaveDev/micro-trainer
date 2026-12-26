@@ -22,3 +22,14 @@ For the short feasibility check, require at least three correct displays out of 
 ## Verification
 
 Run the offline synthetic checks for the experiment, frontend build and browser tests with simulated IPC, affected Rust crates and Tauri tests. Distinguish these checks from the Whisper-enabled native run and from physical capture. Keep paths, local session identifiers, transcripts, cards and personal results out of source control.
+
+## Review record
+
+- **R1, frozen at 0d97828.** The short comparison is the decision point for any longer run. The same incoming material and ordered candidates must reach both selectors. A also uses its existing decision about when to search, so A versus B cannot isolate a single change.
+- **R2, implementation and review.** [The runner](../experiments/context-replay/README.md) uses debug-only pipes. Exercise the normal importer and the selector separately. Send raw queries to the embedding library, which already supplies the query prefix. An independent ranker should reproduce the entire ordered shortlist. Treat revisions, timeouts, invalid replies and deliberate abstention separately.
+- **R3, evidence collection.** A selector decision is insufficient evidence of a display. Keep inconclusive runs separate and repeat the complete comparison on the same instrumented build. Require a matching shown event, current revision, visible document, first answer line inside the reader and Follow live. A geometry sample alone does not count. Keep the window in front and avoid manual navigation. This cannot measure attention or comprehension.
+- **R4, independent checks.** Compare both channels of every saved archive against the input PCM. Verify the library, candidate order, available history and fixed model settings. Anchor the display clock to playback start. Use separate acoustic estimates for the end of the question and onset of the response, and flag borderline cases. Keep case-specific conclusions and all supporting traces outside source control.
+
+## Delivery
+
+R1–R4 completed on the comparison branch from bd5e10d. The measured implementation is 7ed3887. Follow-up c39ba27 verifies saved PCM, records model files and bounds stale work and shutdown. Offline checks on macOS covered Python, both Tauri test variants, compilation without debug assertions, the frontend build, mocked IPC, and a synthetic native WebView run with Whisper. The independent review covered candidate order, context availability, saved audio and visible displays. The private evaluation record holds the scope decision and per-run evidence. Adoption in normal Live, hardware capture, manual navigation and transfer to new interviews remain separate product questions.
