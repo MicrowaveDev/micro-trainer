@@ -20,7 +20,7 @@ done
 
 The prepared replay pins [Memora #10](https://github.com/MicrowaveDev/memora/pull/10) at 621604e.
 It imports variants twice, checks the second PUT is unchanged and compares all fields
-after reading the library. Two extra HTTPS requests per mode test company consent
+after reading the library. Three extra HTTPS requests per mode test All topics, a company and a regular topic
 before timing the reference set. The proxy checks that only the second request on
 the supporting revision carries preferredTags.
 

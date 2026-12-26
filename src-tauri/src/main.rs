@@ -80,7 +80,7 @@ async fn load(
     password: String,
     token: String,
     import: Option<String>,
-) -> Result<Value, String> {
+) -> Result<Vec<Card>, String> {
     let lib = tauri::async_runtime::spawn_blocking(move || -> Result<Library, String> {
         if let Some(data) = import {
             let cards: Vec<Card> = serde_json::from_str(&data).map_err(|_| "Invalid card JSON")?;
@@ -107,16 +107,13 @@ async fn load(
     })
     .await
     .map_err(|_| "Loading failed")??;
-    let response = json!({
-        "cards": *lib.cards,
-        "preferredTags": lib.client.as_ref().is_some_and(Client::supports_preferred_tags)
-    });
+    let cards = (*lib.cards).clone();
     let mut hub = store.lock().unwrap();
     if hub.busy() {
         return Err("Session active".into());
     }
     hub.library = Some(lib);
-    Ok(response)
+    Ok(cards)
 }
 #[tauri::command]
 async fn local_styles(model: String, text: String, language: String) -> Result<Value, String> {

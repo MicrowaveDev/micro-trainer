@@ -60,7 +60,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let mut expected: Vec<Card> = serde_json::from_slice(&fs::read(format!("{dir}/cards.json"))?)?;
     let prepared = env::var("MT_SEARCH_REPLAY").as_deref() == Ok("prepared");
-    assert_eq!(reader.supports_preferred_tags(), prepared);
     if !prepared {
         for card in &mut expected {
             card.senior = None;
@@ -73,8 +72,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         reader.search("denied", "", &cards, false),
         Err(Error::Disabled)
     );
-    for consent in [false, true] {
-        reader.search_with_company(&cards[0].question, "company:fern", &cards, true, consent)?;
+    for tag in ["", "company:fern", "topic:cache"] {
+        reader.search(&cards[0].question, tag, &cards, true)?;
     }
     let cases: Vec<Case> = serde_json::from_slice(&fs::read(format!("{dir}/cases.json"))?)?;
     println!("Reference text");

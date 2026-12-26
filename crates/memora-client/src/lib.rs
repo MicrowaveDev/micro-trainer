@@ -210,10 +210,6 @@ impl Client {
         })
     }
 
-    pub fn supports_preferred_tags(&self) -> bool {
-        self.preferred_tags
-    }
-
     pub fn library(&self) -> Result<Vec<Card>, Error> {
         load_library(|page| {
             if self.created.elapsed() >= Duration::from_secs(28800) {
@@ -237,17 +233,6 @@ impl Client {
         cards: &[Card],
         allow_processing: bool,
     ) -> Result<Vec<Card>, Error> {
-        self.search_with_company(query, tag, cards, allow_processing, false)
-    }
-
-    pub fn search_with_company(
-        &self,
-        query: &str,
-        tag: &str,
-        cards: &[Card],
-        allow_processing: bool,
-        share_company: bool,
-    ) -> Result<Vec<Card>, Error> {
         if !allow_processing || self.token.trim().is_empty() {
             return Err(Error::Disabled);
         }
@@ -255,13 +240,7 @@ impl Client {
         if query.is_empty() || query.encode_utf16().count() > 2000 || query.contains('\0') {
             return Err(Error::Query);
         }
-        let body = search_body(
-            query,
-            tag,
-            self.answered_only,
-            self.preferred_tags,
-            share_company,
-        );
+        let body = search_body(query, tag, self.answered_only, self.preferred_tags);
         let result: Search = json(
             self.http
                 .post(format!("{}/v1/materials/search", self.origin))
@@ -273,20 +252,13 @@ impl Client {
     }
 }
 
-fn search_body(
-    query: &str,
-    tag: &str,
-    answered_only: bool,
-    supported: bool,
-    consent: bool,
-) -> serde_json::Value {
+fn search_body(query: &str, tag: &str, answered_only: bool, supported: bool) -> serde_json::Value {
     let mut body = serde_json::json!({"query":query});
     if answered_only {
         body["type"] = "questions_answers".into();
         body["answeredOnly"] = true.into();
     }
     if supported
-        && consent
         && tag
             .strip_prefix("company:")
             .is_some_and(|name| !name.trim().is_empty())
@@ -601,20 +573,21 @@ mod tests {
     }
 
     #[test]
-    fn company_requires_server_support_and_separate_consent() {
-        for (supported, consent, tag) in [
-            (false, true, "company:fern"),
-            (true, false, "company:fern"),
-            (true, true, "role:dev"),
-            (true, true, ""),
+    fn only_a_selected_company_goes_to_compatible_search() {
+        for (supported, tag) in [
+            (false, "company:fern"),
+            (true, "role:dev"),
+            (true, "topic:cache"),
+            (true, "company:"),
+            (true, ""),
         ] {
             assert_eq!(
-                search_body("q", tag, false, supported, consent),
+                search_body("q", tag, false, supported),
                 json!({"query":"q"})
             );
         }
         assert_eq!(
-            search_body("q", "company:fern", true, true, true),
+            search_body("q", "company:fern", true, true),
             json!({"query":"q","type":"questions_answers","answeredOnly":true,"preferredTags":["company:fern"]})
         );
     }

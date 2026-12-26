@@ -37,7 +37,6 @@ pub struct Options {
     replay: PathBuf,
     provider: String,
     allow: bool,
-    share_company: bool,
     #[serde(skip)]
     pub measure: bool,
 }
@@ -753,7 +752,6 @@ impl Job {
         if search || ask_direct {
             let lib = self.lib.clone();
             let tag = self.opts.tag.clone();
-            let share_company = self.opts.share_company;
             let tx = self.tx.clone();
             let stop = self.stop.clone();
             let down = self.network_down.clone();
@@ -783,7 +781,7 @@ impl Job {
                     }
                     if let Some(client) = &lib.client {
                         client
-                            .search_with_company(query, &tag, &lib.cards, true, share_company)
+                            .search(query, &tag, &lib.cards, true)
                             .map_err(|e| search_error(&down, e))
                     } else {
                         Ok(local_search(query, &tag, &lib.cards))

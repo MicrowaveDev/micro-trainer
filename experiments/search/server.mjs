@@ -63,7 +63,7 @@ async function proxy(req, res) {
     const expected = filtered
       ? {query: payload.query, type: 'questions_answers', answeredOnly: true}
       : {query: payload.query};
-    // The second probe opts in. Neither previous revision accepts tags.
+    // Only the second probe selects a company. Neither previous revision accepts tags.
     if (prepared && queryCount === 1) expected.preferredTags = ['company:fern'];
     assert.deepEqual(payload, expected);
     queryCount++;
@@ -153,14 +153,14 @@ async function compare(tls) {
     assert.equal(exit, 0);
     if (tls) {
       assert.equal(pageCount, Math.ceil(cards.length / 50));
-      assert.equal(queryCount, expectedQueries + 2);
+      assert.equal(queryCount, expectedQueries + 3);
       if (speechDir) {
         const probe = spawn('/usr/bin/time', ['-l', desktop, '--synthetic-replay', speechDir, model, origin],
           {stdio: ['pipe', 'inherit', 'inherit'], env: {...process.env, ...env}});
         probe.stdin.end(JSON.stringify({password, search}));
         const [code] = await once(probe, 'close');
         assert.equal(code, 0);
-        console.log('Desktop search requests', queryCount - expectedQueries - 2);
+        console.log('Desktop search requests', queryCount - expectedQueries - 3);
       }
       if (filtered) await checkPreLimitFilter();
     }
