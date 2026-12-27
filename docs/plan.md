@@ -330,3 +330,9 @@ The [native comparison](early-native-comparison.md#native-results) confirmed six
 [UG and Qwen3-Reranker-0.6B](early-ug-reranker.md) on frozen traces.
 
 [Results](early-ug-reranker.md#results) show that the veto removed the false episode but lost three timely answers even at zero cost. Keep P with Call clearing.
+
+### [#49](https://github.com/MicrowaveDev/micro-trainer/issues/49) · Conservative relevance veto
+
+[Selection and evaluation protocol](early-ug-soft-veto.md) for a local UG veto.
+
+[Results](early-ug-soft-veto.md#results) show a recovery from four to six timely answers with no extra. The veto still lost a valid answer and failed both synthetic targets. Keep P and Call clearing.
