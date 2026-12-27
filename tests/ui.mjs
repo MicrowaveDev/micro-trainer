@@ -1917,7 +1917,10 @@ try {
     window.frame.liveId = "1";
     window.frame.turns[0].text = "Long question ".repeat(100);
     window.frame.turns[0].cards.length = 1;
-    window.frame.turns[0].cards[0].answer = "Pinned answer. ".repeat(200);
+    const card = window.frame.turns[0].cards[0];
+    card.answer = "Pinned answer. ".repeat(200);
+    card.senior = "Pinned details. ".repeat(200);
+    card.example = "Example answer.";
     window.frame.sequence++;
   });
   await page.locator("article").filter({ hasText: "Pinned answer" }).waitFor();
@@ -1940,6 +1943,7 @@ try {
   assert.equal(optionsEarly.earlyPack, "/mock/runtime");
   await page.setViewportSize({ width: 360, height: 460 });
   const earlyReader = page.locator(".reading");
+  await button("Senior").click();
   await earlyReader.focus();
   const beforeArrow = await earlyReader.evaluate((e) => e.scrollTop);
   await page.keyboard.press("ArrowDown");
@@ -1964,7 +1968,9 @@ try {
     window.frame.sequence++;
   });
   await page.waitForTimeout(160);
-  assert.match(await earlyReader.innerText(), /Pinned answer/);
+  assert.equal(await earlyReader.evaluate((e) => e.scrollTop), position);
+  assert(await toggle.isEnabled());
+  assert.match(await earlyReader.innerText(), /Pinned details/);
   await page.evaluate(() => {
     window.add(2);
     window.frame.liveId = "2";
@@ -1974,7 +1980,7 @@ try {
   await fits();
   await page.mouse.move(0, 0);
   await matrix("early-held");
-  assert.match(await earlyReader.innerText(), /Pinned answer/);
+  assert.match(await earlyReader.innerText(), /Pinned details/);
   assert.match(await backend.innerText(), /CPU/);
   assert(await toggle.isEnabled());
   await button("New question").click();

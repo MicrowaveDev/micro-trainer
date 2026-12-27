@@ -24,7 +24,7 @@ A second Whisper context handles Call prefixes without a backlog. E5 allows one 
 
 A newer revision can correct the automatic answer until the app acknowledges its display. After acknowledgement the app skips searches for that segment. The WebView checks the first line, follow mode, revision and card identity after two frames. This does not establish that the user read the answer.
 
-The first independent request in the next segment clears the automatic selection even when no replacement exists. Manual selection or scrolling preserves the text and reading position. **Follow live** returns to the current automatic answer or an empty Live view.
+The first submitted prefix or final from a later Call segment clears the automatic selection, even for a neutral opening or a continuation with no replacement. Older segments and prefixes from a closed segment are ignored. An independent request can also clear the selection. Typed questions do not advance the Call timeline. Manual selection or scrolling preserves the text and reading position. **Follow live** returns to the current automatic answer or an empty Live view.
 
 Stop completes the archive independently of search. After the archive closes or preparation is canceled, the process waits for auxiliary models to release resources before another Start. Native calls run to completion. A hung library can delay a restart or exit. See [settings and transitions](ui.md#early-answers).
 

@@ -98,6 +98,7 @@ pub struct Live {
     send: Option<mpsc::SyncSender<Request>>,
     workers: Vec<thread::JoinHandle<()>>,
     serial: u64,
+    latest_call: Option<u64>,
     closed: Option<u64>,
     boundary: Option<u64>,
     active: Option<u64>,
@@ -196,6 +197,7 @@ impl Live {
             send: Some(send),
             workers: vec![],
             serial: 0,
+            latest_call: None,
             closed: None,
             boundary: None,
             active: None,
@@ -203,15 +205,32 @@ impl Live {
             held: None,
         }
     }
+    fn clear(&mut self, state: &mut Value) {
+        self.active = None;
+        self.held = None;
+        self.awaiting = None;
+        state["liveId"] = Value::Null;
+    }
+
     pub fn submit(&mut self, row: Value, query: bool, prefix: bool, state: &mut Value) {
         let segment = row["segmentMs"]
             .as_u64()
             .unwrap_or_else(|| row["startMs"].as_u64().unwrap());
-        if prefix && self.closed.is_some_and(|s| segment <= s) {
-            return;
-        }
-        if !prefix && row["manual"] != true {
-            self.closed = Some(segment)
+        if row["manual"] != true {
+            // Final decoding can trail the next prefix. An older segment must
+            // not invalidate that prefix's ranking or pending acknowledgement.
+            if self.latest_call.is_some_and(|s| segment < s)
+                || self.closed.is_some_and(|s| segment <= s)
+            {
+                return;
+            }
+            self.latest_call = Some(segment);
+            if !prefix {
+                self.closed = Some(segment);
+            }
+            if self.active.is_some_and(|s| segment > s) {
+                self.clear(state);
+            }
         }
         self.serial += 1;
         self.awaiting = None;
@@ -220,9 +239,7 @@ impl Live {
         if query && !continuation && self.boundary != Some(segment) {
             self.boundary = Some(segment);
             if self.active != Some(segment) {
-                self.active = None;
-                self.held = None;
-                state["liveId"] = Value::Null;
+                self.clear(state);
             }
         }
         if self.held == Some(segment) {
@@ -504,6 +521,58 @@ mod tests {
     }
 
     #[test]
+    fn neutral_call_clears_and_late_work_cannot_displace_the_next_card() {
+        let cards = fixture().cards;
+        let (send, recv) = mpsc::sync_channel(2);
+        let mut live = Live::new(send);
+        let mut state = json!({"turns":[]});
+        let neutral = |segment| json!({"segmentMs":segment,"revision":1,"text":"Well"});
+        live.submit(row(10, 1), true, true, &mut state);
+        live.apply(
+            Decision(recv.recv().unwrap(), Ok(Some(0))),
+            &cards,
+            &mut state,
+        );
+        live.submit(neutral(10), false, true, &mut state);
+        let stale = recv.recv().unwrap();
+        assert_eq!(state["liveId"], "early-1");
+        live.submit(neutral(20), false, true, &mut state);
+        assert!(state["liveId"].is_null());
+        live.apply(Decision(stale, Ok(Some(0))), &cards, &mut state);
+        live.apply(Decision(recv.recv().unwrap(), Ok(None)), &cards, &mut state);
+        assert!(state["liveId"].is_null());
+        live.submit(row(20, 2), true, true, &mut state);
+        live.submit(row(10, 3), true, false, &mut state);
+        live.submit(row(10, 4), true, true, &mut state);
+        live.apply(
+            Decision(recv.recv().unwrap(), Ok(Some(1))),
+            &cards,
+            &mut state,
+        );
+        assert_eq!(state["liveId"], "early-4");
+        live.submit(row(10, 5), true, false, &mut state);
+        assert_eq!(live.awaiting.as_deref(), Some("early-4"));
+        live.paint(
+            &json!({"turnId":"early-1","revision":1,"index":0,"documentKey":"guide",
+            "blockKey":"b0","visible":true,"firstLine":true,"field":"answer",
+            "translated":false,"following":true}),
+            &state,
+        );
+        assert_eq!(live.held, None);
+        let mut manual = neutral(100);
+        manual["manual"] = json!(true);
+        live.submit(manual, false, false, &mut state);
+        assert_eq!(state["liveId"], "early-4");
+        assert!(recv.recv().unwrap().row["manual"] == true);
+        live.submit(neutral(30), false, false, &mut state);
+        assert!(state["liveId"].is_null());
+        assert_eq!(recv.recv().unwrap().segment, 30);
+        live.submit(row(30, 2), true, true, &mut state);
+        assert!(recv.try_recv().is_err());
+        assert_eq!(state["turns"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
     fn publication_is_not_confirmation() {
         let cards = fixture().cards;
         let (send, recv) = mpsc::sync_channel(1);
@@ -551,7 +620,7 @@ mod tests {
         continuation["text"] = json!("And what about this?");
         live.submit(continuation, true, true, &mut state);
         let late = recv.recv().unwrap();
-        assert_eq!(state["liveId"], "early-2");
+        assert!(state["liveId"].is_null());
         live.submit(row(20, 2), true, true, &mut state);
         live.apply(Decision(late, Ok(Some(1))), &cards, &mut state);
         assert!(state["liveId"].is_null());
