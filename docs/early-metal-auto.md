@@ -1,17 +1,19 @@
-# Early с автоматическим выбором Metal
+# Automatic Metal selection for Early
 
-Standard остаётся режимом по умолчанию. Для явного выбора Early нужен [локальный комплект E5](early-live.md). Доступность Early и ускорение Whisper проверяются отдельно. Размер памяти и название процессора сами по себе не гарантируют пригодность машины.
+Standard remains the default. To opt into Early, install a [local E5 pack](early-live.md). Check Early availability separately from Whisper acceleration. Processor model and memory size alone cannot establish that a machine will keep up.
 
-## Переключение
+## Device selection
 
-На macOS arm64 сборка с функцией `whisper` позволяет запросить Metal для Early. Вариант `whisper-cpu` использует CPU. Standard работает с CPU. Auto означает запрос ускорения. Whisper может выбрать CPU самостоятельно. Фактическое устройство проверяют по диагностике размещения весов обоих контекстов.
+On macOS arm64, the `whisper` feature lets Early request Metal. The `whisper-cpu` variant and Standard use CPU. Auto requests acceleration, but Whisper may choose CPU internally. Check where each context places its weights in diagnostic logs.
 
-При возвращённой ошибке подготовки ускоренного пути приложение повторяет подготовку обоих распознавателей на CPU. При возвращённой ошибке декодирования оно повторяет тот же буфер один раз на CPU до записи результата в историю. Решение действует до конца сессии. Новый старт снова допускает ускорение. Переход на CPU сохраняет Early. Зависание или аварийное завершение нативной библиотеки таким способом восстановить нельзя.
+If initialization returns an error on the accelerated path, the app prepares both recognizers again on CPU. If decoding returns an error, the recognizer retries the same buffer once on CPU before recording the result in history. Early stays enabled. This decision applies for the rest of the session. A new Start allows acceleration again. The retry cannot recover from a native crash or hang.
 
-## Результаты и границы
+## Evidence and limits
 
-Отдельно проверены все три конфигурации Tauri, CPU и Auto на вымышленном WAV, повторное открытие, E5, экран чтения в Chrome с имитацией IPC. Дополнительная диагностическая сборка подтвердила размещение обоих контекстов Whisper в Metal и переход обоих на CPU при программно внесённых ошибках инициализации и декодирования. Это не проверка аварийного завершения нативного процесса.
+Tests covered three Tauri configurations, CPU and Auto on synthetic WAV input, reopening, E5 and the Chrome reader with mocked IPC. A separate diagnostic build confirmed Metal placement for both Whisper contexts and a switch to CPU for both after injected initialization and decoding errors. These tests did not simulate process termination.
 
-### Перед включением по умолчанию
+### Before changing the default
 
-Сохранять независимые решения о доступности Early и выборе ускорителя. Пока не разрешены вопросы поставки проверенного E5 вне macOS arm64, языков, сохранения GPT и перевода при выборе режима. При отсутствии обязательных компонентов нельзя автоматически включать Early. После [фонового контроля](plan.md#подготовка-early-к-поставке) остаются проверки на более слабом Mac и других интервью, при нагрузке и поздних финалах при Stop, а также проверка нативного чтения. Для остальных ОС подтвердить системные зависимости и работу в собственном окружении. Не объявлять рабочим режим на основании одного графа зависимостей.
+Keep mode eligibility separate from device selection. Open issues include shipping a verified E5 pack beyond macOS arm64, language support and preserving GPT and translation settings across mode changes. Never enable Early automatically when required components are missing.
+
+After the [background replay](plan.md#early-release-preparation), repeat checks on less powerful Macs and independent interviews, under load and with late final transcripts at Stop. Verify reading in a native window. Check dependencies and actual behavior on each additional OS. A dependency graph alone cannot establish runtime support.

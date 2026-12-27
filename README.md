@@ -2,7 +2,7 @@
 
 Experimental Tauri 2 interview assistant. Try an English sample question without an account, models, audio or recording files. Use only in sessions that allow recording and assistance.
 
-[Plan and evidence](docs/plan.md) · [Tracking issue](https://github.com/MicrowaveDev/micro-trainer/issues/1) · [Design review](docs/plan-review.md)
+[Plan and evidence](docs/plan.md) · [Early experiment history](docs/experiment-history.md) · [Tracking issue](https://github.com/MicrowaveDev/micro-trainer/issues/1) · [Design review](docs/plan-review.md)
 
 ## Run
 
@@ -69,7 +69,7 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 git diff --check
 ```
 
-On Apple silicon the desktop feature `whisper` includes Metal for Early. Use `whisper-cpu` alone for a CPU-only speech build or omit both for a build without speech. Standard remains the default and always requests CPU. Other targets exclude Metal and the E5 runtime. See [Early verification](docs/early-live.md#автономная-проверка) for offline tests with both feature sets. Set `MT_BROWSER` to an installed Chrome executable to run the UI suite offline.
+On Apple silicon the desktop feature `whisper` includes Metal for Early. Use `whisper-cpu` alone for a CPU-only speech build or omit both for a build without speech. Standard remains the default and always requests CPU. Other targets exclude Metal and the E5 runtime. See [Early verification](docs/early-live.md#offline-verification) for offline tests with both feature sets. Set `MT_BROWSER` to an installed Chrome executable to run the UI suite offline.
 
 For a separate opt-in check of the actual download, native model loading and offline reopen, use a fresh temporary directory. This leaves both public files there for replay. It requires the speech build prerequisites and network access to Hugging Face.
 

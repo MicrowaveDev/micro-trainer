@@ -1,48 +1,50 @@
-# Ранние подсказки
+# Early answers
 
 ## Offline pack
 
-В сборке с Whisper на macOS arm64 выберите папку с тремя заранее установленными файлами. Другие сборки продолжают работать в Standard. Модели речи задаются отдельно обычным способом. Загружать что-либо для включения Early приложение не будет.
+On macOS arm64 with Whisper enabled, select a folder containing the three files below. Other platforms continue to use Standard. Configure the speech models separately. Enabling Early does not download any files.
 
-| Путь в папке | Назначение |
+| Relative path | Contents |
 |---|---|
-| `ort.dylib` | ONNX Runtime для Apple silicon |
-| `e5/tokenizer.json` | токенизатор multilingual E5 small |
-| `e5/onnx/model_quantized.onnx` | квантованные веса E5 |
+| `ort.dylib` | ONNX Runtime for Apple silicon |
+| `e5/tokenizer.json` | Multilingual E5 small tokenizer |
+| `e5/onnx/model_quantized.onnx` | Quantized E5 weights |
 
-Поддерживается одна проверенная версия комплекта. Контрольные суммы SHA-256 закреплены в [e5.rs](../src-tauri/src/e5.rs). Можно сверить их командой `shasum -a 256 ort.dylib e5/tokenizer.json e5/onnx/model_quantized.onnx` из папки. Путь из карточки не используется для загрузки кода. Приложение загружает проверенные байты библиотеки через отдельную временную копию, веса и токенизатор из памяти. Окружение ORT общее для процесса, телеметрия отключена. Индекс строится заново на каждую сессию. Задержка подготовки зависит от библиотеки и машины.
+The app supports one verified pack. From the pack directory, compare `shasum -a 256 ort.dylib e5/tokenizer.json e5/onnx/model_quantized.onnx` with the digests in [e5.rs](../src-tauri/src/e5.rs). Cards cannot specify executable paths. The app loads a separate temporary copy of the verified library and reads weights and tokenizer from memory. All sessions share a process-wide ORT environment with telemetry disabled. The index is rebuilt each session, so preparation time depends on library size and hardware.
 
-Входы E5 — `passage: ` с вопросом и ответом через пробел и `query: ` с поступившей репликой. Ограничение 512 токенов, нормированная сумма векторов без паддинга. До пяти ближайших по косинусу, только непустые ответы выбранной темы. Индексы остаются исходными. При отсутствии отличающегося конкурента — отказ. Поиск использует непустое пересечение ASCII-термов, поэтому применимость ограничена английской речью. Auto относится к Whisper. Для полностью русских вопросов выбирайте Standard.
+E5 receives `passage: ` followed by the question and answer separated by a space, or `query: ` followed by the incoming utterance. Input is capped at 512 tokens. The app sums non-padding vectors and normalizes the result. It returns up to five nearest cosine matches with nonempty answers in the selected topic, preserving original indices. Selection requires a distinct runner-up and at least one shared ASCII term. Use Early for English speech and Standard for questions entirely in Russian. Auto applies to Whisper.
 
-### Когда появляется и снимается ответ
+## When an answer appears or clears
 
-В явно выбранном Early действует правило P. После каждого успешного поиска по префиксу Call приложение проверяет лидера по порогу 0,78 и отрыву от конкурента не менее 0,010 (0,004 при совпадении с вопросом и двух общих термах), даже если просьба ещё не распознана. Для раннего ответа нужны два соседних префикса одного физического сегмента с одним и тем же пригодным индексом карточки. Номер ревизии должен вырасти ровно на единицу, а время конца фрагмента — увеличиться. Непригодный лидер разрывает цепочку.
+Standard remains the default. Early uses policy P. After each successful search over a partial Call utterance, the leader must score at least 0.78 and beat the runner-up by at least 0.010. The margin drops to 0.004 with question overlap and two shared terms. The check runs even before the app detects a request. Two adjacent prefixes of the same physical speech segment must yield the same eligible card index. The revision must increase by exactly one and the end time must advance. An ineligible leader breaks the chain.
 
-Признак вопроса или просьбы нужен только на текущем префиксе. Поэтому после нейтрального начала явная просьба уже может дать ответ. Нейтральная ревизия сама ничего не публикует, но может подтвердить устойчивость на следующем шаге. Финал оценивается отдельно по собственному признаку запроса и пригодности лидера. Он не использует и не заменяет сохранённый префикс. Standard остаётся режимом по умолчанию.
+Only the current prefix must contain a question or request. A neutral opening can establish stability for the next revision without triggering a card. A final utterance uses its own request flag and leader eligibility. It neither consumes nor replaces the stored prefix.
 
-Префиксы Call декодируются на второй модели Whisper без очереди. Один поиск E5 может выполняться и один ждать. При перегрузке возможны пропуски. Ошибка поиска, переполнение или результат через 2 секунды и позднее дают предупреждение. Следующий текст отменяет ожидание, финал закрывает сегмент для поздних префиксов.
+A second Whisper context handles Call prefixes without a backlog. E5 allows one active search and one waiting search. Excess work can be skipped. Search errors, a full queue and results arriving after two seconds or more trigger warnings. New text cancels the pending decision. A final utterance closes the segment to late prefixes.
 
-До подтверждения показа новая ревизия может исправить автоматический ответ. После подтверждения поиск по тому же сегменту больше не запускается. Подтверждение после двух кадров требует видимости первой строки, режима слежения и совпадения версии и карточки. Это сигнал WebView, без доказательства чтения человеком.
+A newer revision can correct the automatic answer until the app acknowledges its display. After acknowledgement the app skips searches for that segment. The WebView checks the first line, follow mode, revision and card identity after two frames. This does not establish that the user read the answer.
 
-Первая самостоятельная просьба следующего сегмента снимает автоматический выбор, даже если замены нет. При ручном выборе или прокрутке интерфейс сохраняет текст и позицию чтения. **Follow live** возвращает к текущему автоматическому ответу или пустому Live.
+The first independent request in the next segment clears the automatic selection even when no replacement exists. Manual selection or scrolling preserves the text and reading position. **Follow live** returns to the current automatic answer or an empty Live view.
 
-Остановка завершает сохранение независимо от результатов поиска. После завершения архива или при отмене подготовки процесс ждёт освобождения вспомогательных моделей перед следующим Start. Уже выполняющийся нативный вызов не прерывается посередине. Зависание нативной библиотеки может задержать повторный запуск или выход. Локальные настройки, переходы и ограничения описаны в [инструкции](ui.md#early-answers).
+Stop completes the archive independently of search. After the archive closes or preparation is canceled, the process waits for auxiliary models to release resources before another Start. Native calls run to completion. A hung library can delay a restart or exit. See [settings and transitions](ui.md#early-answers).
 
-## Whisper и CPU
+## Whisper and CPU fallback
 
-На macOS arm64 сборка `whisper` перед каждой сессией Early проверяет устройство через тот же реестр ggml, который использует Whisper, и пробует инициализировать его. Auto означает запрос ускорения Metal. Драйвер и Whisper сами выбирают размещение операций и весов. Standard и Silero работают на CPU. В сборке `whisper-cpu` ускорение отсутствует, Early доступен с тем же комплектом E5 на Apple silicon.
+Before each Early session on macOS arm64, the `whisper` build checks the same ggml device registry Whisper uses and attempts device initialization. Auto requests Metal acceleration. Whisper and the driver choose placement for operations and weights. Standard and Silero use the CPU. The `whisper-cpu` build supports Early with the same E5 pack on Apple silicon without acceleration.
 
-При отсутствии устройства оба распознавателя сразу используют CPU. Если инициализация одного контекста Auto вернула ошибку, приложение освобождает оба и один раз готовит пару на CPU до начала записи. При ошибке CPU подготовка завершается с ошибкой. Проверка файлов, языка, VAD и E5 выполняется отдельно. Нативная ошибка инициализации Whisper после проверки заголовка может также означать повреждение весов.
+If no device is available, both recognizers start on CPU. If either Auto context returns an initialization error, the app releases the pair and prepares both on CPU once before recording. Failure on CPU ends preparation. File, language, VAD and E5 checks are separate. A native Whisper initialization failure after header validation can also indicate corrupt weights.
 
-При возврате ошибки из `full` на Auto распознаватель повторяет тот же фрагмент на CPU с новыми параметрами. Второй распознаватель завершает текущий вызов и переходит на CPU перед следующим. Решение действует до следующего Start. Оба потока загружают CPU-контексты по очереди. Перед повторным открытием управляемых моделей приложение заново проверяет активную пару и контрольные суммы. Состояние VAD, исходный звук и история сохраняются. Пустая расшифровка не запускает повтор. При отказе основного распознавателя запись продолжается с неполной расшифровкой. При отказе префиксного во время записи дальнейшие снимки отключаются, остаются финальные реплики. Неустранённые сбои декодирования дают Partial. После Stop запоздалый отказ префикса игнорируется, ошибки финальной расшифровки по-прежнему учитываются. Таймаут ожидания расшифровки при Stop остаётся равным трём секундам. Восстановление после зависания, аварийного завершения нативного кода или нехватки памяти с остановкой процесса не гарантируется.
+If `full` returns an error on Auto, the recognizer retries the same audio once on CPU with fresh parameters. The other recognizer finishes its current call and switches before its next call. The decision lasts until the next Start. CPU contexts load serially. The app revalidates the active pair and checksums before reopening managed models. VAD state, audio and history survive the retry. An empty transcript does not trigger a retry.
 
-## Автономная проверка
+If the primary recognizer fails, recording continues with an incomplete transcript. A prefix failure during recording disables further snapshots and leaves final utterances enabled. Unresolved decode errors produce Partial. Stop ignores late prefix failures but still accounts for final transcription errors. The stop timeout for transcription remains three seconds. A native hang, crash or process termination under memory pressure can prevent recovery.
 
-Запускайте после сборки интерфейса с уже заполненными кэшами, CMake и локальными моделями. Укажите абсолютные пути в MT_E5_PACK и MT_SPEECH_PACK (ggml-base.bin и ggml-silero-v6.2.0.bin). В MT_SYNTH пример создаёт синтетические Call.wav и Mic.wav, mono PCM16 16 кГц. Для early_wav нужна одна английская просьба о кэше с достаточно длинной речью для двух совпадающих префиксов, тишиной в конце и пустой дорожкой Mic той же длины. Ожидается первая карточка b0 из встроенной библиотеки. Проверяйте коды выхода отдельных процессов. Не запускайте сборки одновременно с проверкой WAV.
+## Offline verification
+
+Build the frontend first. Use populated caches, CMake and local models. Set absolute paths for MT_E5_PACK and MT_SPEECH_PACK (containing ggml-base.bin and ggml-silero-v6.2.0.bin). The example creates synthetic 16 kHz mono PCM16 Call.wav and Mic.wav in MT_SYNTH. The early_wav test expects an English cache question long enough for two matching prefixes, trailing silence and a silent Mic track of equal length. The expected card is b0 from the built-in library. Check each process exit code. Avoid concurrent builds during WAV tests.
 
 ```sh
 set -e
-# macOS, установленный голос Samantha. Синтез только в файлы.
+# macOS with the Samantha voice installed. Synthesize to files only.
 export MT_SYNTH="$(mktemp -d)"
 cat >"$MT_SYNTH/input.json" <<'JSON'
 [{"startMs":500,"endMs":10000,"channel":"Call","text":"Could you please explain what is a cache, how a cache stores reusable results close to readers and how an expiry policy can control stale reads?"}]
@@ -58,4 +60,4 @@ for feature in whisper-cpu whisper; do
 done
 ```
 
-Синтетическая проверка подтверждает доставку префикса, регистрацию карточки через имитацию сообщения окна, сохранение WAV и финального текста, отмену подготовки и повторный Start. Она не доказывает размещение весов на GPU или видимость карточки в нативном окне.
+The synthetic test checks prefix delivery, a simulated display acknowledgement, saved WAV and final text, canceled preparation and restart. GPU weight placement and native window visibility require separate checks.

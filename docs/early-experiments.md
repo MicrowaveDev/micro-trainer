@@ -1,29 +1,31 @@
-# Проверка ранних подсказок
+# Evaluating Early suggestions
 
-Связанная [задача #41](https://github.com/MicrowaveDev/micro-trainer/issues/41). База экспериментов — реализация 581d5da, Standard по умолчанию, Early с правилом P включается явно. Три независимых исполнителя работают с неизменяемыми входами. Координатор фиксирует протокол, проверяет результаты и интегрирует только документацию. Исследования не меняют приложение. Данные и частные отчёты остаются вне Git.
+[Issue #41](https://github.com/MicrowaveDev/micro-trainer/issues/41) tracks the implementation. All three studies use the product code at 581d5da. Standard is the default and Early uses policy P by explicit choice. Three independent workers use immutable inputs. The coordinator freezes the protocol, checks results and integrates documentation. The studies do not change app behavior. Recordings, private reports and raw events stay outside Git.
 
-## Общие правила
+## Shared protocol
 
-До оценки зафиксировать варианты и их параметры. Сначала воспроизвести P. Отказаться от выводов при расхождении контрольных событий. Использовать время исходного сегмента Call и ключи документа и блока. Один непрерывный показ соответствует максимум одной цели. Учитывать готовность и подтверждение до начала речи Mic отдельно, запасы 0,5 и 1 с, сдвиг 40 мс, лишние эпизоды на 10 минут, мешающие смены, длительность неправильной карточки и перенос. Разделять известные интервалы и неизвестные. Не использовать разметку и будущие события при принятии решения. Два кадра моделируют подтверждение, чтение не измеряется.
+Freeze the alternatives and their parameters before scoring. Reproduce P first. Stop the comparison if control events disagree. Match the original Call segment time and both document and block keys. A continuous display can earn credit for at most one target. Count readiness and acknowledgement before Mic speech separately. Report 0.5 and 1 second margins, sensitivity to a 40 ms shift, extra episodes per ten minutes, disruptive switches, time showing a wrong card and carryover. Separate labeled and unknown intervals. Keep labels and future events out of decisions. Two simulated frames approximate acknowledgement. Reading is unobserved.
 
-## A. Снятие карточки
+## A. Clearing a suggestion
 
-По событиям полного контроля при фиксированных публикациях сравнить P с ограничением времени, снятием после продолжительной речи Mic, при смене сегмента Call и комбинированным правилом. Использовать время доступности сигналов приложению. Измерить потерю полезного времени, проверить сценарии ручного удержания и Follow live. Цель — менее 20 секунд неверной карточки в размеченных окнах, без потери своевременных подтверждений, лишних смен и сокращения времени для чтения ниже секунды при наличии такого запаса. Отдельно проверить слишком раннее снятие. Пересчёт на фиксированных публикациях не моделирует повторный поиск.
+Keep publications fixed in the full replay log. Compare P with a time limit, sustained Mic speech, a new Call segment and a combination. Use the time at which each signal became available to the app. Measure lost useful time and test manual pinning and Follow live. Target less than 20 seconds of wrong-card time in labeled windows, with no lost timely acknowledgements or new disruptive switches. Preserve at least one second of reading time wherever available. Check for premature clearing separately. Fixed publications cannot model a fresh search.
 
-## B. Появление карточки
+## B. Showing a suggestion
 
-Сравнить P с ограниченной памятью запроса, устойчивостью лидера на нескольких ревизиях и отдельным решением для финала. Использовать наблюдаемые кандидаты, признаки и фактическое время результатов. Не восстанавливать отсутствующие поиски после удержания. Указать расхождение траекторий и долю неизвестных исходов. Цель — минимум 6 из 7 своевременных подтверждений с сохранением прежних попаданий, без роста лишних эпизодов, мешающих смен и неверной экспозиции. Сохранить исходное снятие, не подбирать правила по идентификаторам.
+Compare P with short-lived request memory, leader stability across more revisions and a separate final-utterance decision. Use observed candidates, features and actual result times. Do not invent missing searches after a hold. Report the first divergence and the fraction of unknown outcomes. Target at least six of seven timely acknowledgements while preserving all previous hits. Extra episodes, disruptive switches and wrong-card time must not increase. Keep the original clearing rule. Never tune policies by target ID.
 
-## C. Независимые записи
+## C. Independent recordings
 
-Подготовить до трёх новых пар Call и Mic. Проверить происхождение, дубликаты, синхронизацию, пригодность языка, наличие независимой библиотеки и разметки, исключить пересечение с разработкой. Заморозить входы, версию P и процедуру до раскрытия результатов. При наличии независимого эталона и пригодных входов оценить неизменённый P по каждому интервью отдельно. Без эталона ограничиться проверкой готовности и слепой подготовкой разметки. Не подменять отсутствие эталона ответами модели. Не использовать контрольные записи для настройки A и B. Сохранять отдельный закрытый набор для будущей совместной проверки.
+Prepare up to three new Call and Mic pairs. Check provenance, duplicate content, synchronization, language, an independent library and labels. Exclude inputs used during development. Freeze inputs, P and the procedure before seeing results. Evaluate unchanged P separately on each eligible interview with an independent reference. If that reference is missing, assess readiness and prepare blind labeling materials only. Model answers cannot serve as ground truth. Keep evaluation recordings out of A and B tuning. Reserve a separate sealed set for a future combined check.
 
-## Решение
+## Independent review before execution
 
-Исполнители возвращают воспроизводимые скрипты, хеши входов, проверки, результаты по вариантам и ограничения. Координатор сверяет первичные события и отрицательные примеры. Достижение цели на знакомой записи даёт основание для отдельной совместной проверки. Решение о смене режима по умолчанию требует независимых записей и проверки чтения в нативном окне.
+- A may use delivered Mic finals and submitted Call segments. Only the scorer sees annotated speech boundaries. Bind timers to card versions and prevent stale state updates from restoring cleared cards. Measure continuous visibility from acknowledgement to speech and the fraction of the useful window retained. Simulate manual pinning across a card change, history, scroll position and a return to empty Follow live.
+- B checks request order, current serial, timeout, cancellation, polling every 75 ms and validation after two frames. Verify actual acceptance for P. For alternatives report simulated results and uncertainty bounds after divergence.
+- C must reserve at least one pair before scoring. Check for re-encoded copies, prior processing and evidence that the library predates the interview. Report the number of eligible independent pairs separately.
 
-## Уточнения независимого ревью до запуска
+## Decision
 
-- A использует только доставленные финалы Mic и отправленные сегменты Call. Границы речи из разметки доступны оценщику. Привязать таймер к версии, исключить воскрешение карточки при обновлении состояния. Считать непрерывную видимость после подтверждения до начала речи и долю сохранённого полезного окна. Синтетически проверить ручное удержание при смене карточки, историю, прокрутку и возврат в пустой Follow live.
-- B проверяет порядок заявок, текущий номер, таймаут, отмену ожидания, опрос каждые 75 мс и повторную сверку после двух кадров. Для P проверить фактическое принятие. Для новых вариантов показывать результат моделирования и границы неопределённости после расхождения.
-- C до оценки оставляет минимум одну пару закрытой для совместной проверки. Выявлять повторы при смене кодека, прежнюю обработку и происхождение библиотеки до интервью. Отдельно указать число пригодных независимых пар.
+Each worker returns reproducible scripts, input hashes, checks, results by variant and limitations. The coordinator verifies primary events and negative controls. Meeting the target on a familiar recording warrants a separate combined check. A default change requires independent interviews and a native reading test.
+
+[Results and limitations](experiment-history.md#7-follow-up-experiments-on-the-frozen-run) include the unsuccessful variants and negative control.

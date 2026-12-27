@@ -1,92 +1,92 @@
-# Micro Trainer — ревью плана до реализации
+# Micro Trainer pre-implementation review
 
-Проверена [исходная редакция плана](https://github.com/MicrowaveDev/microwave-hub/blob/eaaeff7e1d14bd9df09e19ba29c27c7bfcc4f5f0/docs/plans/memora-live.md). Номера строк ниже относятся к ней. Три независимых разбора охватывали аудио и архив, API Memora и первую версию приложения. Это историческая запись ревью. Принятые решения и порядок проверки зафиксированы в [обновлённом плане](plan.md).
+The line numbers refer to the [original plan](https://github.com/MicrowaveDev/microwave-hub/blob/eaaeff7e1d14bd9df09e19ba29c27c7bfcc4f5f0/docs/plans/memora-live.md). Three independent reviews covered audio and archiving, the Memora API and the initial app. This historical review records the proposals. The [updated plan](plan.md) records decisions and verification order.
 
-**Вывод.** План готов для короткого сквозного эксперимента. До параллельной реализации нужны единые правила для поиска, границ сессии и сохранности записи. Основной риск — потеря разговора или передача текста за пределы устройства, пока интерфейс показывает, что всё работает штатно.
+**Conclusion.** The plan was ready for a short end-to-end experiment. Parallel implementation needed shared rules for search, session boundaries and recording integrity. The main risks were losing the conversation or sending text off the device while the interface indicated normal operation.
 
-## Содержание
+## Contents
 
-- [Что сохранить](#что-сохранить)
-- [Блокирующие решения](#блокирующие-решения)
-- [Детали до голосовой версии](#детали-до-голосовой-версии)
-- [Проверка качества](#проверка-качества)
-- [Порядок работ](#порядок-работ)
+- [What to retain](#what-to-retain)
+- [Blocking decisions](#blocking-decisions)
+- [Before voice support](#before-voice-support)
+- [Quality checks](#quality-checks)
+- [Work sequence](#work-sequence)
 
-## Что сохранить
+## What to retain
 
-Один тег перед Start, раздельные Call и Mic, запуск поиска только по реплике собеседника, варианты английского ответа, вкладка All Q&A. Автосохранение включено по умолчанию. После успешного Stop виден только полный кликабельный путь в Documents. Ошибка или частичная запись требуют явного предупреждения. Формат FLAC, порог тишины и выбранные библиотеки остаются проверяемыми гипотезами.
+Choose one tag before Start, keep Call and Mic separate, search only on the other speaker's utterances, offer English answer variants and retain All Q&A. Enable autosave by default. After a successful Stop show only the full clickable Documents path. Warn explicitly about failures and partial recordings. Treat FLAC, silence thresholds and library choices as hypotheses.
 
-## Блокирующие решения
+## Blocking decisions
 
-### P0.1. Куда уходит вопрос · строки 58–62
+### P0.1. Where questions go · lines 58–62
 
-По исходному сценарию завершённый вопрос получает Memora. В проверенной версии e34f9db вызов поиска вычисляет embedding запроса через настроенного провайдера (memora/src/modules/memories/memory-search.service.ts, 41–56). Адрес localhost сам по себе не гарантирует локальную обработку. Разрешение индексировать проверенные материалы не распространяется автоматически на живую речь.
+In the original design Memora received the completed question. At e34f9db, search generated a query embedding through the configured provider (memora/src/modules/memories/memory-search.service.ts, 41–56). A localhost endpoint alone does not ensure local processing. Permission to index reviewed material does not automatically cover live speech.
 
-| Режим | Реализация | Ограничение |
+| Mode | Implementation | Limitation |
 |---|---|---|
-| Connected, исходный сценарий | Передавать только законченный текст Call в Memora. Использовать явно разрешённую конфигурацию провайдера или проверенный локальный поиск на сервере | Текущий API принимает только query. Среди трёх результатов могут оказаться проекты. Сортировкой тройки нельзя вернуть пропущенную карточку компании |
-| Поиск в памяти, возможное упрощение | До встречи получить все Q&A через библиотеку, затем искать в клиенте без отправки реплик | Меняет место поиска. Нужна проверка качества перефразировок и отдельное решение до замены Connected |
+| Connected, original design | Send only final Call text to Memora. Use an explicitly authorized provider configuration or verified server-side local search | The API accepts only query. Projects can take up the three result slots. Reranking those three cannot recover an omitted company card |
+| In-memory alternative | Fetch all library Q&A before the meeting and search in the client without sending speech | Changes where retrieval happens. Test paraphrases and decide explicitly before replacing Connected |
 
-Рекомендация для эксперимента — сохранить Connected как целевой сценарий и сравнить его на синтетических вопросах с простым текстовым поиском. Ветка codex/local-materials-search, f0fbc84, содержит экспериментальные скрипты. Их результаты на другом корпусе не подтверждают качество на интервью. Если обязательны локальность и отправка в Memora, оценить перенос поиска на сервер с отдельным контрактом без внешнего fallback. Не строить сразу два рабочих движка.
+Keep Connected as the target and compare it with simple text search on synthetic questions. Experimental scripts on codex/local-materials-search at f0fbc84 used a different corpus and cannot establish interview quality. If processing must stay local while Memora receives questions, evaluate a separate server-side contract without external fallback. Avoid building two production engines up front.
 
-До включения внешней обработки не отправлять живые реплики внешнему провайдеру, включая повторы при ошибке. Если нет доступного поиска, явно предложить режим «Только запись». Проверить отключение сети после загрузки и отсутствие текстов, токенов, аудио в логах и телеметрии.
+Until external processing is enabled, keep live utterances away from external providers, including retries. Explicitly offer recording only when search is unavailable. Test disconnection after loading and check that logs and telemetry contain no text, tokens or audio.
 
-### P0.2. Авторизация и загрузка · строки 58–59, 85
+### P0.2. Authentication and loading · lines 58–59, 85
 
-В memora/src/modules/materials/library.routes.ts (51–93) и library.auth.ts (13, 45–59) библиотека использует вход через форму с точным Origin, ответ 303 и Secure/HttpOnly cookie на 8 часов. Bearer поиска к библиотеке не подходит. В ходе ревью curl с cookie в памяти получил 96 карточек двумя страницами по 50 и 46. Проверен HTTP loopback конкретной установки. Совместимость с Rust-клиентом ещё предстоит проверить.
+In memora/src/modules/materials/library.routes.ts (51–93) and library.auth.ts (13, 45–59), library access uses a form login with an exact Origin, a 303 response and an eight-hour Secure/HttpOnly cookie. The search bearer cannot access the library. During review, curl with an in-memory cookie fetched 96 cards across pages of 50 and 46. This verified HTTP loopback on one installation. Rust client compatibility remained open.
 
-- До UI провести интеграционный тест выбранного Rust-клиента на HTTP loopback и HTTPS. Запретить перенаправление учётных данных на другой origin. Не ослаблять Secure и не использовать management token. При несовместимости оценить отдельный библиотечный токен только для чтения.
-- Отработать 401, 403, 429, истечение сессии и обрыв второй страницы. Не запускать бесконечный вход и не прерывать текущую запись. Секреты и cookie остаются на стороне Rust.
+- Before UI integration, test the Rust client on HTTP loopback and HTTPS. Prevent credential redirects to another origin. Keep Secure enabled and avoid management tokens. If incompatible, consider a separate read-only library token.
+- Exercise 401, 403, 429, session expiry and a lost second page. Avoid login loops and keep recording. Secrets and cookies stay in Rust.
 
-### P0.3. Один владелец сессии · строки 18–24, 43–44, 54
+### P0.3. One session owner · lines 18–24, 43–44, 54
 
-Rust владеет состоянием. UI отображает события и отправляет команды. Основной путь — Idle → Preparing → Recording → Finalizing → Saved, Partial или Failed. Новая сессия получает новый sessionId. Все события несут sessionId и последовательный номер, ответы также turnId и revision. Клиент игнорирует устаревшие события.
+Rust owns state. The UI displays events and sends commands. The main path is Idle → Preparing → Recording → Finalizing → Saved, Partial or Failed. Assign each session a new sessionId. Include sessionId and sequence on every event, plus turnId and revision on answers. Ignore stale events on the client.
 
-| Событие | Ожидаемое поведение |
+| Event | Expected behavior |
 |---|---|
-| Start | Проверить разрешения, каталог, запись на диск, готовность обоих источников. Показать Recording только после запуска обоих каналов. При отказе второго освободить первый |
-| Stop в Preparing | Отменить запуск и освободить ресурсы. Не показывать успешную запись пустого интервью |
-| Stop, закрытие окна, повторный Stop | Одна операция завершения. Сразу прекратить захват, сбросить очередь архива, ограничить ожидание распознавания, отменить поиск. Заблокировать новый Start до завершения |
-| Saved | Дорожки читаются, длительности проверены, журнал и метаданные сохранены. Показать только путь |
-| Partial / Failed | Если есть полезные файлы, показать путь и причину неполноты. Если восстановить нечего, сообщить об ошибке без ложного пути |
+| Start | Check permissions, directory, disk writes and both sources. Show Recording once both channels start. Release the first if the second fails |
+| Stop during Preparing | Cancel startup and free resources. Avoid reporting an empty interview as saved |
+| Stop, window close, repeated Stop | Finalize once. Stop capture immediately, drain the archive queue, bound transcription time and cancel search. Block another Start until completion |
+| Saved | Both tracks are readable, durations verified, journal and metadata saved. Show only the path |
+| Partial / Failed | Show the path and reason if useful files survive. If nothing is recoverable, report the error without a misleading path |
 
-Проверить двойной клик, зависшую модель, закрытие при сохранении и поздний ответ предыдущей встречи. При неполной расшифровке сохранить аудио и обозначить пробел в тексте.
+Test double clicks, a stalled model, closing during save and a late answer from the previous meeting. Preserve audio and mark transcript gaps if transcription is incomplete.
 
-### P0.4. Запись без второго полного прохода · строки 40–45, 83
+### P0.4. Recording in one pass · lines 40–45, 83
 
-Сборка FLAC из фрагментов может потребовать места одновременно под фрагменты и конечные файлы. Особенно опасен почти полный диск при Stop. Предложение для сравнения — два моно PCM WAV с записью непосредственно в файлы, журнал JSONL для реплик и атомарно обновляемый session.json. При 16 кГц и 16 бит обе дорожки занимают 230,4 МБ в час без заголовков. Это расчёт, не замер. Предусмотреть ротацию до лимита RIFF. Проверить качество и место относительно FLAC до выбора формата.
+Combining FLAC fragments can require space for both the fragments and the output, especially risky near Stop on a full disk. Compare two directly written mono PCM WAV files, an append-only transcript journal and atomic session.json updates. At 16 kHz and 16 bits the two tracks require an estimated 230.4 MB per hour excluding headers. Rotate before the RIFF limit. Compare quality and storage with FLAC before selecting a format.
 
-- Создавать уникальную папку и метаданные до первого аудиобуфера. Не включать название компании в имя по умолчанию, если раскрытие тега в синхронизируемом каталоге нежелательно. Предупредить о возможной синхронизации Documents до первой встречи.
-- Фиксировать позиции обоих файлов и завершённые реплики по общей шкале времени. На старте восстанавливать только незакрытые папки без активного владельца. Для WAV восстановить заголовки по целым аудиокадрам, собрать interview.md из журнала. Повторное восстановление не должно дублировать реплики.
-- Предлагаемый предел потери при принудительном завершении процесса — 5 секунд. Отдельно проверить прерывание в Recording, Finalizing и при восстановлении, заполнение диска во время записи и непосредственно перед Stop. Не обещать устойчивость при отказе накопителя без испытаний.
+- Create a unique directory and metadata before the first buffer. Omit company names by default if tags could leak through a synced directory. Warn about possible Documents synchronization before the first meeting.
+- Record positions in both files and completed utterances on a shared timeline. On startup recover only unfinished directories without a live owner. Repair WAV headers using whole audio frames and rebuild interview.md from the journal. Repeated recovery must not duplicate utterances.
+- Proposed maximum loss on forced process termination is five seconds. Test interruption during Recording, Finalizing and recovery. Fill the disk during recording and immediately before Stop. Storage failure resilience requires separate testing.
 
-## Детали до голосовой версии
+## Before voice support
 
-| Приоритет и строки | Что уточнить | Проверка |
+| Priority and lines | Details | Verification |
 |---|---|---|
-| P1, 49–54 | Независимые ограниченные очереди. При перегрузке приоритет у архива, затем у Call. Допустимо отложить распознавание Mic, зафиксировать разрыв. Не терять аудио молча | Замедлить STT втрое. Измерить память, длину очереди и сохранность дорожек |
-| P1, 49–52 | Закрепить выбранные устройства, монотонную шкалу и метки разрывов. Не расширять захват на всю систему при потере приложения. Микрофон может слышать динамики, а системный звук — уведомления | Наушники и динамики, 44,1/48 кГц, Bluetooth, сон, часовой прогон. Предлагаемый предел дрейфа 100 мс вне разрывов |
-| P1, 53–54 | Ручная и автоматическая отправка используют один turnId. Продолжение меняет revision. Отдельный вопрос получает новый ID. Старый результат не заменяет новый | Незаконченная фраза, уточнение, два вопроса подряд, короткое подтверждение и ручная отправка в момент финализации |
-| P1, 20–21 | После ручной прокрутки или смены варианта закрепить читаемый ответ, показать «Новый вопрос». Хранить выбор по ID. Не перехватывать стрелки в поле поиска | Два новых вопроса при чтении варианта №2. В All Q&A сохранить запрос, раскрытие и прокрутку |
-| P1, 58–61 | Загружать страницы без фильтра, проверять total и уникальность documentKey + blockKey. Не суммировать общие счётчики тегов. При расхождении повторить один раз. Не заменять полный набор частичным | Изменить библиотеку между страницами. API не возвращает revision, поэтому строгий снимок без серверной поддержки не гарантирован |
-| P1, 58–61 | Для Live исключить project и question-only. В библиотеке помечать вопросы без ответа. У типа Q&A нет признаков проверки и языка. Выводить «Из библиотеки». Бонус компании применять после порога релевантности | Пустышка как единственное совпадение, конфликт точного общего ответа со слабым совпадением компании, обрезанный фрагмент, отсутствующий ключ |
+| P1, 49–54 | Bound queues independently. Prioritize archive writes, then Call. Defer Mic transcription and mark gaps if needed. Never lose audio silently | Slow STT by a factor of three and measure memory, queue depth and track integrity |
+| P1, 49–52 | Pin devices, use monotonic time and mark gaps. Losing an app must not expand capture to all system audio. Mic can pick up speakers and system audio can include notifications | Headphones and speakers, 44.1/48 kHz, Bluetooth, sleep and an hour-long run. Suggested drift limit 100 ms outside gaps |
+| P1, 53–54 | Share turnId between manual and automatic submission. A continuation changes revision. A separate question gets a new ID. Late results cannot replace newer ones | Unfinished phrases, clarifications, consecutive questions, short acknowledgements and manual submission during finalization |
+| P1, 20–21 | Pin the answer after scrolling or selecting another variant and show New question. Track selection by ID. Leave arrow keys to the search field | Receive two new questions while reading the second variant. Preserve the query, expanded items and scroll in All Q&A |
+| P1, 58–61 | Fetch unfiltered pages and validate total and uniqueness of documentKey + blockKey. Avoid summing overlapping tag totals. Retry once on mismatch. Keep the complete set if a refresh is partial | Change the library between pages. Without a revision from the server a strict snapshot is not guaranteed |
+| P1, 58–61 | Exclude project and question-only entries from Live. Mark unanswered library questions. Q&A lacks review and language flags. Label results From library. Apply the company bonus after the relevance threshold | A sole empty hit, exact generic versus weak company match, a truncated snippet and a missing key |
 
-Основания по коду Memora — src/modules/materials/library.repository.ts (28–65), library.routes.ts (85–93), materials.schema.ts (33–47, 61–84), materials.service.ts (139–168). Идентификаторы показанных карточек полезно дополнить хешем версии текста для последующей сверки.
+Memora references include src/modules/materials/library.repository.ts (28–65), library.routes.ts (85–93), materials.schema.ts (33–47, 61–84) and materials.service.ts (139–168). Store a hash of the displayed text version alongside card IDs for later comparison.
 
-## Проверка качества
+## Quality checks
 
-До выбора движка собрать воспроизводимый набор из 30 синтетических реплик без личных данных. Для каждой хранить границы звука, текст, тег, ожидаемое число запросов и допустимые ID ответа либо ожидаемый отказ. Предложенный состав — 8 точных вопросов, 8 перефразировок, 4 сложных случая с паузой или ошибкой распознавания, 5 вопросов без материала и 5 реплик без запроса. Для части примеров добавить конфликт тегов.
+Before choosing an engine, create 30 reproducible synthetic utterances without personal data. Store audio boundaries, text, tag, expected query count and acceptable answer IDs or expected abstention. Include eight exact questions, eight paraphrases, four difficult pauses or recognition errors, five unsupported questions and five non-requests. Add conflicting tags to some cases.
 
-1. Прогнать эталонный текст, затем те же реплики аудио. Различать ошибку определения вопроса, распознавания и поиска.
-2. Для 20 вопросов с ответом показать долю верных первых карточек и попаданий в тройку, считая пропуски ошибками. Отдельно посчитать неверные ответы на неизвестные вопросы, ложные запросы и дубли.
-3. Измерить медиану и p95 от окончания звука до отрисовки подходящей карточки с учётом паузы. Указать число успешных измерений, устройство и модель. Исходная цель p95 до 2 с оставляет 1,1–1,4 с после паузы. При 20 примерах p95 лишь предварительный ориентир.
-4. Предложенный минимум для первого сравнения — 16/20 правильных первых ответов, 18/20 попаданий в тройку, ноль ложных запусков на пяти нейтральных репликах и ноль выданных ответов на пяти неизвестных. Пороги уточнить на независимом наборе до публичной беты.
+1. Run the reference text and then the same audio. Separate question detection, transcription and retrieval errors.
+2. On the 20 answerable questions report top-one and top-three accuracy, counting omissions as errors. Separately count incorrect answers to unknown questions, false triggers and duplicates.
+3. Measure median and p95 from speech end to rendering the relevant card, including silence. Report the number of successes, device and model. A two-second p95 target leaves 1.1–1.4 seconds after the pause. With 20 examples the percentile is preliminary.
+4. Proposed first comparison thresholds were 16/20 correct first answers, 18/20 top-three hits, zero false triggers on five neutral utterances and zero answers on five unknowns. Review these thresholds on independent data before public beta.
 
-## Порядок работ
+## Work sequence
 
-1. **До этапа A** ведущий готовит вымышленные карточки, синтетические дорожки и форму результатов. Параллельно проверить вход из Rust и запись двух реальных каналов на Mac на согласованном тестовом звонке.
-2. **Один сквозной прогон** через минимальное окно. Start → две дорожки → распознавание Call → поиск среди тестовых карточек → отрисовка → Stop → открытие папки. Повторить без сети и с аварийным завершением. Сравнить нагрузку с распознаванием обоих каналов.
-3. **После замеров** выбрать путь поиска, формат архива, правила сессии и лимиты. Ведущий обновляет основной план и контракты A. Затем можно разделять B–F по исходной таблице и интегрировать через G.
-4. **Отложить** постоянный локальный индекс, импорт CV, генерацию новых ответов, дополнительные провайдеры и экспорт FLAC, если выбран WAV. Сохранить CI трёх ОС с начала разработки. Для заявления о поддержке каждой ОС требуется реальная проверка устройств.
+1. **Before A**, the lead prepares fictional cards, synthetic tracks and a results form. In parallel check Rust login and dual-channel Mac recording in an agreed test call.
+2. **Run one end-to-end test** through a minimal window. Start → two tracks → Call recognition → fixture search → rendering → Stop → open folder. Repeat offline and with forced termination. Compare load when transcribing both channels.
+3. **After measurement**, choose retrieval, archive format, session rules and limits. The lead updates the main plan and A contracts. Split B–F according to the original table and integrate through G.
+4. **Defer** a persistent local index, CV import, answer generation, additional providers and FLAC export if WAV is selected. Keep three-OS CI from the start. Verify actual devices before claiming support on each OS.
 
-Код приложения не реализовывался. Качество поиска, задержка, устойчивость записи и совместимость устройств остаются открытыми до эксперимента.
+This review preceded implementation. Search quality, latency, recording resilience and device compatibility were still open questions.

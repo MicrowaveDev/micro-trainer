@@ -1,57 +1,57 @@
-# Поиск ответов в Micro Trainer и локальный запуск Memora
+# Answer retrieval in Micro Trainer and running Memora locally
 
-25 декабря 2026 г. · Исследование для [задачи #1](https://github.com/MicrowaveDev/micro-trainer/issues/1) · Micro Trainer `2fd1981`, Memora `e34f9db` (включена в `8d2a7cf`).
+December 25, 2026 · Research for [issue #1](https://github.com/MicrowaveDev/micro-trainer/issues/1) · Micro Trainer `2fd1981`, Memora `e34f9db` (included in `8d2a7cf`).
 
-**Рекомендация** — оставить Memora опциональным источником знаний и проверить встроенный гибридный поиск в Micro Trainer. Начать с исправления повторной фильтрации на клиенте. Пока она действует, даже правильная выдача сервера может исчезнуть перед показом пользователю. Паритет качества локального и серверного поиска пока не доказан.
+**Recommendation.** Keep Memora as an optional knowledge source and evaluate embedded hybrid retrieval in Micro Trainer. Start with the second filtering step on the client. It can discard even a correct server result before the reader sees it. Quality parity between local and server search remains unproven.
 
-## Что происходит с вопросом
+## How a question reaches the reader
 
-1. В режиме Sample library или Local JSON [клиент](../crates/memora-client/src/lib.rs#L289-L377) сравнивает запрос с заголовками вопросов. Он отбрасывает частые английские слова, оставляет первые четыре символа остальных слов и сравнивает множества полученных префиксов. Карточка с ответом проходит при точном совпадении либо при коэффициенте пересечения не менее 36%. Тег разрешает ничью после оценки текста. Результат ограничен тремя карточками.
-2. В режиме Memora Search [сервер объединяет векторных и текстовых кандидатов](https://github.com/MicrowaveDev/memora/blob/e34f9db/src/modules/memories/memory-search.service.ts), ранжирует их, [применяет порог сходства и возвращает до трёх фрагментов](https://github.com/MicrowaveDev/memora/blob/e34f9db/src/modules/materials/materials.service.ts#L139-L162). Клиент сопоставляет ключи документа и блока с загруженной библиотекой, отбрасывает неподходящие типы и снова применяет тот же лексический порог. Browse only даёт просмотр без автоматического поиска.
-3. Поэтому один и тот же вопрос может успешно пройти семантический поиск и закончиться пустой выдачей. При включённом GPT по промаху это также может вызвать лишний платный запрос. Прямой режим GPT в [PR #21](https://github.com/MicrowaveDev/micro-trainer/pull/21) обходит поиск и в сравнение не входит.
+1. In Sample library or Local JSON mode the [client](../crates/memora-client/src/lib.rs#L289-L377) compares the query with question titles. It discards common English words, takes the first four characters of each remaining word and compares the sets of prefixes. An answered card passes on an exact match or an overlap coefficient of at least 36%. The tag breaks ties after text scoring. Search returns at most three cards.
+2. In Memora Search mode the [server combines vector and text candidates](https://github.com/MicrowaveDev/memora/blob/e34f9db/src/modules/memories/memory-search.service.ts), ranks them, [applies a similarity threshold and returns up to three snippets](https://github.com/MicrowaveDev/memora/blob/e34f9db/src/modules/materials/materials.service.ts#L139-L162). The client resolves document and block keys against the loaded library, drops unsuitable types and reapplies the same lexical threshold. Browse only allows browsing without automatic search.
+3. A question can therefore pass semantic retrieval and still produce an empty result. If GPT fallback is enabled, this can trigger an unnecessary paid request. Direct GPT in [PR #21](https://github.com/MicrowaveDev/micro-trainer/pull/21) bypasses retrieval and falls outside this comparison.
 
-## Контрольный эксперимент
+## Controlled experiment
 
-Взяли [52 синтетические карточки](../contracts/cards.json). Для восьми карточек b0–b7 проверили исходный заголовок и две новые формулировки без фильтра по компании. Отдельно передали в `resolve` имитацию ответа Memora с единственной заведомо правильной карточкой. Это изолирует потери на клиенте. Реальный сервер, личные данные и платный API в этом прогоне не использовались.
+We used [52 synthetic cards](../contracts/cards.json). For eight cards, b0–b7, we tried the original title and two new formulations without a company filter. We also passed `resolve` a simulated Memora response containing only the known correct card. This isolated client-side losses. The run used no live server, personal data or paid API.
 
-| Запросы | Правильная первая | Правильная в тройке | Пустая локальная выдача | Клиент сохранил правильный ответ из имитации |
+| Queries | Correct first | Correct in top three | Empty local results | Correct simulated answer retained by client |
 |---|---:|---:|---:|---:|
-| Исходные заголовки | 8/8 | 8/8 | 0/8 | 8/8 |
-| Близкие формулировки | 8/8 | 8/8 | 0/8 | 8/8 |
-| Перефразировки с заменой терминов | 0/8 | 0/8 | 8/8 | 0/8 |
+| Original titles | 8/8 | 8/8 | 0/8 | 8/8 |
+| Close variants | 8/8 | 8/8 | 0/8 | 8/8 |
+| Paraphrases using different terms | 0/8 | 0/8 | 8/8 | 0/8 |
 
-Например, для карточки *What is a cache?* запрос *What is caching?* сработал, а *Why keep frequently used results in memory?* дал пустой результат даже при заранее правильном кандидате. Сложные примеры специально подобраны для проверки слабого места. Некоторые допускают несколько разумных ответов. По этим 24 запросам нельзя оценить среднюю точность на интервью или долю ложных ответов на неизвестные вопросы.
+For the card *What is a cache?*, the query *What is caching?* worked. *Why keep frequently used results in memory?* produced an empty result even with the correct candidate supplied. We chose the hard cases to expose this weakness. Some have several plausible answers. These 24 queries cannot establish average interview accuracy or the false-answer rate on unknown questions.
 
-## Что известно из прошлых измерений
+## Earlier measurements
 
-| Отдельный эксперимент | Нужный источник в тройке | Ложные совпадения | Медиана | p95 |
+| Separate experiment | Target source in top three | False matches | Median | p95 |
 |---|---:|---:|---:|---:|
-| [Memora с внешними embeddings](https://github.com/MicrowaveDev/memora/blob/e34f9db/docs/materials-library-progress.md#L68-L74), через SSH-туннель | 10/12 | 0/8 | 453 мс | 690 мс |
-| Локальный HTTP-прототип для Pika, PostgreSQL и лексический поиск, 98 блоков | 10/12 | 0/8 | 6,69 мс | 9,39 мс |
+| [Memora with external embeddings](https://github.com/MicrowaveDev/memora/blob/e34f9db/docs/materials-library-progress.md#L68-L74) via SSH tunnel | 10/12 | 0/8 | 453 ms | 690 ms |
+| Local HTTP prototype for Pika, PostgreSQL and lexical search, 98 blocks | 10/12 | 0/8 | 6.69 ms | 9.39 ms |
 
-Вторая строка взята из журнала `docs/materials-library-progress.md` локальной экспериментальной ветки Memora `codex/local-materials-search`, коммит `f0fbc84`. Это отдельный алгоритм. Запросы, маршруты и условия измерений различались, поэтому одинаковые доли попаданий не доказывают равное качество. Задержка поиска не включает весь путь от звука до ответа. В [эксперименте Micro Trainer](../experiments/search/README.md) использовалась имитация embeddings на префиксах слов. Она проверяет интеграцию, но не качество настоящей семантической модели.
+The second row comes from `docs/materials-library-progress.md` on the local experimental Memora branch `codex/local-materials-search`, commit `f0fbc84`. It used a separate algorithm. The queries, routes and measurement conditions differed, so the matching hit rates cannot establish equal quality. Retrieval latency excludes other stages between audio and answer. The [Micro Trainer experiment](../experiments/search/README.md) simulated embeddings with word prefixes. It checked integration and provides no evidence about the quality of a real semantic model.
 
-## Стоит ли поставлять Memora вместе с приложением
+## Should the app bundle Memora?
 
-| Вариант | Выгода | Ограничение |
+| Option | Benefit | Limitation |
 |---|---|---|
-| Лексический индекс SQLite FTS5 | Автономный поиск точных терминов, простой импорт | Не гарантирует совпадений по смыслу |
-| Локальный сервер Memora | Повторное использование API и серверного ранжирования | Отдельный процесс, PostgreSQL с pgvector, Prisma, миграции, HTTPS и учётные данные |
-| Встроенный гибридный поиск | Слова и смысл, работа без сервера после индексации | Нужно измерить качество, потребление памяти и время запуска локальной модели |
+| SQLite FTS5 lexical index | Offline exact-term search and simple import | No guarantee of a semantic match |
+| Local Memora server | Reuse the API and server ranking | Separate process, PostgreSQL with pgvector, Prisma, migrations, HTTPS and credentials |
+| Embedded hybrid search | Lexical and semantic retrieval without a server after indexing | Need to measure quality, memory use and local model startup time |
 
-На дату проверки в [GitHub Releases](https://github.com/MicrowaveDev/memora/releases) нет готовой сборки. [Compose](https://github.com/MicrowaveDev/memora/blob/e34f9db/compose.materials.yml) собирает сервис локально. При этом [стандартный провайдер](https://github.com/MicrowaveDev/memora/blob/e34f9db/src/modules/embeddings/openai-embedding.provider.ts) отправляет текст для векторизации в OpenAI. Запуск сервера на компьютере сам по себе не даёт автономности. Замена модели потребует совместимой схемы векторов, повторной индексации и настройки порогов.
+At the time of this review, [GitHub Releases](https://github.com/MicrowaveDev/memora/releases) offered no prebuilt package. [Compose](https://github.com/MicrowaveDev/memora/blob/e34f9db/compose.materials.yml) builds the service locally. The [default provider](https://github.com/MicrowaveDev/memora/blob/e34f9db/src/modules/embeddings/openai-embedding.provider.ts) sends text to OpenAI for embedding. Running the server locally alone does not provide offline operation. Replacing the model requires a compatible vector schema, reindexing and threshold calibration.
 
-## Предлагаемая последовательность
+## Proposed sequence
 
-1. **Разделить выдачу сервера и локальное ранжирование.** Проверять тип, оба ключа, дубликаты и наличие ответа. Сравнить сохранение порядка релевантных серверных результатов с текущим повторным отсечением. Отдельно измерить ложные ответы и лишние обращения к GPT.
-2. **Синхронизировать Memora → Micro Trainer.** Хранить в SQLite отдельные источники для Memora и импорта. Проверять обновления при запуске и по команде. Публиковать только полностью загруженную версию одной транзакцией. Сохранять последний рабочий снимок при сбое, фиксировать версию на время интервью. Для надёжного удаления нужен согласованный снимок или ревизия библиотеки. Одного числа карточек недостаточно. Дать пользователю способ удалить локальную копию.
-3. **Сравнить локальные модели.** Начать с multilingual-e5-small и paraphrase-multilingual-MiniLM-L12-v2, при достаточных ресурсах добавить BGE-M3. До распространения проверить лицензии и доступность на целевых ОС. Индексировать только изменённые карточки, хранить версию модели, перестраивать индекс при её смене. Запрос и карточки должны использовать совместимые embeddings. Отдельно проверить русские вопросы к английской базе.
-4. **Сравнить на одном контрольном наборе.** Не менее 100 запросов с заранее отмеченными допустимыми ответами и отказами. Включить перефразировки, ошибки распознавания, схожие вопросы разных компаний и вопросы без ответа. Разделить подбор порогов и финальный контроль. Сопоставить текущий локальный поиск, сырую выдачу Memora, результат после обработки клиентом и гибридный вариант на одном снимке базы.
-5. **Принять решение по измерениям.** Считать попадания на первом месте и в тройке, долю ложных ответов и отказов, медиану и p95 холодного и прогретого поиска. Предварительные цели для прогретого локального поиска — попадание в тройку ≥90% на релевантных запросах и p95 ≤150 мс без роста ложных ответов относительно сервера. Это ориентиры для проверки, не достигнутые показатели. До сравнения сохранить выбор серверного поиска.
+1. **Separate server results from local ranking.** Check type, both keys, duplicates and the presence of an answer. Compare preserving the order of relevant server results with the current second cutoff. Count false answers and unnecessary GPT calls separately.
+2. **Sync Memora → Micro Trainer.** Store Memora and imported data as separate sources in SQLite. Check for updates at startup and on demand. Publish a completely downloaded version in a single transaction. Retain the last working snapshot on failure and pin a version for the interview. Reliable deletion requires a consistent snapshot or library revision. Card counts alone are insufficient. Allow users to delete the local copy.
+3. **Compare local models.** Start with multilingual-e5-small and paraphrase-multilingual-MiniLM-L12-v2. Add BGE-M3 if resources allow. Check licenses and target OS availability before distribution. Index only changed cards, store the model version and rebuild when it changes. Queries and cards must use compatible embeddings. Test Russian questions against an English library separately.
+4. **Use one evaluation set.** Prepare at least 100 queries with acceptable answers and abstentions labeled in advance. Include paraphrases, recognition errors, similar questions from different companies and questions without answers. Keep threshold tuning separate from final evaluation. Compare current local search, raw Memora results, client-processed results and hybrid search on a single library snapshot.
+5. **Decide from measurements.** Track top-1 and top-3 hits, false-answer and abstention rates, and median and p95 latency for both cold and warm search. Preliminary warm local targets are ≥90% top-3 hits on relevant queries and p95 ≤150 ms with no increase in false answers relative to the server. These targets await verification. Keep server search available until the comparison is complete.
 
-## Воспроизведение
+## Reproduction
 
-Из корня Micro Trainer выполните блок ниже в Bash с Rust и закешированными зависимостями Cargo. Он добавит диагностический тест только во временную копию. Чтобы проверить другую ревизию, замените `2fd1981`, сохранив исходный набор карточек и совместимость интерфейсов. Тест печатает измерения, поэтому улучшение результата не приведёт к ошибке проверки.
+Run this block in Bash from the Micro Trainer root with Rust and cached Cargo dependencies. It adds a diagnostic test only to a temporary copy. To check a different revision, replace `2fd1981` while keeping the original card set and compatible interfaces. The test prints measurements so better results will not fail the check.
 
 ```bash
 set -euo pipefail
