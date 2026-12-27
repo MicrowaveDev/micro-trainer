@@ -312,3 +312,11 @@ Review also reproduced a Stop race. The archive could omit a card whose display 
 [Implementation and comparison plan](early-clearing.md) for a new Call segment versus a combined rule.
 
 Selected the [new Call segment rule](early-clearing.md#results-and-selection) after two complete native background replays. Both kept five of seven answers timely, while Combo's extra reduction fell below the decision threshold. Early stays opt-in. The publication rule and Standard are unchanged.
+
+### [#45](https://github.com/MicrowaveDev/micro-trainer/issues/45) · Publication evidence
+
+[Offline comparison protocol](early-publication.md) for early answers and weak matches with Call clearing fixed.
+
+The [publication study results](early-publication.md#results) reproduce both controls and recover all 44 missing searches. Recent top-five support added one timely hit with unchanged wrong-display time. Combining the rules reached seven timely hits, but every variant retained a false display. Keep the product policy unchanged.
+
+The [native comparison](early-native-comparison.md#native-results) confirmed six timely answers with K and seven with UG. Both retained the false display. The [semantic investigation](early-native-comparison.md#semantic-results) found regressions from indexing questions alone. Retain P, Call clearing and the full index. Test request relevance on independent examples.

@@ -160,6 +160,14 @@ Two additional audio pairs were inventoried. One was kept sealed during this aud
 
 The [two-run comparison](early-clearing.md#results-and-selection) allowed recognition, retrieval and acknowledgement to change. Clearing on the next Call segment reduced wrong display from 86.033 to 9.606 seconds compared with the earlier full control. The combined policy reached 8.442 seconds. Both kept the same five timely answers visible through speech onset. On each fixed event stream the extra benefit of Combo was under one second. The simpler Call rule was selected. No change was made to policy P for publishing cards.
 
+## 9. Publication after the Call change
+
+The [offline publication study](early-publication.md#results) recomputed all previously suppressed rankings and tested seven policies. Recent top-five support added a sixth timely acknowledgement on both traces without increasing wrong display. The union reached seven on both, but the additional answer carried into the next window. A weak-match guard delayed the false display until the next prefix or the final utterance. This explains why evaluating only the first rejected result would overstate success. No candidate satisfied the full criteria. The product still uses P.
+
+## 10. Native K and UG with Call clearing
+
+The [full native comparison](early-native-comparison.md#native-results) reproduced six timely answers for K and seven for UG, each with at least one second of modeled lead. Both retained an irrelevant answer. UG reduced direct error but increased carryover, leaving 9.430 seconds of labeled wrong time against 9.345 for K. The [index ablation](early-native-comparison.md#semantic-results) removed that false choice on both prior traces but also lost a useful UG opportunity and introduced an unrelated one. Keep P and the full index. Test whether the card answers the specific request before promoting any more permissive rule.
+
 ## What to verify next
 
 Check reading during pauses and continuations in a native window, especially when the next segment begins before the reader finishes. Freeze a genuinely new evaluation set with a pre-existing library and independently timed references before tuning. Evaluate weaker hardware and search stalls separately from answer quality.
