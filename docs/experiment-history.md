@@ -2,6 +2,8 @@
 
 The engineering question was whether a useful answer could be ready **before the user started speaking** and disappear when it stopped helping. On the full development recording, Standard made one of seven answers available in time. Early with policy P and automatic acceleration made five available in time. The comparison spans different runs and code versions. It cannot isolate the effect of Metal, and it does not establish a benefit for other interviews.
 
+The [TinyASR study](early-tinyasr.md#results) tested whether earlier words alone could close this gap. On the same archived trace, change-driven partials with UG reached six of seven answers by speech onset. Whisper with UG reached seven. Both reached six at least a second early and both retained a false match.
+
 ## Reading the evidence
 
 - **Topic matches** in the initial audit measured retrieval on saved speech fragments. They do not measure correctness of the whole answer, latency or reading.

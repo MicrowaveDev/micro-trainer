@@ -92,3 +92,9 @@ CI builds desktop binaries on three operating systems. Real device, installer, s
 Use the [Unix interview-eval guide](docs/interview-eval.md) for private local snapshots, Markdown, prepared questions or normalized dual WAV. This diagnostic never opens the app or provisions models. Run synthetic tests with `cargo test --locked --manifest-path crates/interview-eval/Cargo.toml`. Add `--features whisper` for native builds.
 
 For the opt-in [native Live comparison](experiments/context-replay/README.md), use a Whisper-enabled debug build, isolated WAV fixtures and local inference. Run the synthetic checks before evaluating private inputs.
+
+## License
+
+Micro Trainer is free software. You may redistribute and modify the project code under the [GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3 of the License or, at your option, any later version (`GPL-3.0-or-later`). The software comes without warranty, including any implied warranty of merchantability or fitness for a particular purpose.
+
+Third-party software, fonts and model files retain their respective licenses. This grant does not cover users’ recordings, transcripts or private libraries.
