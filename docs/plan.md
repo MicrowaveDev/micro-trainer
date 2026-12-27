@@ -324,3 +324,5 @@ The [native comparison](early-native-comparison.md#native-results) confirmed six
 ### [#47](https://github.com/MicrowaveDev/micro-trainer/issues/47) · Local relevance check
 
 [UG and Qwen3-Reranker-0.6B](early-ug-reranker.md) on frozen traces.
+
+[Results](early-ug-reranker.md#results) show that the veto removed the false episode but lost three timely answers even at zero cost. Keep P with Call clearing.

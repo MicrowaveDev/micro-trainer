@@ -168,6 +168,10 @@ The [offline publication study](early-publication.md#results) recomputed all pre
 
 The [full native comparison](early-native-comparison.md#native-results) reproduced six timely answers for K and seven for UG, each with at least one second of modeled lead. Both retained an irrelevant answer. UG reduced direct error but increased carryover, leaving 9.430 seconds of labeled wrong time against 9.345 for K. The [index ablation](early-native-comparison.md#semantic-results) removed that false choice on both prior traces but also lost a useful UG opportunity and introduced an unrelated one. Keep P and the full index. Test whether the card answers the specific request before promoting any more permissive rule.
 
+## 11. Local relevance veto for UG
+
+The [frozen Qwen3-Reranker-0.6B replay](early-ug-reranker.md#results) removed the false prefix and final. Labeled wrong time fell from 9.430 to 0.879 seconds. Even with zero latency the veto dropped three correct answers, leaving four of seven on all three traces. Median delay alone retained seven. A slower per-pair p95 scenario with the veto retained three on the primary trace. Keep P with Call clearing.
+
 ## What to verify next
 
 Check reading during pauses and continuations in a native window, especially when the next segment begins before the reader finishes. Freeze a genuinely new evaluation set with a pre-existing library and independently timed references before tuning. Evaluate weaker hardware and search stalls separately from answer quality.
