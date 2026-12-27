@@ -172,6 +172,10 @@ The [full native comparison](early-native-comparison.md#native-results) reproduc
 
 The [frozen Qwen3-Reranker-0.6B replay](early-ug-reranker.md#results) removed the false prefix and final. Labeled wrong time fell from 9.430 to 0.879 seconds. Even with zero latency the veto dropped three correct answers, leaving four of seven on all three traces. Median delay alone retained seven. A slower per-pair p95 scenario with the veto retained three on the primary trace. Keep P with Call clearing.
 
+## 12. Conservative veto and separate relevance controls
+
+The [conservative veto study](early-ug-soft-veto.md#results) selected 0.1 on synthetic development pairs. It kept six timely answers with no extra on the primary replay, up from four with 0.5. It still lost a useful answer even at zero cost. The held-out pairs retained 23 of 24 positives and rejected only 9 of 24 negatives. A separate diagnostic on two earlier conversations retained all five expected top-ranked matches. These previously studied conversations cannot establish generalization. Keep P and Call clearing.
+
 ## What to verify next
 
 Check reading during pauses and continuations in a native window, especially when the next segment begins before the reader finishes. Freeze a genuinely new evaluation set with a pre-existing library and independently timed references before tuning. Evaluate weaker hardware and search stalls separately from answer quality.

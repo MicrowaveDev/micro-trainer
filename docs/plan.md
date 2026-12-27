@@ -330,3 +330,5 @@ The [native comparison](early-native-comparison.md#native-results) confirmed six
 ### [#49](https://github.com/MicrowaveDev/micro-trainer/issues/49) · Conservative relevance veto
 
 [Selection and evaluation protocol](early-ug-soft-veto.md) for a local UG veto.
+
+[Results](early-ug-soft-veto.md#results) show a recovery from four to six timely answers with no extra. The veto still lost a valid answer and failed both synthetic targets. Keep P and Call clearing.
