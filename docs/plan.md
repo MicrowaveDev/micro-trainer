@@ -301,6 +301,10 @@ A 1× background control exercised both tracks through the standard processing p
 
 [Research plan for A, B and C](early-experiments.md) under [#41](https://github.com/MicrowaveDev/micro-trainer/issues/41).
 
+### [#51](https://github.com/MicrowaveDev/micro-trainer/issues/51) · Streaming speech comparison
+
+[TinyASR protocol](early-tinyasr.md) covers Call partials, publication and dual-channel feasibility.
+
 ### Follow-up findings
 
 The [experiment history](experiment-history.md) records the baselines, incomplete runs, alternative policies and measurement limits. A found a promising clearing rule on fixed publications. B found no demonstrated increase in timely answers. C found no independent pair among the available candidates. Keep the publication policy unchanged pending a replay with fresh decisions and an independent evaluation.
@@ -326,7 +330,3 @@ The [native comparison](early-native-comparison.md#native-results) confirmed six
 [UG and Qwen3-Reranker-0.6B](early-ug-reranker.md) on frozen traces.
 
 [Results](early-ug-reranker.md#results) show that the veto removed the false episode but lost three timely answers even at zero cost. Keep P with Call clearing.
-
-### [#51](https://github.com/MicrowaveDev/micro-trainer/issues/51) · Streaming speech comparison
-
-[TinyASR protocol](early-tinyasr.md) covers Call partials, publication and dual-channel feasibility.
