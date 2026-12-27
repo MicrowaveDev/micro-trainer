@@ -17,3 +17,5 @@ For the opt-in retrieval experiment in experiments/semantic-search, follow its R
 For the Unix [offline evaluation CLI](docs/interview-eval.md), run `cargo test --locked --manifest-path crates/interview-eval/Cargo.toml`. Keep cases, outputs and model weights outside Git. Use only synthetic inputs in development and CI.
 
 For [contextual Live replay](experiments/context-replay/README.md), run the offline Python and native synthetic checks first. Keep debug pipe logs, model files, private recordings and evaluation results outside Git. Separate WebView display acknowledgements from actual on-screen visibility.
+
+For [Early](docs/early-live.md), test transcription and Tauri with and without Whisper. On macOS arm64 test the desktop features `whisper` and `whisper-cpu` separately. Run optional synthetic WAV and E5 tests in fresh processes with trusted local models. Check exit status after teardown. Keep recordings, packs and outputs outside Git.

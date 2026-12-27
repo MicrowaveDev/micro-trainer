@@ -1,0 +1,601 @@
+//! D4. Ranking owns its own thread. The session owns visibility and confirmation.
+use crate::{e5::Index, session::Command};
+use mt_audio::StopSignal;
+use mt_memora_client::Card;
+use serde_json::{json, Value};
+use std::{
+    collections::HashSet,
+    path::PathBuf,
+    sync::{mpsc, Arc},
+    thread,
+    time::{Duration, Instant},
+};
+
+fn signals(text: &str) -> (bool, bool) {
+    static REQUEST: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+        r"^(?:(?:can|could|will|would) you |(?:i'd|i would) like you to )?(?:please )?(?:tell|give|show|describe|explain|discuss|outline|share|list|compare|summarize|elaborate|(?:walk|talk) (?:me |us )?through)\b").unwrap()
+    });
+    static CONTINUATION: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^(and|or|but|so|it|that|this|they|those|these)\b").unwrap()
+    });
+    let text = text.to_lowercase().replace('’', "'");
+    let words: Vec<_> = text
+        .split(|c: char| !c.is_ascii_lowercase() && c != '\'')
+        .filter(|w| !w.is_empty())
+        .skip_while(|w| {
+            matches!(
+                *w,
+                "please" | "well" | "okay" | "ok" | "now" | "um" | "uh" | "yeah"
+            )
+        })
+        .collect();
+    // Retain apostrophes for "I'd", but treat them as word boundaries in "it's".
+    let stem = words.join(" ");
+    (REQUEST.is_match(&stem), CONTINUATION.is_match(&stem))
+}
+
+fn terms(text: &str) -> HashSet<String> {
+    const STOP:&str="the and you for with from that this what how where why when who which would could can does did are was were have has had about your their our they them there here any some tell give describe explain please like more then than into just well yes yeah okay also one example know think say let want would should";
+    text.to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| w.len() >= 3 && !STOP.split_whitespace().any(|s| s == *w))
+        .map(str::to_owned)
+        .collect()
+}
+fn leader(cards: &[Card], hits: &[(usize, f64)], text: &str) -> Option<usize> {
+    let &(id, score) = hits.first()?;
+    let top = &cards[id];
+    if score < 0.78 || top.answer.trim().is_empty() {
+        return None;
+    }
+    let (_, other) = hits.iter().take(5).skip(1).find(|(i, _)| {
+        let c = &cards[*i];
+        c.document_key != top.document_key || c.answer != top.answer
+    })?;
+    let words = terms(text);
+    let mut support = terms(&top.question);
+    let question = !support.is_disjoint(&words);
+    support.extend(terms(&top.answer));
+    let count = support.intersection(&words).count();
+    let gap = if question && count >= 2 { 0.004 } else { 0.010 };
+    (count > 0 && score - other >= gap).then_some(id)
+}
+
+struct Request {
+    serial: u64,
+    at: Instant,
+    row: Value,
+    query: bool,
+    prefix: bool,
+    segment: u64,
+}
+#[derive(Default)]
+struct Policy {
+    previous: Option<(u64, u64, u64, usize)>,
+}
+impl Policy {
+    fn choose(&mut self, req: &Request, cards: &[Card], hits: &[(usize, f64)]) -> Option<usize> {
+        let best = || leader(cards, hits, req.row["text"].as_str()?);
+        if !req.prefix {
+            return if req.query { best() } else { None };
+        }
+        // P: a neutral prefix can establish stability, but only a query can publish.
+        let old = self.previous.take();
+        let id = best()?;
+        let rev = req.row["revision"].as_u64()?;
+        let end = req.row["endMs"].as_u64()?;
+        self.previous = Some((req.segment, rev, end, id));
+        old.filter(|&(s, r, e, i)| {
+            req.query && s == req.segment && r + 1 == rev && e < end && i == id
+        })
+        .map(|_| id)
+    }
+}
+
+pub struct Decision(Request, Result<Option<usize>, ()>);
+pub struct Live {
+    send: Option<mpsc::SyncSender<Request>>,
+    workers: Vec<thread::JoinHandle<()>>,
+    serial: u64,
+    closed: Option<u64>,
+    boundary: Option<u64>,
+    active: Option<u64>,
+    awaiting: Option<String>,
+    held: Option<u64>,
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        // Drop only after archive finalization or cancelled setup. No native
+        // sessions may still be destroying themselves at process teardown.
+        self.send.take();
+        for worker in self.workers.drain(..) {
+            let _ = worker.join();
+        }
+    }
+}
+
+impl Live {
+    #[cfg(test)]
+    pub fn controlled() -> (Self, impl Fn(Option<usize>) -> Decision) {
+        let (send, recv) = mpsc::sync_channel(1);
+        (Self::new(send), move |id| {
+            Decision(recv.try_recv().unwrap(), Ok(id))
+        })
+    }
+    pub fn track(&mut self, worker: thread::JoinHandle<()>) {
+        self.workers.push(worker)
+    }
+    pub fn prepare(
+        root: PathBuf,
+        runtime: crate::e5::Runtime,
+        cards: Arc<Vec<Card>>,
+        tag: String,
+        stop: StopSignal,
+        tx: mpsc::Sender<Command>,
+    ) -> Result<Option<Self>, String> {
+        if stop.requested() {
+            return Ok(None);
+        }
+        let (send, recv) = mpsc::sync_channel::<Request>(1);
+        let (ready, wait) = mpsc::channel();
+        let cancel = stop.clone();
+        let mut live = Self::new(send);
+        live.workers.push(thread::spawn(move || {
+            if cancel.requested() {
+                return;
+            }
+            let Ok(mut index) = Index::load(&root, &cancel, &runtime) else {
+                return;
+            };
+            for (i, c) in cards.iter().enumerate() {
+                if cancel.requested() {
+                    return;
+                }
+                if crate::session::usable(c, &tag) && index.add(i, c).is_err() {
+                    return;
+                }
+            }
+            if ready.send(()).is_err() {
+                return;
+            }
+            let mut policy = Policy::default();
+            for req in recv {
+                if cancel.requested() {
+                    break;
+                }
+                let choice = index
+                    .search(req.row["text"].as_str().unwrap_or_default())
+                    .map(|hits| policy.choose(&req, &cards, &hits))
+                    .map_err(|_| ());
+                if tx.send(Command::Ranked(Decision(req, choice))).is_err() {
+                    break;
+                }
+            }
+        }));
+        while !stop.requested() {
+            match wait.recv_timeout(Duration::from_millis(40)) {
+                Ok(()) => return Ok(Some(live)),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    if stop.requested() {
+                        return Ok(None);
+                    }
+                    return Err(
+                        "Early setup failed. Choose a verified offline E5 pack or select Standard."
+                            .into(),
+                    );
+                }
+                _ => {}
+            }
+        }
+        Ok(None)
+    }
+    fn new(send: mpsc::SyncSender<Request>) -> Self {
+        Self {
+            send: Some(send),
+            workers: vec![],
+            serial: 0,
+            closed: None,
+            boundary: None,
+            active: None,
+            awaiting: None,
+            held: None,
+        }
+    }
+    pub fn submit(&mut self, row: Value, query: bool, prefix: bool, state: &mut Value) {
+        let segment = row["segmentMs"]
+            .as_u64()
+            .unwrap_or_else(|| row["startMs"].as_u64().unwrap());
+        if prefix && self.closed.is_some_and(|s| segment <= s) {
+            return;
+        }
+        if !prefix && row["manual"] != true {
+            self.closed = Some(segment)
+        }
+        self.serial += 1;
+        self.awaiting = None;
+        let (request, continuation) = signals(row["text"].as_str().unwrap_or_default());
+        let query = query || request;
+        if query && !continuation && self.boundary != Some(segment) {
+            self.boundary = Some(segment);
+            if self.active != Some(segment) {
+                self.active = None;
+                self.held = None;
+                state["liveId"] = Value::Null;
+            }
+        }
+        if self.held == Some(segment) {
+            return;
+        }
+        let req = Request {
+            serial: self.serial,
+            at: Instant::now(),
+            row,
+            query,
+            prefix,
+            segment,
+        };
+        if let Err(e) = self.send.as_ref().unwrap().try_send(req) {
+            state["earlyWarning"] = json!(match e {
+                mpsc::TrySendError::Full(_) => "Early busy. Question skipped.",
+                _ => "Early unavailable. Recording continues.",
+            });
+        }
+    }
+    pub fn apply(&mut self, decision: Decision, cards: &[Card], state: &mut Value) {
+        let Decision(req, choice) = decision;
+        if req.serial != self.serial || self.held == Some(req.segment) {
+            return;
+        }
+        if req.at.elapsed() >= Duration::from_secs(2) {
+            state["earlyWarning"] = json!("Early search timed out.");
+            return;
+        }
+        let Ok(best) = choice else {
+            state["earlyWarning"] = json!("Early search failed. Recording continues.");
+            return;
+        };
+        state["earlyWarning"] = Value::Null;
+        let Some(i) = best else { return };
+        // Every publication is immutable, including corrections to the same turn.
+        let id = format!("early-{}", req.serial);
+        let mut row = req.row;
+        row["turnId"] = json!(id);
+        row["result"] = json!("Library");
+        row["cards"] = json!([cards[i]]);
+        row["prefix"] = json!(req.prefix);
+        state["turns"].as_array_mut().unwrap().push(row);
+        state["liveId"] = json!(id);
+        self.active = Some(req.segment);
+        self.awaiting = Some(id);
+    }
+    #[cfg(test)]
+    pub fn is_held(&self) -> bool {
+        self.held.is_some()
+    }
+
+    pub fn painted(
+        &mut self,
+        data: &Value,
+        state: &mut Value,
+        archive: Option<&mut mt_archive::Archive>,
+        live: bool,
+    ) {
+        if data["visible"] != true || data["firstLine"] != true {
+            return;
+        }
+        let Ok(display) = serde_json::from_value::<crate::display::Display>(data.clone()) else {
+            return;
+        };
+        if live {
+            self.paint(data, state);
+        }
+        display.shown(state, archive, false, false, 0);
+    }
+    fn paint(&mut self, data: &Value, state: &Value) {
+        let Some(id) = self.awaiting.as_ref() else {
+            return;
+        };
+        if data["turnId"] != *id || state["liveId"] != *id {
+            return;
+        }
+        let row = state["turns"].as_array().unwrap().last().unwrap();
+        let card = &row["cards"][0];
+        if data["field"] == "answer"
+            && data["translated"] == false
+            && data.get("rewrite").is_none()
+            && data["following"] == true
+            && data["visible"] == true
+            && data["firstLine"] == true
+            && data["revision"] == row["revision"]
+            && data["documentKey"] == card["documentKey"]
+            && data["blockKey"] == card["blockKey"]
+            && data["index"] == 0
+        {
+            self.awaiting = None;
+            self.held = self.active;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::fixture;
+    fn row(segment: u64, rev: u64) -> Value {
+        json!({"segmentMs":segment,"revision":rev,"endMs":segment+rev*100,"text":"Could you please describe cache stores?"})
+    }
+    #[test]
+    fn d4_contractions_follow_word_boundaries() {
+        for apostrophe in ["'", "’"] {
+            for word in ["it", "that", "they"] {
+                let suffix = if word == "they" { "re" } else { "s" };
+                assert_eq!(
+                    signals(&format!("Well, {word}{apostrophe}{suffix} related?")),
+                    (false, true)
+                );
+            }
+            assert_eq!(
+                signals(&format!("I{apostrophe}d like you to describe it.")),
+                (true, false)
+            );
+        }
+        for word in ["items", "otherwise", "something", "theyre"] {
+            assert!(!signals(word).1);
+        }
+    }
+    #[test]
+    fn d4_refusals_and_requests() {
+        assert_eq!(
+            signals("Well, I'd like you to walk me through this."),
+            (true, false)
+        );
+        assert_eq!(signals("And what about that?"), (false, true));
+        assert!(!signals("Please don't list them").0);
+        let mut cards = fixture().cards.as_ref().clone();
+        let hits = [(0, 0.9), (1, 0.899), (2, 0.894)];
+        let choose = |cards: &[Card], text| leader(cards, &hits, text);
+        assert_eq!(choose(&cards, "cache stores"), None);
+        cards[1].answer = cards[0].answer.clone();
+        assert_eq!(choose(&cards, "cache stores"), Some(0));
+        assert_eq!(choose(&cards, "cache"), None);
+        assert_eq!(choose(&cards, "solar power"), None);
+        assert_eq!(leader(&cards, &hits[..2], "cache stores"), None);
+        assert_eq!(leader(&cards, &[(0, 0.77), (2, 0.7)], "cache stores"), None);
+        cards[1].document_key = "other".into();
+        assert_eq!(choose(&cards, "cache stores"), None);
+    }
+    fn prefix(segment: u64, rev: u64, query: bool) -> Request {
+        Request {
+            at: Instant::now(),
+            serial: rev,
+            segment,
+            query,
+            prefix: true,
+            row: row(segment, rev),
+        }
+    }
+
+    #[test]
+    fn consecutive_growing_prefixes_only() {
+        let cards = fixture().cards;
+        let mut policy = Policy::default();
+        let mut req = prefix(20, 1, true);
+        let hits = [(0, 0.9), (1, 0.8)];
+        for (r, expected) in [(1, None), (3, None), (4, Some(0)), (4, None)] {
+            req.row = row(20, r);
+            assert_eq!(policy.choose(&req, &cards, &hits), expected);
+        }
+        req.row = row(20, 5);
+        req.row["endMs"] = json!(420);
+        assert_eq!(policy.choose(&req, &cards, &hits), None);
+        // A neutral sixth revision now supports the seventh (1 → 0 → 1).
+        assert_eq!(policy.choose(&prefix(20, 6, false), &cards, &hits), None);
+        assert_eq!(policy.choose(&prefix(20, 7, true), &cards, &hits), Some(0));
+    }
+
+    #[test]
+    fn only_current_prefix_needs_a_query() {
+        let cards = fixture().cards;
+        let hits = [(0, 0.9), (1, 0.8)];
+        for first in [false, true] {
+            for current in [false, true] {
+                let mut policy = Policy::default();
+                assert_eq!(policy.choose(&prefix(20, 1, first), &cards, &hits), None);
+                assert_eq!(
+                    policy.choose(&prefix(20, 2, current), &cards, &hits),
+                    current.then_some(0),
+                    "query {first} → {current}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn weak_leader_changed_index_or_new_segment_breaks_stability() {
+        let cards = fixture().cards;
+        let mut policy = Policy::default();
+        let hits = [(0, 0.9), (1, 0.8)];
+        let weak = [(0, 0.77), (1, 0.7)];
+        assert_eq!(policy.choose(&prefix(20, 1, true), &cards, &hits), None);
+        assert_eq!(policy.choose(&prefix(20, 2, false), &cards, &weak), None);
+        assert_eq!(policy.previous, None);
+        assert_eq!(policy.choose(&prefix(20, 3, true), &cards, &hits), None);
+        assert_eq!(policy.choose(&prefix(500, 4, true), &cards, &hits), None);
+
+        let retries = [(1, 0.9), (0, 0.8)];
+        for (rev, expected) in [(5, None), (6, Some(1))] {
+            let mut req = prefix(500, rev, true);
+            req.row["text"] = json!("How do you handle retries?");
+            assert_eq!(policy.choose(&req, &cards, &retries), expected);
+        }
+    }
+
+    #[test]
+    fn finals_require_their_own_query_and_leader_and_leave_prefixes_alone() {
+        let cards = fixture().cards;
+        let mut policy = Policy::default();
+        let hits = [(0, 0.9), (1, 0.8)];
+        assert_eq!(policy.choose(&prefix(20, 1, false), &cards, &hits), None);
+        let mut final_req = prefix(20, 2, false);
+        final_req.prefix = false;
+        assert_eq!(policy.choose(&final_req, &cards, &hits), None);
+        final_req.query = true;
+        assert_eq!(policy.choose(&final_req, &cards, &hits[..1]), None);
+        final_req.row["text"] = json!("How do you handle retries?");
+        assert_eq!(
+            policy.choose(&final_req, &cards, &[(1, 0.9), (0, 0.8)]),
+            Some(1)
+        );
+        assert_eq!(policy.choose(&prefix(20, 2, true), &cards, &hits), Some(0));
+    }
+
+    #[test]
+    fn live_neutral_prefix_then_request_publishes_until_confirmed() {
+        let cards = fixture().cards;
+        let hits = [(0, 0.9), (1, 0.8)];
+        let mut policy = Policy::default();
+        let (send, recv) = mpsc::sync_channel(1);
+        let mut live = Live::new(send);
+        let mut state = json!({"turns":[]});
+        let mut neutral = row(10, 1);
+        neutral["text"] = json!("Cache stores");
+        live.submit(neutral, false, true, &mut state);
+        let first = recv.try_recv().unwrap();
+        assert!(!first.query);
+        let choice = policy.choose(&first, &cards, &hits);
+        assert_eq!(choice, None);
+        live.apply(Decision(first, Ok(choice)), &cards, &mut state);
+        assert_eq!(state["turns"], json!([]));
+
+        live.submit(row(10, 2), false, true, &mut state);
+        let second = recv.try_recv().unwrap();
+        assert!(second.query);
+        let choice = policy.choose(&second, &cards, &hits);
+        assert_eq!(choice, Some(0));
+        live.apply(Decision(second, Ok(choice)), &cards, &mut state);
+        assert_eq!(state["liveId"], "early-2");
+        assert_eq!(state["turns"][0]["cards"][0]["blockKey"], "b0");
+        assert_eq!(live.held, None);
+
+        live.paint(
+            &json!({"turnId":"early-2","revision":2,"index":0,"documentKey":"guide",
+            "blockKey":"b0","visible":true,"firstLine":true,"field":"answer",
+            "translated":false,"following":true}),
+            &state,
+        );
+        assert_eq!(live.held, Some(10));
+        live.submit(row(10, 3), true, true, &mut state);
+        assert!(matches!(recv.try_recv(), Err(mpsc::TryRecvError::Empty)));
+
+        live.submit(row(500, 1), false, true, &mut state);
+        assert!(state["liveId"].is_null());
+        let next = recv.try_recv().unwrap();
+        assert_eq!(policy.choose(&next, &cards, &hits), None);
+        live.submit(row(500, 2), false, true, &mut state);
+        let late = recv.try_recv().unwrap();
+        let choice = policy.choose(&late, &cards, &hits);
+        assert_eq!(choice, Some(0));
+        live.submit(row(500, 3), false, true, &mut state);
+        live.apply(Decision(late, Ok(choice)), &cards, &mut state);
+        assert!(state["liveId"].is_null());
+        assert_eq!(state["turns"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn publication_is_not_confirmation() {
+        let cards = fixture().cards;
+        let (send, recv) = mpsc::sync_channel(1);
+        let mut live = Live::new(send);
+        let mut state = json!({"turns":[]});
+        let mut ack = json!({"turnId":"early-1","revision":2,"index":0,"documentKey":"guide","blockKey":"b0","visible":true,"firstLine":true,"field":"answer","translated":false,"following":false});
+        live.submit(row(10, 2), false, true, &mut state);
+        let first = recv.recv().unwrap();
+        assert!(first.query);
+        live.apply(Decision(first, Ok(Some(0))), &cards, &mut state);
+        live.paint(&ack, &state);
+        assert_eq!(live.held, None);
+        live.submit(row(10, 3), true, true, &mut state);
+        ack["following"] = json!(true);
+        live.paint(&ack, &state);
+        assert_eq!(live.held, None);
+        live.apply(
+            Decision(recv.recv().unwrap(), Ok(Some(0))),
+            &cards,
+            &mut state,
+        );
+        ack["turnId"] = json!("early-2");
+        ack["revision"] = json!(3);
+        for (field, bad) in [
+            ("index", json!(1)),
+            ("visible", json!(false)),
+            ("firstLine", json!(false)),
+            ("field", json!("example")),
+            ("rewrite", json!("x")),
+            ("translated", json!(true)),
+            ("revision", json!(1)),
+            ("blockKey", json!("wrong")),
+        ] {
+            let mut invalid = ack.clone();
+            invalid[field] = bad;
+            live.paint(&invalid, &state);
+            assert_eq!(live.held, None);
+        }
+        live.paint(&ack, &state);
+        assert_eq!(live.held, Some(10));
+        live.submit(row(10, 1), true, false, &mut state);
+        live.submit(row(10, 4), true, true, &mut state);
+        assert!(recv.try_recv().is_err());
+        let mut continuation = row(20, 1);
+        continuation["text"] = json!("And what about this?");
+        live.submit(continuation, true, true, &mut state);
+        let late = recv.recv().unwrap();
+        assert_eq!(state["liveId"], "early-2");
+        live.submit(row(20, 2), true, true, &mut state);
+        live.apply(Decision(late, Ok(Some(1))), &cards, &mut state);
+        assert!(state["liveId"].is_null());
+        let mut timeout = recv.recv().unwrap();
+        timeout.at -= Duration::from_secs(2);
+        live.apply(Decision(timeout, Ok(Some(1))), &cards, &mut state);
+        assert!(state["liveId"].is_null());
+        assert_eq!(state["turns"].as_array().unwrap().len(), 2);
+        assert!(state["earlyWarning"].is_string());
+    }
+}
+
+/// Probe the same ggml device registry that Whisper uses. A successful
+/// backend init does not prove that Whisper will offload any given layer.
+pub fn backend() -> mt_transcription::SpeechBackend {
+    use mt_transcription::SpeechBackend;
+    #[cfg(not(feature = "whisper"))]
+    return SpeechBackend::Cpu;
+
+    #[cfg(feature = "whisper")]
+    {
+        use whisper_rs::whisper_rs_sys as sys;
+        // SAFETY: registry devices are borrowed for process lifetime. Use
+        // default parameters and release only the temporary owned backend.
+        unsafe {
+            for i in 0..sys::ggml_backend_dev_count() {
+                let dev = sys::ggml_backend_dev_get(i);
+                if dev.is_null()
+                    || !matches!(
+                        sys::ggml_backend_dev_type(dev),
+                        sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU
+                            | sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU
+                    )
+                {
+                    continue;
+                }
+                let backend = sys::ggml_backend_dev_init(dev, std::ptr::null());
+                if backend.is_null() {
+                    return SpeechBackend::CpuAfterSetup;
+                }
+                sys::ggml_backend_free(backend);
+                return SpeechBackend::Auto;
+            }
+        }
+        SpeechBackend::CpuNoDevice
+    }
+}

@@ -33,6 +33,11 @@ pub struct Options {
     mic: Option<String>,
     model: String,
     managed_speech: bool,
+    early: bool,
+    early_pack: PathBuf,
+    #[cfg(early_live)]
+    #[serde(skip)]
+    runtime: crate::e5::Runtime,
     silero: String,
     replay: PathBuf,
     provider: String,
@@ -60,6 +65,10 @@ pub struct Hub {
     pub active: Option<Handle>,
 }
 pub struct Handle {
+    #[cfg(early_live)]
+    pub early: bool,
+    #[cfg(early_live)]
+    pub runtime: crate::e5::Runtime,
     pub id: String,
     pub snapshot: Arc<Mutex<Value>>,
     pub stop: StopSignal,
@@ -71,11 +80,22 @@ pub enum Command {
     Shown(Display),
     #[cfg(debug_assertions)]
     Decision(Value),
+    #[cfg(early_live)]
+    Prefix(Value),
+    #[cfg(early_live)]
+    PrefixFailed,
+    #[cfg(early_live)]
+    Ranked(crate::early::Decision),
+    #[cfg(early_live)]
+    EarlyPaint(Value),
     RetryTranslation(Display, u64),
     Translation(Display, Option<String>),
     Pending(String, u32),
     Answer(String, u32, Result<Reply, String>),
     Speech(Result<Vec<Turn>, String>),
+}
+pub(crate) fn usable(card: &Card, tag: &str) -> bool {
+    !card.answer.trim().is_empty() && (tag.is_empty() || card.tags.iter().any(|t| t == tag))
 }
 impl Hub {
     pub fn start(&mut self, opts: Options) -> Result<String, String> {
@@ -115,6 +135,25 @@ impl Hub {
         if opts.provider == "connected" && !opts.allow {
             return Err("Question processing needs consent".into());
         }
+        if opts.early {
+            if !cfg!(early_live)
+                || !matches!(opts.language.as_str(), "auto" | "en")
+                || opts.provider != "import"
+                || !matches!(opts.mode.as_str(), "device" | "replay")
+                || opts.model.trim().is_empty()
+                || opts.silero.trim().is_empty()
+                || !opts.early_pack.is_absolute()
+                || opts.gpt
+                || opts.allow
+                || !opts.key.is_empty()
+                || !opts.translator.is_empty()
+            {
+                return Err("Early requires English or Auto, Local JSON, offline speech and E5 on Apple silicon, without AI assistance.".into());
+            }
+            if lib.cards.iter().filter(|c| usable(c, &opts.tag)).count() < 2 {
+                return Err("Early needs at least two answered cards in this topic.".into());
+            }
+        }
         let id = Uuid::new_v4().to_string();
         let (tx, rx) = mpsc::channel();
         let state = Arc::new(Mutex::new(
@@ -122,7 +161,19 @@ impl Hub {
         ));
         let stop = StopSignal::default();
         let done = Arc::new(AtomicBool::new(false));
+        #[cfg(early_live)]
+        let opts = {
+            let mut opts = opts;
+            if let Some(previous) = &self.active {
+                opts.runtime = previous.runtime.clone()
+            }
+            opts
+        };
         self.active = Some(Handle {
+            #[cfg(early_live)]
+            runtime: opts.runtime.clone(),
+            #[cfg(early_live)]
+            early: opts.early,
             id: id.clone(),
             snapshot: state.clone(),
             stop: stop.clone(),
@@ -132,6 +183,8 @@ impl Hub {
         let sid = id.clone();
         thread::spawn(move || {
             let mut job = Job {
+                #[cfg(early_live)]
+                early: None,
                 opts,
                 lib,
                 state,
@@ -150,6 +203,7 @@ impl Hub {
                     s["error"] = json!(e);
                 });
             }
+            drop(job);
             done.store(true, SeqCst);
         });
         Ok(id)
@@ -164,6 +218,8 @@ impl Hub {
     }
 }
 struct Job {
+    #[cfg(early_live)]
+    early: Option<crate::early::Live>,
     opts: Options,
     lib: Library,
     state: Arc<Mutex<Value>>,
@@ -232,7 +288,16 @@ struct Decoder {
     mic: SyncSender<Frame>,
     done: Receiver<()>,
 }
-fn decoder(mut model: Speech, tx: Sender<Command>) -> Decoder {
+fn decoder(
+    mut model: Speech,
+    tx: Sender<Command>,
+    #[cfg(early_live)] live: Option<&mut crate::early::Live>,
+    #[cfg(early_live)] prefix_model: Option<Speech>,
+) -> Decoder {
+    #[cfg(early_live)]
+    let mut prefixes = prefix_model
+        .zip(live)
+        .map(|(speech, live)| crate::prefix::worker(speech, tx.clone(), live));
     let (call, c) = mpsc::sync_channel::<Frame>(240);
     let (mic, m) = mpsc::sync_channel::<Frame>(160);
     let (end, done) = mpsc::channel();
@@ -251,6 +316,12 @@ fn decoder(mut model: Speech, tx: Sender<Command>) -> Decoder {
                 },
             };
             let out = model.push(name(f.channel), f.at_ms, &f.samples);
+            #[cfg(early_live)]
+            if out.is_ok() && f.channel == Channel::Call {
+                if let Some(schedule) = prefixes.as_mut() {
+                    schedule(&model)
+                }
+            }
             let failed = out.is_err();
             if !matches!(&out,Ok(x) if x.is_empty()) && tx.send(Command::Speech(out)).is_err() {
                 return;
@@ -260,6 +331,8 @@ fn decoder(mut model: Speech, tx: Sender<Command>) -> Decoder {
             }
         }
         let _ = tx.send(Command::Speech(model.finish()));
+        #[cfg(early_live)]
+        drop(prefixes);
         let _ = end.send(());
     });
     Decoder { call, mic, done }
@@ -298,13 +371,75 @@ impl Job {
             "demo" | "device" => None,
             _ => return Err("Unknown input".into()),
         };
+        #[cfg(early_live)]
+        if self.opts.early {
+            self.early = crate::early::Live::prepare(
+                self.opts.early_pack.clone(),
+                self.opts.runtime.clone(),
+                self.lib.cards.clone(),
+                self.opts.tag.clone(),
+                self.stop.clone(),
+                self.tx.clone(),
+            )?;
+            if self.stopped() {
+                self.update(|s| s["status"] = json!("Idle"));
+                return Ok(());
+            }
+            self.update(|s| s["liveId"] = Value::Null);
+        }
         let decoder = if self.opts.mode != "demo" && !self.opts.model.is_empty() {
             if self.opts.managed_speech {
                 crate::models::verify_selection(&self.opts.model, &self.opts.silero)?;
             }
+            let standard =
+                || Speech::load_language(&self.opts.model, &self.opts.silero, &self.opts.language);
+            #[cfg(not(early_live))]
+            let main = standard()?;
+            #[cfg(early_live)]
+            let (main, prefix) = if self.opts.early {
+                let state = self.state.clone();
+                let managed = self
+                    .opts
+                    .managed_speech
+                    .then(|| (self.opts.model.clone(), self.opts.silero.clone()));
+                let pair = Speech::early_pair(
+                    &self.opts.model,
+                    &self.opts.silero,
+                    &self.opts.language,
+                    crate::early::backend,
+                    || self.stopped(),
+                    move || match &managed {
+                        Some((model, silero)) => crate::models::verify_selection(model, silero),
+                        None => Ok(()),
+                    },
+                    move |backend| {
+                        use mt_transcription::SpeechBackend::*;
+                        let mut s = state.lock().unwrap();
+                        s["speechBackend"] = json!(match backend {
+                            Auto => "Auto",
+                            Cpu => "CPU",
+                            CpuNoDevice => "CPU · No GPU",
+                            CpuAfterSetup => "CPU · GPU setup failed",
+                            CpuAfterDecode => "CPU · Auto decode failed",
+                        });
+                        s["sequence"] = json!(s["sequence"].as_u64().unwrap() + 1);
+                    },
+                )?;
+                let Some([main, prefix]) = pair else {
+                    self.update(|s| s["status"] = json!("Idle"));
+                    return Ok(());
+                };
+                (main, Some(prefix))
+            } else {
+                (standard()?, None)
+            };
             Some(decoder(
-                Speech::load_language(&self.opts.model, &self.opts.silero, &self.opts.language)?,
+                main,
                 self.tx.clone(),
+                #[cfg(early_live)]
+                self.early.as_mut(),
+                #[cfg(early_live)]
+                prefix,
             ))
         } else {
             None
@@ -605,22 +740,35 @@ impl Job {
         }
         while let Ok(cmd) = self.rx.try_recv() {
             match cmd {
-                Command::Speech(Err(e)) => self.reason = Some(e),
+                Command::Speech(Err(e)) => {
+                    if self.opts.early {
+                        self.update(|s| s["error"] = json!("Transcription failed. Recording continues."));
+                    }
+                    self.reason = Some(e);
+                }
                 Command::Speech(Ok(turns)) => {
                     for t in turns {
                         let row = json!({
                             "turnId":t.turn_id,"revision":t.revision,"channel":t.channel,
                             "startMs":t.start_ms,"endMs":t.end_ms,"text":t.text
                         });
+                        let row=if self.opts.early{
+                            let mut row=row;
+                            row["segmentMs"]=json!(t.segment_ms);
+                            row
+                        }else{row};
                         self.turn(a.as_deref_mut(), row, t.query, live)?;
                     }
                 }
                 Command::Ask(text) if live => {
-                    let previous = self.state.lock().unwrap()["turns"]
+                    let state=self.state.lock().unwrap();
+                    let previous = state["turns"]
                         .as_array()
                         .unwrap()
                         .last()
+                        .filter(|t|!self.opts.early || state["liveId"]==t["turnId"])
                         .cloned();
+                    drop(state);
                     if let Some(mut t) = previous.filter(|t| text.is_empty() || t["text"] == text) {
                         if t["result"] != "Skipped" { continue; }
                         if self.opts.provider == "direct" {
@@ -694,6 +842,38 @@ impl Job {
                         }
                     }
                 }
+                #[cfg(early_live)]
+                Command::Ranked(decision)=>{
+                    if live && !self.stopped(){
+                        if let Some(early)=&mut self.early{
+                            let mut state=self.state.lock().unwrap();
+                            early.apply(decision,&self.lib.cards,&mut state);
+                            state["sequence"]=json!(state["sequence"].as_u64().unwrap()+1);
+                        }
+                    }
+                }
+                #[cfg(early_live)]
+                Command::EarlyPaint(data)=>{
+                    let following = live && !self.stopped();
+                    if let Some(early) = &mut self.early {
+                        early.painted(&data, &mut self.state.lock().unwrap(), a.as_deref_mut(), following);
+                    }
+                }
+                #[cfg(early_live)]
+                Command::PrefixFailed if live && !self.stopped() => {
+                    let message = "Early prefixes unavailable. Using final speech only.";
+                    self.reason.get_or_insert_with(|| message.into());
+                    self.update(|s| s["error"] = json!(message));
+                }
+                #[cfg(early_live)]
+                Command::Prefix(t) if live && !self.stopped() => {
+                    if !t["error"].is_null() {
+                        self.update(|s| s["earlyWarning"] = json!("Early prefix failed. Waiting for full speech."));
+                    } else {
+                        let query = should_query("Call", t["text"].as_str().unwrap());
+                        self.submit_early(t, query, true);
+                    }
+                }
                 Command::Shown(display) => {
                     let input = display.shown(
                         &mut self.state.lock().unwrap(),
@@ -720,6 +900,14 @@ impl Job {
             }
         }
         Ok(())
+    }
+    #[cfg(early_live)]
+    fn submit_early(&mut self, row: Value, query: bool, prefix: bool) {
+        if let Some(early) = &mut self.early {
+            let mut state = self.state.lock().unwrap();
+            early.submit(row, query, prefix, &mut state);
+            state["sequence"] = json!(state["sequence"].as_u64().unwrap() + 1);
+        }
     }
     fn publish(&self, t: Value) {
         self.update(|s| {
@@ -764,6 +952,13 @@ impl Job {
         #[cfg(debug_assertions)]
         let query = query || self.opts.probe.as_ref().is_some_and(|p| p.select);
         if t["channel"] != "Call" {
+            return Ok(());
+        }
+        #[cfg(early_live)]
+        if self.opts.early {
+            if live && !self.stopped() {
+                self.submit_early(t, query, false)
+            }
             return Ok(());
         }
         let id = t["turnId"].as_str().unwrap().to_string();
@@ -908,6 +1103,8 @@ mod tests {
         let mut a = Archive::start(d.path(), "test", "", "demo").unwrap();
         let (tx, rx) = mpsc::channel();
         let mut job = Job {
+            #[cfg(early_live)]
+            early: None,
             opts: Options::default(),
             lib: fixture(),
             state: Default::default(),
@@ -946,6 +1143,8 @@ mod tests {
             "language":"ru","translateAnswers":true,"cards":[{"documentKey":"d",
             "blockKey":"b","answer":"Original","translations":{"answer":{"pending":1}}}]}]});
         let mut job = Job {
+            #[cfg(early_live)]
+            early: None,
             opts: Options::default(),
             lib: fixture(),
             state: Arc::new(Mutex::new(initial.clone())),
@@ -1011,6 +1210,8 @@ mod tests {
         let mut a = Archive::start(d.path(), "test", "", "demo").unwrap();
         let (tx, rx) = mpsc::channel();
         let mut job = Job {
+            #[cfg(early_live)]
+            early: None,
             opts: serde_json::from_value(json!({"provider":"direct","directConsent":true,
                 "mode":"replay","key":"synthetic"}))
             .unwrap(),
@@ -1180,5 +1381,293 @@ mod tests {
         h.stop();
         let s = wait(&h, "Saved");
         assert_eq!(s["turns"][0]["cards"][0]["blockKey"], "b0");
+    }
+    #[cfg(early_live)]
+    #[test]
+    #[ignore = "requires offline packs and the documented synthetic WAV"]
+    fn early_wav() {
+        let root = tempfile::tempdir().unwrap();
+        let speech = PathBuf::from(std::env::var("MT_SPEECH_PACK").unwrap());
+        let wav = PathBuf::from(std::env::var("MT_SYNTH").unwrap());
+        let opts = Options {
+            early: true,
+            early_pack: std::env::var("MT_E5_PACK").unwrap().into(),
+            mode: "replay".into(),
+            provider: "import".into(),
+            language: "en".into(),
+            root: root.path().into(),
+            replay: wav.clone(),
+            model: speech.join("ggml-base.bin").to_str().unwrap().into(),
+            silero: speech
+                .join("ggml-silero-v6.2.0.bin")
+                .to_str()
+                .unwrap()
+                .into(),
+            ..Default::default()
+        };
+        let mut lib = fixture();
+        Arc::make_mut(&mut lib.cards).truncate(6);
+        let mut hub = Hub {
+            library: Some(lib),
+            active: None,
+        };
+        hub.start(opts.clone()).unwrap();
+        let h = hub.active.as_ref().unwrap();
+        let start = Instant::now();
+        let mut accepted = false;
+        while hub.busy() {
+            assert!(start.elapsed().as_secs() < 90);
+            let state = h.snapshot.lock().unwrap().clone();
+            if !accepted {
+                if let Some(t) = state["turns"]
+                    .as_array()
+                    .unwrap()
+                    .last()
+                    .filter(|t| t["prefix"] == true)
+                {
+                    assert_eq!(t["cards"][0]["blockKey"], "b0");
+                    h.commands.send(Command::EarlyPaint(json!({"turnId":t["turnId"],"revision":t["revision"],"documentKey":"guide","blockKey":"b0","index":0,"visible":true,"firstLine":true,"field":"answer","translated":false,"following":true}))).unwrap();
+                    accepted = true;
+                }
+            }
+            thread::sleep(Duration::from_millis(10))
+        }
+        let state = h.snapshot.lock().unwrap().clone();
+        let backend = state["speechBackend"].as_str().unwrap();
+        eprintln!("Early Whisper backend: {backend}");
+        #[cfg(not(feature = "whisper"))]
+        assert_eq!(backend, "CPU");
+        assert_eq!(state["status"], "Saved", "{}", state["error"]);
+        assert!(accepted, "Expected a confirmed prefix");
+        assert_eq!(state["turns"].as_array().unwrap().len(), 1);
+        let dir = PathBuf::from(state["path"].as_str().unwrap());
+        let transcript = std::fs::read_to_string(dir.join("transcript.jsonl")).unwrap();
+        assert!(transcript.contains("voice-Call") && !transcript.contains("prefix-"));
+        for track in ["Call.wav", "Mic.wav"] {
+            assert!(
+                std::fs::read(wav.join(track)).unwrap()
+                    == std::fs::read(dir.join(track.to_lowercase())).unwrap()
+            );
+        }
+        let meta: Value =
+            serde_json::from_slice(&std::fs::read(dir.join("session.json")).unwrap()).unwrap();
+        assert_eq!(meta["cards"].as_array().unwrap().len(), 1);
+        for pause in [0, 50] {
+            hub.start(opts.clone()).unwrap();
+            thread::sleep(Duration::from_millis(pause));
+            hub.stop();
+            wait(&hub, "Idle");
+        }
+    }
+    #[test]
+    fn early_requires_local_inputs_and_answered_topic() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = fixture();
+        let cards = Arc::make_mut(&mut lib.cards);
+        cards.truncate(4);
+        for c in cards.iter_mut() {
+            c.tags = vec!["selected".into()]
+        }
+        cards[0].answer = "  ".into();
+        cards[2].tags.clear();
+        let ids = cards
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| usable(c, "selected"))
+            .map(|(i, _)| i)
+            .collect::<Vec<_>>();
+        assert_eq!(ids, [1, 3]);
+        cards.pop();
+        let mut hub = Hub {
+            library: Some(lib),
+            active: None,
+        };
+        let opts = Options {
+            early: true,
+            provider: "import".into(),
+            mode: "replay".into(),
+            language: "en".into(),
+            root: dir.path().into(),
+            early_pack: dir.path().into(),
+            model: "test".into(),
+            silero: "test".into(),
+            tag: "selected".into(),
+            ..Default::default()
+        };
+        assert!(hub.start(opts.clone()).is_err());
+        hub.library = Some(fixture());
+        let opts = Options {
+            tag: String::new(),
+            ..opts
+        };
+        for bad in [
+            Options {
+                provider: "fixture".into(),
+                ..opts.clone()
+            },
+            Options {
+                language: "ru".into(),
+                ..opts.clone()
+            },
+            Options {
+                translator: "model".into(),
+                ..opts.clone()
+            },
+            Options {
+                gpt: true,
+                key: "mock".into(),
+                ..opts.clone()
+            },
+            Options {
+                mode: "demo".into(),
+                ..opts.clone()
+            },
+            Options {
+                model: String::new(),
+                ..opts.clone()
+            },
+            Options {
+                early_pack: PathBuf::new(),
+                ..opts.clone()
+            },
+        ] {
+            assert!(hub.start(bad).is_err())
+        }
+        #[cfg(not(early_live))]
+        assert!(hub.start(opts).is_err());
+        assert!(!hub.busy());
+    }
+    #[cfg(early_live)]
+    fn early_job() -> (Job, impl Fn(Option<usize>) -> crate::early::Decision) {
+        let (early, rank) = crate::early::Live::controlled();
+        let (tx, rx) = mpsc::channel();
+        let state = Arc::new(Mutex::new(json!({"turns":[],"sequence":0})));
+        let job = Job {
+            opts: Options {
+                early: true,
+                provider: "import".into(),
+                ..Default::default()
+            },
+            lib: fixture(),
+            state,
+            stop: StopSignal::default(),
+            tx,
+            rx,
+            start: Instant::now(),
+            cursor: [0; 2],
+            interview: Default::default(),
+            reason: None,
+            network_down: Default::default(),
+            early: Some(early),
+        };
+        (job, rank)
+    }
+
+    #[cfg(early_live)]
+    #[test]
+    fn queued_early_paint_survives_stop_without_holding_live() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = Archive::start(dir.path(), "test", "", "replay").unwrap();
+        let (mut job, rank) = early_job();
+        let state = job.state.clone();
+        let tx = job.tx.clone();
+        let mut send = |cmd| {
+            tx.send(cmd).unwrap();
+            job.commands(Some(&mut a), true).unwrap();
+        };
+        let text = "Explain cache stores";
+        let prefix = |seg, text: &str| {
+            Command::Prefix(json!({"segmentMs":seg,"text":text,"revision":2,"endMs":20}))
+        };
+        send(prefix(100, text));
+        send(Command::Ranked(rank(Some(0))));
+        let paint = json!({"turnId":"early-1","revision":2,"documentKey":"guide","blockKey":"b0","index":0,"field":"answer","translated":false,"visible":true,"firstLine":true,"following":true});
+        tx.send(Command::EarlyPaint(paint)).unwrap();
+        job.stop.request();
+        let before = state.lock().unwrap().clone();
+        job.commands(Some(&mut a), false).unwrap();
+        assert_eq!(*state.lock().unwrap(), before);
+        assert!(!job.early.as_ref().unwrap().is_held());
+        assert_eq!(a.meta["cards"].as_array().unwrap().len(), 1);
+        assert_eq!(a.meta["cards"][0]["id"], "guide/b0");
+        assert_eq!(a.meta["cards"][0]["sha256"].as_str().unwrap().len(), 64);
+    }
+
+    #[cfg(early_live)]
+    #[test]
+    fn early_session_tracks_history_separately_from_live() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = Archive::start(dir.path(), "test", "", "replay").unwrap();
+        let (mut job, rank) = early_job();
+        let state = job.state.clone();
+        let tx = job.tx.clone();
+        let mut send = |cmd| {
+            tx.send(cmd).unwrap();
+            job.commands(Some(&mut a), true).unwrap();
+        };
+        let text = "Explain cache stores";
+        let prefix = |seg, text: &str| {
+            Command::Prefix(json!({"segmentMs":seg,"text":text,"revision":2,"endMs":20}))
+        };
+        send(prefix(100, text));
+        send(Command::Ranked(rank(Some(0))));
+        let paint = json!({"turnId":"early-1","revision":2,"documentKey":"guide","blockKey":"b0","index":0,"field":"answer","translated":false,"visible":true,"firstLine":true,"following":true});
+        for key in ["visible", "firstLine"] {
+            let mut hidden = paint.clone();
+            hidden[key] = json!(false);
+            send(Command::EarlyPaint(hidden));
+        }
+        send(prefix(200, "Describe solar power"));
+        send(Command::Ranked(rank(None)));
+        assert!(state.lock().unwrap()["liveId"].is_null());
+        send(Command::Ask(text.into()));
+        send(Command::Ranked(rank(Some(0))));
+        assert_eq!(state.lock().unwrap()["liveId"], "early-3");
+        assert_eq!(state.lock().unwrap()["turns"].as_array().unwrap().len(), 2);
+        send(prefix(300, "Explain another topic"));
+        let late = rank(Some(1));
+        job.stop.request();
+        tx.send(Command::Ranked(late)).unwrap();
+        job.commands(Some(&mut a), true).unwrap();
+        assert!(state.lock().unwrap()["liveId"].is_null());
+        assert_eq!(a.meta["cards"], json!([]));
+    }
+
+    #[cfg(early_live)]
+    #[test]
+    fn late_prefix_failure_does_not_mask_final_asr_at_stop() {
+        for (live, stopped) in [(true, true), (false, false), (true, false)] {
+            let (tx, rx) = mpsc::channel();
+            let mut job = Job {
+                opts: Options {
+                    early: true,
+                    ..Default::default()
+                },
+                lib: fixture(),
+                state: Arc::new(Mutex::new(json!({"sequence":0}))),
+                stop: Default::default(),
+                tx,
+                rx,
+                start: Instant::now(),
+                cursor: [0; 2],
+                interview: Default::default(),
+                reason: None,
+                network_down: Default::default(),
+                early: None,
+            };
+            if stopped {
+                job.stop.request();
+            }
+            job.tx.send(Command::PrefixFailed).unwrap();
+            job.commands(None, live).unwrap();
+            assert_eq!(job.reason.is_some(), live && !stopped);
+            assert_eq!(
+                job.state.lock().unwrap()["error"].is_string(),
+                live && !stopped
+            );
+            job.tx.send(Command::Speech(Err("final".into()))).unwrap();
+            job.commands(None, false).unwrap();
+            assert_eq!(job.reason.as_deref(), Some("final"));
+        }
     }
 }

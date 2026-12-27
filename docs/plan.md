@@ -1,69 +1,70 @@
-# Micro Trainer — план разработки
+# Micro Trainer development plan
 
-Статус — экспериментальная реализация. Цель первой версии — пройти весь путь от выбора компании до сохранённого интервью на macOS. Архитектуру и сборки с первого дня проверяем также на Windows и Linux. Основной план открытого проекта micro-trainer. Задача #1.
+Micro Trainer is an experimental open-source project. The first release should take a user from selecting a company to saving a complete interview on macOS. Check the architecture and builds on Windows and Linux from day one. This is the main plan for issue #1.
 
-Решения [по итогам ревью](plan-review.md) включены в этот план. Источником требований служит этот документ. Этап 0 в работе. Численные цели ниже предстоит проверить.
+This document incorporates the [initial review](plan-review.md) and defines the requirements. The original Stage 0 targets below are hypotheses to test. The [decision log](#decision-log) records work in progress, measurements and later changes.
 
-## Содержание
+## Contents
 
-- [Сценарий](#сценарий)
-- [Этап 0 — сквозной эксперимент](#сквозной-эксперимент)
-- [Состояния сессии](#состояния-сессии)
-- [Сохранение интервью](#сохранение-интервью)
-- [Звук и вопросы](#звук-и-вопросы)
-- [Ответы и данные](#ответы-и-данные)
-- [Этапы выпуска](#этапы-выпуска)
-- [Распределение работы](#распределение-работы)
-- [Приёмка](#приёмка)
-- [Журнал решений](#журнал-решений)
+- [User journey](#user-journey)
+- [Stage 0 — end-to-end experiment](#end-to-end-experiment)
+- [Session states](#session-states)
+- [Saving interviews](#saving-interviews)
+- [Audio and questions](#audio-and-questions)
+- [Answers and data](#answers-and-data)
+- [Release stages](#release-stages)
+- [Work allocation](#work-allocation)
+- [Acceptance criteria](#acceptance-criteria)
+- [Decision log](#decision-log)
+- [Early release preparation](#early-release-preparation)
 
-## Сценарий
+## User journey
 
-1. При первом запуске настроить источник знаний, загрузить локальную модель и проверить разрешения ОС. До Start показать, что оба канала сохраняются, и какие данные могут покидать устройство. Папку записи можно проверить и изменить в Settings. Предусмотреть проверку согласия участников и правил встречи.
-2. Перед встречей выбрать один тег компании или темы либо все материалы. Предзагрузить библиотеку. Нажать Start. Индикаторы Call и Mic показывают активность каждого канала, отдельный постоянный индикатор показывает запись.
-3. В Live показать последнюю законченную реплику интервьюера, один читаемый ответ и доступные формулировки Simple, Senior и Example (клавиши 1, 2, 3). При нескольких совпадениях показать до трёх вопросов, раскрыть первый и оставить номер в его заголовке. Выбор другого вопроса сворачивает предыдущий ответ. См. [план Live](live-matches.md). Стрелки влево и вправо листают карточки, вверх и вниз прокручивают текст. Не переключать читаемый вариант при поступлении позднего результата.
-4. В All Q&A показать все пары выбранного тега с поиском и раскрытием ответа. Новая реплика помечает Live, пока пользователь остаётся в библиотеке. Переключать вкладки через Cmd или Ctrl и 1/2. Сохранять позицию прокрутки.
-5. Нажать Stop. После успешной записи показать только полный путь к папке интервью. Путь можно выделить, скопировать или нажать, чтобы открыть папку в файловом менеджере. Без диалога сохранения, отчёта, автоматического открытия папки или запроса оценки.
+1. On first launch, set up the knowledge source, load a local model and check OS permissions. Before Start, explain that the app saves both channels and identify any data that may leave the device. Let users inspect and change the recording folder in Settings. Include a check for participant consent and meeting rules.
+2. Before the meeting, choose one company or topic tag, or all materials. Preload the library. Press Start. Call and Mic show activity on each channel. Keep a separate recording indicator visible throughout.
+3. In Live, show the interviewer's latest complete utterance, one readable answer and the available Simple, Senior and Example styles (keys 1, 2, 3). For multiple matches, show up to three questions, expand the first and keep its number in the heading. Selecting another question collapses the previous answer. See the [Live plan](live-matches.md). Left and Right move between cards. Up and Down scroll the text. Late results must preserve the version being read.
+4. All Q&A lists every pair under the selected tag. Users can search and expand answers. Flag new utterances on Live while the user stays in the library. Cmd/Ctrl+1 and 2 switch tabs. Preserve scroll positions.
+5. Press Stop. After a successful recording, show only the full interview folder path. The user can select, copy or click it to open the folder in the file manager. Skip save dialogs, reports, automatic folder opening and rating prompts.
 
-Окно около 440 × 540 логических пикселей, изменяемый размер, регулируемый шрифт, опциональное закрепление поверх окон. На главном экране один переключатель Start/Stop. Выбор устройств, модели, папки, сети и горячих клавиш вынести в настройки.
+Use a resizable window around 440 × 540 logical pixels, adjustable type size and optional always-on-top. Keep one Start/Stop control on the main screen. Put device, model, folder, network and shortcut choices in Settings.
 
-В Live следовать последнему вопросу до ручной прокрутки или смены варианта. После этого закрепить выбранный ответ и показать «Новый вопрос» с переходом по нажатию. Хранить историю и выбранный вариант по ID на время встречи. Alt/Option и стрелки вверх/вниз листают вопросы. В All Q&A сохранять поисковый запрос, раскрытие и прокрутку. Сочетания для навигации не должны мешать вводу текста.
+Live follows the latest question until the reader scrolls manually or changes a selection. Pin the chosen answer and offer **New question** to catch up. Keep history and selections by ID for the meeting. Alt/Option+Up and Down navigate questions. Preserve the All Q&A query, expanded items and scroll position. Navigation shortcuts must leave text input alone.
 
-## Сквозной эксперимент
+## End-to-end experiment
 
-Этап 0. Цель — проверить реальную задержку и сохранность записи до создания полноценного интерфейса. Ведущий готовит отдельное тестовое окружение Memora, 51 или больше вымышленных карточек с тегами, контрольные аудиосигналы, 30 размеченных реплик из раздела «Приёмка» и общий формат отчёта. Не использовать личные интервью и рабочую базу в тестах. Минимальный контракт для параллельной работы включает идентификаторы сессии и реплики, монотонное время, канал, частоту и формат сэмплов.
+Stage 0 measures real latency and recording integrity before building the full UI. The lead prepares an isolated Memora instance, at least 51 fictional tagged cards, reference signals, the 30 annotated utterances in [Acceptance criteria](#acceptance-criteria) and a shared reporting format. Keep personal interviews and production data out of tests. The minimum interface for parallel work includes session and turn IDs, monotonic time, channel, sample rate and sample format.
 
-Три эксперимента идут параллельно в репозитории. Каждый исполнитель меняет только свою папку и передаёт ведущему воспроизводимый запуск, результаты и ограничения.
+Run three experiments in parallel. Each contributor owns one directory and returns reproducible commands, results and limitations to the lead.
 
-| Эксперимент и область | Вход | Результат и проверка |
+| Experiment and scope | Input | Output and checks |
 |---|---|---|
-| 0A, experiments/audio | Два устройства на Mac и контрольные сигналы | Две дорожки WAV, общая шкала времени. Проверить качество речи, длительности, восстановление после прерывания и расход места |
-| 0B, experiments/speech | Размеченный звук, whisper.cpp и Silero VAD | События реплик и интервалы тишины. Сравнить задержку и нагрузку при распознавании Call и обоих каналов |
-| 0C, experiments/search | Тестовая Memora, карточки и эталонный текст | Проверить вход из Rust, пагинацию, поиск через Memora. Сравнить с простым текстовым поиском в памяти на тех же примерах без создания второго промышленного движка |
+| 0A, experiments/audio | Two Mac devices and reference signals | Two WAV tracks on a shared timeline. Check speech quality, duration, recovery after interruption and storage cost |
+| 0B, experiments/speech | Annotated audio, whisper.cpp and Silero VAD | Turn events and silent intervals. Compare latency and load for Call alone and both channels |
+| 0C, experiments/search | Test Memora, cards and reference text | Check Rust login, pagination and Memora retrieval. Compare simple in-memory text search on the same examples. Limit the prototype to benchmarking |
 
-Ведущий объединяет 0A–0C в минимальном окне. На согласованном тестовом звонке пройти Start → два канала → пауза Call → финализация текста → запрос к Memora → отрисовка карточки → Stop → открытие папки. Повторить на записанном тестовом звуке, без сети и с аварийным завершением. Зафиксировать модель, ОС, время по стадиям, CPU, память, объём файлов, ошибки и команды повторения.
+The lead integrates 0A–0C in a minimal window. On a test call with consent, exercise Start → two channels → Call pause → final transcript → Memora request → card rendering → Stop → open folder. Repeat with recorded test audio, offline and after a forced exit. Record model, OS, stage timings, CPU, memory, file sizes, errors and reproduction commands.
 
-**Переход к A.** Нужны воспроизводимый прогон, проверенный способ авторизации, читаемая восстановленная запись и таблица качества. При провале проверки сузить причину до захвата, распознавания, поиска или UI, повторить проблемный тест и обновить журнал. Изменения API сначала реализовать и проверить в Memora, затем подключить клиент.
+**Entry criteria for A.** Require a reproducible run, verified authentication, a readable recovered recording and a quality table. If a check fails, isolate capture, recognition, search or UI, rerun the failing test and update the log. Implement and verify API changes in Memora before connecting the client.
 
-## Состояния сессии
+## Session states
 
-Rust владеет состоянием. React отправляет команды и отображает события. Каждое событие содержит sessionId, монотонный sequence и время от старта. Для реплики и ответа обязательны turnId и revision. Игнорировать старые сессии, повторы и устаревшие версии.
+Rust owns the state. React sends commands and renders events. Each event includes sessionId, a monotonic sequence and elapsed time. Each turn and answer requires turnId and revision. Ignore old sessions, duplicates and obsolete versions.
 
-| Состояние | Переход и гарантия |
+| State | Transition and guarantee |
 |---|---|
-| Idle | Start создаёт уникальный sessionId и переводит в Preparing. Повторный Start блокируется |
-| Preparing | Проверить разрешения, путь, свободное место и доступность модели. Открыть архив и запустить оба канала. При отказе второго освободить первый. При Stop отменить запуск без сообщения об успешном сохранении |
-| Recording | Показать индикатор только после открытия файлов и запуска обоих каналов. Отказ сети не прерывает запись. При недоступном поиске до старта предложить «Только запись» |
-| Finalizing | Stop и закрытие окна вызывают одну операцию. Сразу прекратить захват, отменить поиск, сохранить буферы. Повторный Stop безопасен. Для ожидания последней реплики начать с лимита 3 с, затем отметить незавершённый текст. Не ждать сеть |
-| Saved | Обе дорожки проверены, текст и метаданные сохранены. Показать только путь |
-| Partial | Есть полезные файлы, но потеряны данные или часть расшифровки. Показать путь и причину |
-| Failed | При отсутствии пригодной записи показать ошибку и способ повторить запуск без сообщения об успехе |
+| Idle | Start creates a unique sessionId and enters Preparing. Block repeated Start |
+| Preparing | Check permissions, path, free space and model availability. Open the archive and start both channels. Release the first if the second fails. Stop cancels startup without reporting a successful save |
+| Recording | Show the indicator only after the files open and both channels start. Network failure leaves recording active. If search is unavailable before Start, offer Record only |
+| Finalizing | Stop and window close share one operation. End capture immediately, cancel searches and flush buffers. Repeated Stop is safe. Initially allow 3 seconds for the last turn, then mark the transcript incomplete. Never wait for the network |
+| Saved | Both tracks passed verification. Text and metadata are saved. Show only the path |
+| Partial | Useful files exist but some data or transcript is missing. Show the path and reason |
+| Failed | No usable recording exists. Show an error and retry instructions without a success message |
 
-Новый Start доступен после освобождения ресурсов и завершения предыдущей сессии. Закрытие во время Preparing отменяет запуск, во время Finalizing ожидает уже начатое завершение.
+Enable Start again after the previous session finishes and releases resources. Closing during Preparing cancels startup. Closing during Finalizing waits for the operation already underway.
 
-## Сохранение интервью
+## Saving interviews
 
-**По умолчанию сохранять каждое интервью с момента Start** в системный каталог Documents текущего пользователя, включая локализованные и перенаправленные папки. Если каталог недоступен, предложить выбрать другую папку до захвата. Предупредить о возможной синхронизации iCloud или OneDrive. Создавать папку с доступом текущего пользователя эксклюзивно, без перезаписи. Использовать локальное время и уникальный суффикс. Тег хранить в метаданных, чтобы имя компании не появлялось в пути.
+**Save each interview from Start by default** in the current user's system Documents location, including localized and redirected folders. If unavailable, offer another location before capture. Warn about possible iCloud or OneDrive sync. Create the directory exclusively with access for the current user, using local time and a unique suffix. Never overwrite an existing folder. Keep the company tag in metadata to avoid exposing the company name in the path.
 
 ```text
 Documents/Micro Trainer/Interviews/2026-04-15_14-30-02_a18f/
@@ -74,220 +75,234 @@ Documents/Micro Trainer/Interviews/2026-04-15_14-30-02_a18f/
   session.json
 ```
 
-- Базовый формат для проверки на этапе 0 — два моно PCM WAV, 16 кГц, 16 бит. Расчётный объём обеих дорожек 230,4 МБ/ч. Писать напрямую без второй полной копии при Stop. Предусмотреть ротацию до лимита RIFF и порядок частей в session.json. Экспорт FLAC отложить.
-- До первого буфера записать session.json. Хранить версию формата, идентификатор, время и часовой пояс, тег, статус, разрывы, позиции файлов, ID и хеши показанных карточек. Не сохранять токены и скрытые настройки провайдеров.
-- Дописывать завершённые реплики в transcript.jsonl с каналом, временем, turnId и revision. Собирать interview.md по последним версиям в порядке произнесения, включая вопросы без ответа. Обозначать Interviewer и You. Текст подсказок не включать в произнесённые реплики.
-- Периодически сбрасывать аудио и журнал на диск, затем атомарно обновлять контрольные позиции. Начать с интервала 2 с. При нехватке места сохранить доступную часть и обозначить ошибку. При Stop завершить заголовки, проверить читаемость и длительность, записать итоговый статус последним.
-- При запуске восстанавливать только незавершённые папки без активного владельца. Проверять целые аудиокадры, восстанавливать заголовки WAV, игнорировать оборванную последнюю строку JSONL, заново строить Markdown без дублей. Беречь оригиналы при ошибке восстановления. Не изменять завершённые архивы.
-- Оставлять запись и расшифровку у пользователя. Автоматическую загрузку архива в Git, телеметрию, Memora или индекс исключить. Добавление проверенных материалов — отдельное действие.
+- Stage 0 starts with two mono PCM WAV files, 16 kHz, 16 bits. Combined storage is about 230.4 MB/hour. Write directly without a second full copy at Stop. Plan rotation before the RIFF limit and record part order in session.json. Defer FLAC export.
+- Write session.json before the first buffer. Include format version, ID, time and time zone, tag, status, gaps, file offsets, and displayed card IDs and hashes. Exclude tokens and hidden provider settings.
+- Append completed turns to transcript.jsonl with channel, time, turnId and revision. Build interview.md from the latest revisions in spoken order, including unanswered questions. Use Interviewer and You. Exclude suggestion text from spoken turns.
+- Flush audio and the journal periodically, then update checkpoints atomically. Start with a 2-second interval. On low disk space, preserve the available portion and report the error. At Stop, finalize headers, verify readability and duration, then write final status last.
+- On launch, recover only unfinished directories without a live owner. Validate complete audio frames, repair WAV headers, ignore a truncated last JSONL line and rebuild Markdown without duplicates. Preserve originals on recovery failure. Leave completed archives untouched.
+- Recordings and transcripts stay with the user. Never upload an archive automatically to Git, telemetry, Memora or an index. Adding reviewed materials is a separate action.
 
-## Звук и вопросы
+## Audio and questions
 
-Rust и Tauri 2, React с TypeScript. Аудио остаётся в Rust. Интерфейс получает уровни, текст и события сессии. Общий интерфейс захвата, отдельные реализации для Core Audio Process Taps на macOS 14.2+, WASAPI Loopback на Windows, PipeWire monitor на Linux. Микрофон через CPAL. Выбор конкретного приложения включать только на проверенных конфигурациях. При невозможности изоляции явно показывать охват системного звука.
+Use Rust and Tauri 2 with React and TypeScript. Audio stays in Rust. The UI receives levels, text and session events. Provide a common capture interface for Core Audio Process Taps on macOS 14.2+, WASAPI Loopback on Windows and PipeWire monitor on Linux. Use CPAL for the microphone. Offer per-application capture only on verified configurations. Clearly identify system-wide audio when isolation is unavailable.
 
-1. Закрепить выбранные устройства. При отключении не расширять захват на всю систему. Продолжать вторую дорожку, отмечать разрывы на общей монотонной шкале и компенсировать дрейф. Разделить потоки записи и распознавания. Не блокировать аудиоколбэк диском, моделью или сетью. Сохранять временные метки до преобразования частоты.
-2. Ограничить очереди по времени звука. Приоритеты по убыванию — архив обоих каналов, распознавание Call и подсказка, затем распознавание Mic. При перегрузке откладывать Mic и фиксировать пропуски. Переполнение очереди записи переводит результат в Partial.
-3. Для локального распознавания проверить whisper.cpp и Silero VAD. Микрофон используется для расшифровки и контекста. Поиск запускает только собеседник.
-4. Начать с паузы 600–900 мс после речи и финального текста. Измерить на коротких и составных вопросах. Склеивать продолжения, понимать просьбы вроде «Walk me through…», пропускать междометия. Предусмотреть ручную отправку клавишами Cmd/Ctrl+Enter.
-5. Ручная и автоматическая отправка используют один turnId. Продолжение меняет revision и отменяет устаревший запрос. Новый вопрос получает новый turnId. Не дублировать запросы по частичным расшифровкам. Устаревший ответ не заменяет новый. Собственная речь не скрывает подсказку.
+1. Lock in the chosen devices. A disconnect must never broaden capture to the entire system. Keep the other track running, mark gaps on a shared monotonic timeline and compensate for drift. Separate recording and transcription threads. Keep disk, model and network operations off the audio callback. Timestamp samples before resampling.
+2. Bound queues by audio duration. Prioritize archiving both channels, then Call recognition and suggestions, then Mic recognition. Under load, defer Mic and record omissions. A recording queue overflow makes the outcome Partial.
+3. Test whisper.cpp and Silero VAD for local recognition. Use Mic for transcription and context. Only the interviewer's speech triggers automatic search.
+4. Start with final text after a 600–900 ms pause. Measure short and compound questions. Join continuations, recognize requests such as “Walk me through…” and skip interjections. Support manual submission via Cmd/Ctrl+Enter.
+5. Manual and automatic submissions share a turnId. A continuation changes revision and cancels the obsolete request. A new question gets a new turnId. Avoid duplicate requests for partial transcripts. Stale answers cannot replace new ones. The user's own speech leaves the suggestion visible.
 
-## Ответы и данные
+## Answers and data
 
-Локальный семантический поиск планируется как отдельная Rust-библиотека [Micro Memora](https://github.com/MicrowaveDev/micro-memora/blob/main/docs/plan.md). В хабе это соседний сабмодуль. Micro Trainer подключит проверенную ревизию через Cargo после оценки качества. [План Live и интеграции](live-matches.md) отделяет показ совпадений от замены поиска.
+Local semantic search is planned as a separate Rust library, [Micro Memora](https://github.com/MicrowaveDev/micro-memora/blob/main/docs/plan.md), a sibling submodule in the hub. After quality evaluation, Micro Trainer will use Cargo to pin a verified revision. The [Live integration plan](live-matches.md) separates match presentation from replacing the search engine.
 
-### Основной путь MVP
+### MVP path
 
-Connected — основной режим. Завершённый текст вопроса Call отправляется в Memora. Клиент хранит библиотеку в памяти для All Q&A, показа полных ответов и навигации. На этапе 0 сравнить локальный поиск с серверным. Не запускать два поиска для каждого вопроса и не переключать провайдера без ведома пользователя.
+Connected is the original primary mode. Send the completed Call question to Memora. The client keeps the library in memory for All Q&A, full answers and navigation. Compare local and server search in Stage 0. Avoid parallel searches for every question and silent provider changes.
 
-1. В Rust проверить POST /login с формой, точным Origin, ответом 303 и Secure/HttpOnly cookie viewer на 8 часов. Отдельно проверить HTTP loopback и HTTPS. Запретить отправку учётных данных при смене origin. При несовместимости сохранить Secure и проверить вариант отдельного токена чтения библиотеки. Секреты хранить в системном хранилище, cookie в памяти Rust. Management token клиенту не выдавать.
-2. До встречи получить все страницы GET /api/library?type=questions_answers без фильтра по компании. Ключ — пара documentKey и blockKey. Проверять total и уникальность, общие счётчики тегов не суммировать. При расхождении повторить полную загрузку один раз. Не заменять полный набор частичным. На время встречи зафиксировать тег и загруженные карточки. API без revision не гарантирует единый серверный снимок.
-3. В All Q&A применять строгий фильтр выбранного тега. Помечать question-only как «Ответ не подготовлен». В Live исключать такие карточки, проекты и отсутствующие ключи. Для найденных пар показывать полный текст из кеша, с пометкой «Из библиотеки». Тип Q&A сам по себе не подтверждает язык и проверку фактов. На этапе 0 использовать англоязычный набор, перед подключением смешанных библиотек определить поля языка и статуса.
-4. По умолчанию POST /v1/materials/search принимает query с отдельным search bearer и возвращает до трёх фрагментов без score и тегов. Отправлять вопрос без записи, ответов Mic и истории. См. [условия передачи фильтров и тега](connected-resolution.md). Даже сервер на localhost может вызывать внешний сервис embeddings. До явного разрешения внешней обработки использовать только подтверждённый локальный поиск. При отсутствии такого режима доступны просмотр библиотеки и «Только запись». Исключить скрытые внешние повторы и вывод реплик в логи.
-5. Для начального прогона проверить текущую выдачу. Для приоритета компании сначала отсеивать нерелевантные результаты, затем учитывать тег, сохраняя точное общее совпадение выше слабого тематического. Полноценный отбор Q&A и приоритет тега нужны до ограничения тройкой на сервере. В [плане Live](live-matches.md) описаны совместимое расширение поиска, поддержка тега компании, приоритетный перевод раскрытого ответа и подготовленные стили. До проверки поддержки сервером сохранить исходный запрос. При отсутствии подходящей карточки сообщить об этом. Отличать отсутствие ответа от недоступности сервера.
+1. In Rust, check POST /login with form data, an exact Origin, a 303 response and an 8-hour Secure/HttpOnly viewer cookie. Check HTTP loopback and HTTPS separately. Block credentials across origin changes. If incompatible, retain Secure and test a separate library read token. Keep secrets in the OS vault and cookies in Rust memory. Never issue the management token to the client.
+2. Before the meeting, load every page of GET /api/library?type=questions_answers without a company filter. Use documentKey and blockKey together. Verify total and uniqueness. Never add up global tag counts across pages. On mismatch, retry the full load once. Keep the complete set if a refresh is partial. Freeze the tag and cards for the meeting. An API without revision cannot guarantee a single server snapshot.
+3. Filter All Q&A strictly by the selected tag. Mark question-only cards **Answer not prepared**. Exclude these cards, projects and missing keys from Live. For matching pairs, show the full cached text labeled **From library**. The Q&A type alone guarantees neither language nor fact-checking. Use English data in Stage 0 and define language and status fields before mixed libraries.
+4. By default, POST /v1/materials/search accepts a query with a separate search bearer and returns up to three snippets without scores or tags. Send only the question, excluding the recording, Mic answers and history. See [filter and tag rules](connected-resolution.md). Even localhost can call an external embedding service. Until the user permits external processing, use only verified local search. Otherwise offer browsing and Record only. Avoid silent external retries and logging utterances.
+5. Test existing results first. For company preference, reject irrelevant hits before applying the tag. A strong general match should outrank a weak topical match. Full Q&A filtering and tag preference belong on the server before truncating to three. The [Live plan](live-matches.md) covers a compatible search extension, company tags, priority translation of the expanded answer and prepared styles. Preserve the original request until server support is verified. Tell users when no card fits and distinguish this from server failure.
 
-### После MVP
+### After MVP
 
-Standalone — SQLite и импорт Markdown/JSON без обязательного сервера. Генерация на основе опыта и предыдущих реплик — отдельный этап. Явно отмечать адаптированный вариант и источники, сохранять читаемый ответ, не индексировать результаты автоматически. Дополнительные провайдеры, импорт CV и анализ встречи отложить.
+Standalone uses SQLite and Markdown/JSON import without a required server. Generation grounded in experience and previous turns is a separate stage. Clearly label adapted text and sources, preserve the answer being read and never index generated results automatically. Defer additional providers, CV import and meeting analysis.
 
-## Этапы выпуска
+## Release stages
 
-| Версия | Результат |
+| Version | Outcome |
 |---|---|
-| 0 | CI трёх ОС, проверка главных рисков на Mac и измеримый сквозной прогон |
-| 0.1 | Интерфейс, выбор тега, две вкладки, история вопросов, текстовый запрос и подключение к Memora |
-| 0.2 | Первая голосовая версия на Mac с двумя каналами, автосохранением, восстановлением, распознаванием, поиском и путём после Stop |
-| 0.3 | Проверенные аудиоадаптеры Windows и Linux, локальная библиотека, импорт и автономный режим |
-| 0.4 | Уточняющие вопросы, контекст, потоковая генерация с источниками, дополнительные провайдеры |
-| 0.5 | Публичная бета, установщики, подписи для целевых ОС, документация, тесты обновления и сохранности интервью |
+| 0 | CI on three operating systems, key risks tested on Mac and a measurable end-to-end run |
+| 0.1 | UI, tag choice, two tabs, question history, typed requests and Memora connection |
+| 0.2 | First Mac voice release with two channels, autosave, recovery, recognition, search and the path after Stop |
+| 0.3 | Verified Windows and Linux audio adapters, local library, import and standalone mode |
+| 0.4 | Follow-up questions, context, streamed generation with sources and more providers |
+| 0.5 | Public beta, installers, signatures on target platforms, documentation, upgrade tests and interview integrity checks |
 
-## Распределение работы
+## Work allocation
 
-Ведущий агент согласует контракты, ведёт этот план, интегрирует изменения и отвечает за итоговую проверку и передачу результата. До этапа 0 завести задачи в целевых репозиториях. Пути ниже относительны к корню проекта.
+The lead coordinates contracts, maintains this plan, integrates changes and owns final verification and handoff. File issues in the relevant repositories before Stage 0. Paths are relative to the project root.
 
-| Поток и область записи | Вход и зависимости | Выход и проверка готовности |
+| Stream and write scope | Inputs and dependencies | Output and completion checks |
 |---|---|---|
-| A. Ведущий, корень, contracts, CI | Результаты 0A–0C и общего прогона | Контракты событий, формата сессии и провайдеров, синтетические записи, сборки трёх ОС |
-| B. UI, src/ | A, события и макеты данных | Обе вкладки, клавиши, индикаторы и путь. E2E с задержками и ошибкой диска |
-| C. Аудио, crates/audio/ | A, тестовые сигналы | Два раздельных потока с метками времени. Проверить каналы, разрешения и смену устройства на каждой ОС |
-| D. Архив, crates/archive/ | A, формат и тестовые потоки | Запись и восстановление. Проверить принудительное завершение, коллизии, отказ записи и воспроизведение |
-| E. Речь, crates/transcription/ | A, тестовые реплики | VAD, локальная модель, границы реплик. Проверить паузы, эхо, перебивания и повторы |
-| F. Знания, crates/knowledge/ и crates/memora-client/ | A, контракт API | Теги, пагинация, ранжирование, ошибки авторизации. Проверить набор из 51+ карточки и пустой результат |
-| G. Интеграция, crates/session/ и src-tauri/ | B–F, ведущий | Сквозная сессия и проверка приёмки. Один владелец финальной сборки и публикации |
+| A. Lead, root, contracts, CI | 0A–0C and joint run | Event, session format and provider contracts, synthetic recordings, builds on three operating systems |
+| B. UI, src/ | A, events and fixtures | Both tabs, shortcuts, indicators and path. E2E tests with delays and disk failure |
+| C. Audio, crates/audio/ | A, reference signals | Two timestamped streams. Check channels, permissions and device changes on every OS |
+| D. Archive, crates/archive/ | A, format and test streams | Recording and recovery. Check forced exit, collisions, write failure and playback |
+| E. Speech, crates/transcription/ | A, test utterances | VAD, local model and turn boundaries. Test pauses, echo, interruptions and repeats |
+| F. Knowledge, crates/knowledge/ and crates/memora-client/ | A, API contract | Tags, pagination, ranking and authentication errors. Test 51+ cards and an empty result |
+| G. Integration, crates/session/ and src-tauri/ | B–F, lead | End-to-end session and acceptance check. One owner for final build and publication |
 
-После A потоки B–F идут параллельно на синтетических данных. Платформенные реализации C можно разделить по ОС с одним владельцем общего интерфейса. Изменения API Memora согласовать отдельно до переключения клиента. Каждый исполнитель передаёт ведущему результаты, измерения, решения и открытые риски для журнала.
+After A, B–F run in parallel on synthetic data. C can split by operating system with one owner of the common interface. Coordinate Memora API changes separately before switching the client. Each contributor returns results, measurements, decisions and open risks for the log.
 
-## Приёмка
+## Acceptance criteria
 
-### Качество и задержка
+### Quality and latency
 
-Ведущий версионирует 30 синтетических примеров. Для каждого указать канал, границы реплики, эталонный текст, тег, ожидаемое количество запросов и допустимые ключи ответа или отказ. Включить конфликт тегов, незаконченную фразу, уточнение, перебивание, нейтральное подтверждение и речь пользователя. Сначала прогнать текст, затем те же примеры в аудио. Отдельно фиксировать ошибки определения границ, распознавания, поиска и отображения.
+The lead versions 30 synthetic examples. Specify channel, turn boundaries, reference text, tag, expected request count and acceptable answer keys or abstention. Include conflicting tags, incomplete phrases, follow-ups, interruptions, neutral acknowledgements and user speech. Run text first, then the same cases in audio. Track boundary, recognition, search and display errors separately.
 
-| Набор | Цель первого сравнения |
+| Set | Initial target |
 |---|---|
-| 8 точных вопросов, 8 перефразировок, 4 сложных случая с паузой или ошибкой STT | Верный первый ответ минимум 16/20, попадание в тройку минимум 18/20. Пропуски считать ошибками |
-| 5 вопросов без материала | 0 выданных неподходящих ответов |
-| 5 реплик без запроса | 0 запусков поиска. Отдельно проверить отсутствие запросов от микрофона и дублей ручной отправки |
+| 8 exact questions, 8 paraphrases, 4 challenging pauses or STT errors | Correct top answer on at least 16/20, correct top three on at least 18/20. Count omissions as errors |
+| 5 questions without material | 0 unsuitable answers displayed |
+| 5 utterances without requests | 0 searches. Check Mic suppression and duplicate manual submissions separately |
 
-Измерить медиану и p95 от последнего звука до отрисовки первого подходящего ответа, включая VAD. Цель p95 до 2 с. Указать число успешных измерений, пропусков и ошибочных ответов. Малый набор годится для сравнения вариантов. Перед бетой повторить на независимом расширенном наборе и пересмотреть пороги по данным.
+Measure median and p95 from the last sound to the first suitable answer rendered, including VAD. Target p95 at or below 2 seconds. Report successful measurements, misses and wrong answers. The small set supports comparisons. Before beta, repeat on a larger independent set and revisit thresholds using those results.
 
-### Обязательные сценарии
+### Required scenarios
 
-- **Интерфейс.** Два новых вопроса во время чтения второго варианта, переход по метке, возврат к предыдущему вопросу, сохранение фильтра и прокрутки All Q&A. Проверить старый ответ после запуска новой встречи.
-- **Сессия.** Двойной Start и Stop, отмена Preparing, отказ второго устройства, закрытие в Finalizing, зависшая модель, повторный запуск в ту же секунду. При успехе путь открывается, дорожки воспроизводятся, ошибки обозначены явно.
-- **Архив.** Проверить заполнение диска во время захвата и перед Stop, завершение процесса во время записи, финализации и повторного восстановления. Цель потерь при аварийном завершении процесса до 5 с. Активные и завершённые папки не изменяются.
-- **Аудио.** Часовой звонок с контрольными сигналами, наушники и динамики, 44,1/48 кГц, смена Bluetooth-гарнитуры, сон и пробуждение. Цель дрейфа вне разрывов до 100 мс. Замедлить STT втрое, проверить ограничение памяти, непрерывность записи и приоритет Call.
-- **API.** Смена данных между страницами, обрыв второй страницы, пустая библиотека, только question-only, обрезанный результат. Проверить 401, 403, 429, истечение сессии, отсутствие бесконечных повторов и утечки секретов. Отключить сеть после загрузки. Убедиться, что запись и All Q&A работают и отложенные реплики не отправляются при восстановлении сети.
-- **Платформы.** Перед объявлением поддержки каждой ОС выполнить звонок с согласованным тестовым звуком на реальном устройстве. Зафиксировать модель, ОС, версии, CPU, RAM, размер записи и результаты. Сборку в CI учитывать отдельно.
+- **UI.** Deliver two questions while reading the second variant, follow the marker, return to the previous question and preserve the All Q&A filter and scroll. Test a stale answer after a new meeting starts.
+- **Session.** Double Start and Stop, cancel Preparing, fail the second device, close during Finalizing, hang the model and restart within the same second. On success the path opens and both tracks play. Report errors explicitly.
+- **Archive.** Fill the disk during capture and just before Stop. Kill the process during recording, finalization and a second recovery. Target at most 5 seconds of loss after a process crash. Preserve active and completed directories.
+- **Audio.** Run an hour-long call with reference signals, headphones and speakers, 44.1/48 kHz, a Bluetooth headset switch, sleep and wake. Target at most 100 ms of drift outside gaps. Slow STT by a factor of three and check bounded memory, continuous recording and Call priority.
+- **API.** Change data between pages, interrupt page two, test empty and question-only libraries and truncated results. Check 401, 403, 429 and session expiration. Prevent endless retries and secret leaks. Disconnect after load. Recording and All Q&A must keep working. On reconnect, never send queued utterances.
+- **Platforms.** Before claiming support for an OS, run a consented test call on physical hardware with agreed test audio. Record model, OS, versions, CPU, RAM, recording size and outcomes. Report CI builds separately.
 
-## Журнал решений
+## Decision log
 
-- Требования пользователя — открытый кроссплатформенный клиент, автосохранение в Documents по умолчанию и только путь после успешного Stop.
-- По итогам ревью приняты этап 0, Connected как основной путь, WAV для первого прогона, отдельные очереди, единое состояние в Rust, восстановление и измерения качества. Формат WAV подтвердить по качеству речи и расходу места до реализации архива.
-- В проверенной версии Memora e34f9db библиотека доступна через viewer. Работа Rust-клиента, ранжирование по тегу и возможность полностью локального поиска остаются предметом этапа 0. Эксперимент f0fbc84 на другом корпусе не заменяет проверку интервью.
-- Контекст Pika — триггером там служит пауза пользователя. Для Live используем паузу собеседника. Перед публикацией проверить лицензии кода, моделей и зависимостей. Предложенная лицензия самостоятельного клиента — MIT.
-- Ведущий добавляет результаты каждого этапа с указанием версии, конфигурации, команды, измерений, нерешённых рисков и следующего решения.
+- User requirements include an open-source cross-platform client, autosave in Documents by default and just the path after a successful Stop.
+- The initial review adopted Stage 0, Connected as the primary path, WAV for the first run, separate queues, a single Rust state, recovery and quality measurements. Validate WAV speech quality and storage cost before implementing the archive.
+- Memora e34f9db exposed the library through viewer. Stage 0 still needed to check the Rust client, tag ranking and fully local search. Experiment f0fbc84 used a different corpus and could not establish interview performance.
+- Pika triggers on the user's pause. Live uses the interviewer's pause. Check code, model and dependency licenses before publishing. The proposed standalone client license is MIT.
+- The lead records the version, configuration, commands, measurements, open risks and next decision after each stage.
 
-### Выполнение #1
+### Implementation #1
 
-- База 0815e8a, feature/interview-session. Отдельные деревья .workers/a, b, c для zero_a (0A → C), zero_b (0B → E), zero_c (0C → F). Ведущий отвечает за contracts, A/B/D/G, интеграцию и проверки. Входы и критерии в таблицах выше. Запрещены живой захват в тестах, рабочая база и платная обработка.
-- Зафиксированы [формат сравнения](../contracts/README.md), 52 карточки и 30 примеров. Для воспроизведения отделяем контрольный тон с эталонным текстом от синтезированной речи с моделью.
-- 0A (48c1173), macOS 15.7.7 arm64, python3 experiments/audio/probe.py --seconds 3600. Два тона, 230400088 байт, принудительный выход и исправление оборванного кадра, wall 2,72 с, RSS 13,6 МБ. Для эксперимента оставляем PCM16. Качество живой речи и дрейф устройств не измерены.
-- D, cargo test --manifest-path crates/archive/Cargo.toml. Два теста прошли, включая дочерний процесс с exit(53), оборванные WAV и JSONL, блокировку активного владельца, коллизии времени, ошибку создания Markdown и повторное восстановление. Это не симуляция физически заполненного диска.
-- 0B/E (62aecae, 5b909f2), [методика и таблицы](../experiments/speech/README.md). На синтезе Samantha 30/30 границ. Tiny.en 24 точных текста, 24/25 запросов, base.en 27 и 25/25. Влияние нагрузки на задержку требует отдельной проверки.
-- 0C/F (7758f12, ec27bc3), [временный сервер и TLS](../experiments/search/README.md). Memora e34f9db, локальная подмена embeddings, отдельный Postgres 17, HTTPS 303, 52 карточки / 2 страницы. HTTP без Secure cookie дал 401. Эталон 20/20 первый и в тройке, tiny.en 17/20 (промахи 1, 14, 15), base.en 19/20 (16). У обеих реализаций 0 ложных ответов из 5. Результаты касаются только этого корпуса.
-- C (cb91bc6), [проверка устройств](../crates/audio/README.md). Искусственные часовые часы 44,1/48 кГц с рассогласованием ±120 ppm дали −21/+20 мс. Это тест преобразователя. Согласованный звонок остаётся обязательным для аппаратной приёмки.
-- D (b84e93f), независимая правка из 8a84259 изолирует повреждённые папки и восстанавливает целую дорожку независимо от второй.
-- A/B/G. Тестовые сборки на синтетике продолжаются до аппаратной приёмки. Визуальные проверки с имитацией IPC отделены от запуска нативного окна. Секреты не сохраняем между запусками. Для HTTP-установок доступен локальный импорт JSON. Подключение только по HTTPS.
-- После пользовательского слияния #2 работаем от 0223ca1 в fix/session-reliability. При ревью найдено запаздывание Stop за синхронизацией диска, потеря временных позиций при переполнении и ошибочное распознавание штатного EOF PipeWire. Общая граница Stop теперь доступна захвату независимо от писателя, очередь дочитывается до join, разрывы дополняются тишиной. Регрессии воспроизводятся без устройств в crates/audio и src-tauri.
+- Base 0815e8a, feature/interview-session. Separate worktrees .workers/a, b, c for zero_a (0A → C), zero_b (0B → E) and zero_c (0C → F). The lead owned contracts, A/B/D/G, integration and checks. Inputs and criteria appear above. No live capture in tests, production data or paid processing.
+- Fixed the [comparison format](../contracts/README.md), 52 cards and 30 examples. Replay distinguished a reference tone with reference text from synthesized speech through a model.
+- 0A (48c1173), macOS 15.7.7 arm64, `python3 experiments/audio/probe.py --seconds 3600`. Two tones, 230400088 bytes, forced exit and truncated frame repair, wall time 2.72 s, RSS 13.6 MB. Retained PCM16 for the experiment. Live speech quality and device drift remained unmeasured.
+- D, `cargo test --manifest-path crates/archive/Cargo.toml`. Two tests passed, including a child with exit(53), truncated WAV and JSONL files, active owner lock, timestamp collisions, Markdown creation failure and repeated recovery. Actual disk exhaustion remained untested.
+- 0B/E (62aecae, 5b909f2), [methods and tables](../experiments/speech/README.md). Samantha synthesis gave 30/30 boundaries. Tiny.en delivered 24 exact transcripts and 24/25 requests. Base.en delivered 27 and 25/25. Load effects on latency need a separate check.
+- 0C/F (7758f12, ec27bc3), [temporary server and TLS](../experiments/search/README.md). Memora e34f9db, local embedding stub, isolated Postgres 17, HTTPS 303, 52 cards across 2 pages. HTTP without the Secure cookie returned 401. Reference text scored 20/20 for both top one and top three. Tiny.en scored 17/20 (misses 1, 14, 15), base.en 19/20 (16). Both implementations returned 0 false answers in 5 cases. Results apply only to this corpus.
+- C (cb91bc6), [device checks](../crates/audio/README.md). Simulated hour-long clocks at 44.1/48 kHz with ±120 ppm skew yielded −21/+20 ms. This tested the converter. Hardware acceptance still requires a consented call.
+- D (b84e93f), independent fix from 8a84259 isolated damaged folders and recovered each intact track independently of the other.
+- A/B/G. Continue synthetic builds until hardware acceptance. Separate mock IPC visual checks from native window launches. Keep secrets out of persistent storage. HTTP installations can import local JSON. Connections require HTTPS.
+- After the owner merged #2, work continued from 0223ca1 on fix/session-reliability. Review found Stop lagging behind disk sync, lost timestamps on overflow and misclassification of normal PipeWire EOF. Capture now sees the shared Stop boundary independently of the writer. Drain the queue before join and fill gaps with silence. Device-free regressions live in crates/audio and src-tauri.
 
-### Язык интервью (#3)
+### Interview language (#3)
 
-- От 21982bb выделены .workers/ru (zero_b, распознавание) и .workers/translate (zero_c, локальный клиент). Ведущий отвечает за язык сессии, UI, проверку актуальности и выдачу. Результаты 8bebec6, 9bfab7d, fd6fd8b.
-- Перед Start доступны Auto, English и Русский. В Auto язык ответа определяется по тексту Call с сохранением контекста коротких уточнений. Вручную введённый вопрос считается репликой Call. Слова Mic не меняют язык. Английские исходники сохраняются в All Q&A. Для Auto и Русского нужен многоязычный Whisper. На трёх синтетических репликах tiny и base определили нужные языки и дали 2/2 запросов без Mic, но base точно воспроизвёл только одну фразу.
-- Для русского текста запроса и перевода вариантов используем явно выбранный локальный Ollama без облака. Тестировали Ollama 0.40.26 и qwen2.5:1.5b только на вымышленных данных. Проверены перевод вопроса о балансировке, выбор b3 и возврат русского варианта при неизменном оригинале. Термин round robin переведён неточно. Холодный старт отдельного запроса занял 8,14 с. Это не гарантия качества перевода.
-- Дополнительный сквозной replay, Whisper base multilingual и локальная qwen2.5:1.5b. Результат Saved. В окне два показа b3, сначала RU, затем EN, Mic без поиска. Подтверждение UI через 3683 и 2106 мс от размеченного конца. При отдельной попытке с qwen3:4b первый перевод превысил тайм-аут 30 с. Качество и скорость зависят от модели.
+- From 21982bb, .workers/ru went to zero_b for recognition and .workers/translate to zero_c for the local client. The lead owned session language, UI, freshness checks and presentation. Results in 8bebec6, 9bfab7d and fd6fd8b.
+- Before Start, choose Auto, English or Russian. Auto uses Call text to determine the answer language and retains context for short follow-ups. A typed question counts as Call. Mic words never change the language. All Q&A retains English originals. Auto and Russian require multilingual Whisper. On three synthetic utterances, tiny and base identified the right languages and generated 2/2 requests with none from Mic. Base transcribed only one phrase exactly.
+- Russian search queries and answer translation use an explicitly selected cloud-disabled local Ollama. Tests used Ollama 0.40.26 and qwen2.5:1.5b with fictional data only. A load balancing question translated, matched b3 and returned a Russian variant with the original intact. The translation of “round robin” was inaccurate. A separate cold request took 8.14 s. This sample cannot establish translation quality.
+- An additional end-to-end replay with multilingual Whisper base and local qwen2.5:1.5b reached Saved. The window showed b3 twice, first RU and then EN, with no Mic search. UI acknowledgements came 3683 and 2106 ms after the annotated ends. In a separate qwen3:4b attempt the first translation exceeded the 30-second timeout. Quality and speed vary by model.
 
-### Общие вопросы без карточки (#4)
+### General questions without a card (#4)
 
-- Компонент mt-gpt-fallback из 4c1bdee, ведущий подключает его в Rust и React. Выбор на одну сессию, свой ключ в памяти, предупреждение о цене. Только после успешного пустого поиска для Call, WAV или ручного ввода. Автоматические реплики демонстрации исключены. В модель передаётся исходный вопрос и инструкция на выбранном языке. Ответ GPT хранится отдельно от карточек и расшифровки.
-- Проверены на фикстурах ожидание GPT, происхождение ответа «Столица Перу — Лима», отказ, сброс ключа, отсутствие вызова при ошибке поиска, отключённом режиме, устаревшем запросе и найденной карточке. Платных вызовов не было. Фильтр личных вопросов эвристический, передача текста при включённом режиме требует разрешения участников.
+- The lead connected mt-gpt-fallback from 4c1bdee to Rust and React. Users opt in for one session with their own in-memory key and a price warning. Only a successful empty search for Call, WAV or typed input qualifies. Exclude automatic demo utterances. The model receives the original question and an instruction in the selected language. Keep GPT output separate from cards and transcripts.
+- Fixtures covered waiting for GPT, attribution of “The capital of Peru is Lima,” refusal, key reset and suppression on search error, disabled mode, stale request or a matching card. No paid calls ran. The personal question filter is heuristic. Enabling text transfer requires participant permission.
 
-### Итог проверки приложения
+### Application verification
 
-Владелец слил #2 и #5. Итоговая проверка пакета относится к 93ea6af, дерево идентично main 9bd73c9. [Запуск и настройки](../README.md), [повторение измерений](../experiments/search/README.md#desktop-measurement-on-macos).
+The owner merged #2 and #5. Final package verification used 93ea6af, with a tree identical to main 9bd73c9. See [launch and settings](../README.md) and [measurement reproduction](../experiments/search/README.md#desktop-measurement-on-macos).
 
-| Прогон | Что проверено | Результат |
+| Run | What it tested | Result |
 |---|---|---|
-| macOS 15.7.7 arm64, Tauri, base.en, 618c767, параллельные сборки | Перегруженный replay, 179,5 с | Partial, не завершена расшифровка. Только 7 подтверждений UI, обе WAV идентичны исходным. Wall 197,28 с, CPU user/sys 80,80/7,95 с, RSS 437403648 байт |
-| Повтор 21982bb, base.en, Silero v6.2.0, временная Memora e34f9db, локальные тестовые embeddings | Увеличены ограниченные очереди STT, окно закреплено, добавлены отметки выдачи. Влияние каждого изменения отдельно не измерено | Saved, 25 запросов, 19/20 правильных первых ответов, пропуск t16, 0 ложных из 5, 0 лишних запросов. По 2872000 совпавших сэмплов на канал. Архив 11494592 байта. Wall 181,98 с, CPU 64,67/6,79 с, RSS 417103872 байта |
-| Упакованный macOS arm64 debug .app, 93ea6af | Многоязычный base, Auto, Milena и Samantha, локальная библиотека, Ollama qwen2.5:1.5b без облака | Saved, 280000 сэмплов на канал. Карточка b3 показана на русском через 2856 мс и английском через 1731 мс. Mic есть в расшифровке без запроса. Подпись и распространение не проверены |
-| UI в Chromium с имитацией IPC | Закрепление, история, фильтр, раскрытие и прокрутка, устаревшие события, путь, ошибка диска, ключ на одну сессию | Пройдено. Вызовы gpt-5.4-mini проверены только на уровне формирования и разбора фикстур. Реальных запросов OpenAI не было |
+| macOS 15.7.7 arm64, Tauri, base.en, 618c767, parallel builds | Overloaded 179.5 s replay | Partial, incomplete transcription. Only 7 UI acknowledgements. Both WAV files matched their inputs. Wall 197.28 s, CPU user/sys 80.80/7.95 s, RSS 437403648 bytes |
+| Repeat 21982bb, base.en, Silero v6.2.0, temporary Memora e34f9db, local test embeddings | Larger bounded STT queues, pinned window and added delivery timestamps. Individual effects were not isolated | Saved, 25 requests, 19/20 correct first answers, t16 missed, 0 false answers in 5, 0 extra requests. 2872000 matching samples per channel. Archive 11494592 bytes. Wall 181.98 s, CPU 64.67/6.79 s, RSS 417103872 bytes |
+| Packaged macOS arm64 debug .app, 93ea6af | Multilingual base, Auto, Milena and Samantha, local library, cloud-disabled Ollama qwen2.5:1.5b | Saved, 280000 samples per channel. Card b3 appeared in Russian after 2856 ms and English after 1731 ms. The transcript included Mic with no request. Signing and distribution remained untested |
+| Chromium UI with mocked IPC | Pinning, history, filtering, expansion and scroll, stale events, path, disk error and one-session key | Passed. gpt-5.4-mini coverage was limited to request construction and fixture parsing. No real OpenAI calls |
 
-Задержка английского повтора по 19 правильным ответам от размеченного конца звука до подтверждения двумя кадрами React. Медиана / p95 в мс для распознавания 1503 / 3673, поиска 18 / 48, интерфейса 62 / 114, всего 1580 / 3819. Процентили рассчитаны независимо. Цель p95 ≤ 2 с не достигнута. Главный вклад в хвост задержки внесло распознавание. Следующая проверка — повторить на независимом наборе, сравнить время работы модели и пропуски при фиксированной нагрузке.
+For the 19 correct English replay answers, measure from annotated audio end to the two-frame React acknowledgement. Independent median / p95 values in ms were 1503 / 3673 for recognition, 18 / 48 for search, 62 / 114 for UI and 1580 / 3819 overall. The run missed the p95 ≤ 2 s goal. Recognition contributed most to the tail. Repeat on an independent set and compare inference times and misses under fixed load.
 
-Остаются открытыми аппаратная приёмка всех ОС, независимый часовой тест с устройствами, переподключение и сон, принудительное завершение на каждом этапе, реальный ENOSPC и оценка предела потерь. Отдельно нужны проверка долгих сессий, качества двуязычной речи, авторизации в пользовательской конфигурации и обрыва сети в середине живой сессии. Настройки моделей и секреты между запусками не сохраняются. Импорт JSON работает в памяти. SQLite, Markdown-импорт, генерация по опыту, обновления, подпись и публичная бета остаются следующими этапами. Задача #1 остаётся открытой.
+Outstanding checks include hardware acceptance on all operating systems, an independent hour-long device run, reconnection and sleep, forced termination at every stage, real ENOSPC and the loss bound. Also test long sessions, bilingual speech quality, authentication in the user's configuration and mid-call disconnection. Model settings and secrets do not persist across launches. JSON import works in memory. SQLite, Markdown import, experience-based generation, updates, signing and public beta remain future stages. Issue #1 stays open.
 
-### Упрощённый запуск и формулировки ответа · [#10](https://github.com/MicrowaveDev/micro-trainer/issues/10)
+### Simpler startup and answer styles · [#10](https://github.com/MicrowaveDev/micro-trainer/issues/10)
 
-- Перед встречей выбирают источник звука и библиотеку в Settings. Согласия остаются в Live. Без модели доступен ручной ввод через Start without transcription. При заполненных путях Whisper и Silero кнопка Start session запускает проверку в Rust. Выбор режима сам по себе ничего не записывает.
-- В Live клавиши 1, 2, 3 меняют формулировку одного ответа. Simple даёт короткий разговорный ответ, Senior объясняет причины и ограничения, Example показывает явно гипотетическую ситуацию. Стрелки листают отдельные совпадения. Первые восемь тестовых карточек содержат подготовленные тексты. Формат и сочетания описаны в [docs/ui.md](ui.md#answer-styles).
-- Для обычной карточки Memora сразу доступен оригинал. Отдельная локальная модель Ollama формирует варианты только по кнопке Generate styles после проверки отключённого облака. Результат привязан к сессии, реплике, ревизии и карточке. В OpenAI уходит только разрешённый вопрос при успешном пустом поиске. Все три текста запрашиваются одним вызовом.
-- Проверены синтетические сценарии Playwright с имитацией IPC, обе темы и окна 360 × 460 и 440 × 540, выбор формулировки, прокрутка, история, поздний локальный ответ, восстановление папки и раздельные согласия. Rust проверен на синтетике, включая имитацию Ollama на loopback и разбор ответа GPT без обращения к сервису. Остаются проверка качества и задержки реальных моделей, работа с устройствами и проверка разрешений ОС.
+- Before a meeting, choose audio and library in Settings. Consent stays in Live. Without a model, Start without transcription enables typed input. With Whisper and Silero paths filled, Start session triggers Rust validation. Selecting a mode alone records nothing.
+- In Live, keys 1, 2 and 3 change the wording of one answer. Simple gives a short spoken answer, Senior explains reasons and constraints, and Example offers a clearly hypothetical scenario. Arrows navigate separate matches. The first eight test cards contain prepared styles. [docs/ui.md](ui.md#answer-styles) describes format and shortcuts.
+- A plain Memora card immediately shows its original. A separate local Ollama model generates styles on **Generate styles** only after the cloud-disabled check. Bind results to session, turn, revision and card. OpenAI receives only an authorized question after a successful empty search. One call asks for all three texts.
+- Synthetic Playwright tests with mock IPC covered both themes at 360 × 460 and 440 × 540, style selection, scrolling, history, late local responses, folder recovery and separate consents. Synthetic Rust checks included loopback Ollama simulation and offline GPT response parsing. Real model quality and latency, physical devices and OS permissions still need verification.
 
-### Компактные настройки · [#14](https://github.com/MicrowaveDev/micro-trainer/issues/14)
+### Compact settings · [#14](https://github.com/MicrowaveDev/micro-trainer/issues/14)
 
-- Пять разделов открываются по одному. Обычный вход показывает сводку, ссылки из Live переводят фокус на нужное поле. Во время записи остаются Appearance, памятка клавиш, индикаторы и Stop.
-- Выбор файлов Whisper и Silero, папок WAV и архива идёт через системный диалог. Files selected подтверждает выбор путей. Модели проверяются при запуске распознавания. Clear files возвращает ручной ввод. Папка проверяется на прерванные сессии сразу после выбора, запоминается после успешного старта.
-- Список микрофонов обновляется по команде. Сводка библиотеки различает выбор источника, загрузку, ошибку и число карточек. Перевод, формулировки и GPT включаются отдельно. Согласия на запись и передачу вопросов в Memora остаются в Live.
-- Проверка на синтетике охватывает обе темы, размеры 360 × 460 и 440 × 540, раскрытие и фокус, отмену выбора, подсказки, сброс ключа и восстановление архива через имитацию IPC. В тесте прокрутки ожидаем событие браузера перед сменой формулировки. Код прокрутки Live остаётся в отдельной работе #12.
-- Rust прошёл 9 проверок, сетевой эксперимент с локальной Ollama пропущен. Собрано приложение macOS с Whisper. Остаются ручная проверка системных диалогов на целевых ОС, разрешений, устройств и настоящих моделей. Автоустановка моделей в задачу не входит.
-- После просмотра макетов убрали дублирующие меню источников из Live. На экране запуска остались тема и язык. Demo и WAV replay видны рядом с вкладками. В Settings пояснили назначение Sample library. В Playwright проверили высоту списков источников и число пунктов на обоих размерах. В системном WKWebView macOS воспроизвели нулевую высоту списков на прежней сборке и проверили исправление на синтетических данных.
-- [#16](https://github.com/MicrowaveDev/micro-trainer/issues/16) Прежнюю строку согласия на запись заменили Terms of Use в #36. Папка и предупреждение о синхронизации находятся в Settings → Audio & recording → Recording folder. Если папка не задана, Live предлагает перейти к её выбору. После Stop отображается полный путь конкретной сессии. Проверены открытие по нажатию через имитацию IPC и отображение ошибки при частичной записи.
-- Подсказки в обеих темах используют графитовый фон и тонкую лавандовую рамку. Проверены открытие по наведению, нажатию и фокусу, закрытие по Escape, границы окна и перенос длинного пути.
-- В заголовках разделов Settings клавиатурный фокус обозначен фоном и цветом текста. В режиме системных контрастных цветов сохранена рамка. Проверены Tab и Enter в обеих темах.
-- Подсветка строк Settings отступает от границ и разделителей на 4 px. При наведении заливка остаётся только у строки под указателем. Для Live и All Q&A расширена область наведения без сдвига подписей и подчёркивания. Проверены обе темы и окна 360 × 460 и 440 × 540.
+- Five sections open one at a time. Normal entry shows a summary. Links from Live focus the relevant field. Appearance, shortcut help, indicators and Stop remain available while recording.
+- Use system dialogs to choose Whisper and Silero files and WAV and archive folders. **Files selected** confirms paths. Recognition startup validates models. **Clear files** restores manual input. Folder selection checks for interrupted sessions immediately. Successful startup saves the folder preference.
+- Refresh the microphone list on request. The library summary distinguishes source selection, loading, failure and card count. Translation, styles and GPT have independent controls. Recording and Memora question permissions stay in Live.
+- Synthetic checks covered both themes at 360 × 460 and 440 × 540, expansion, focus, cancellation, hints, key reset and archive recovery through mocked IPC. The scroll test waits for the browser event before changing style. Live scrolling remains separate work under #12.
+- Rust passed 9 checks. The local Ollama network experiment was skipped. The macOS Whisper app built successfully. Native dialogs on target operating systems, permissions, devices and real models need manual checks. Automatic model setup was outside scope.
+- After reviewing layouts, we removed duplicate source menus from Live. The startup screen retained topic and language. Demo and WAV replay appear beside the tabs. Settings explains Sample library. Playwright checked source list height and option counts at both sizes. On macOS WKWebView, the old build reproduced zero-height lists and synthetic data confirmed the fix.
+- [#16](https://github.com/MicrowaveDev/micro-trainer/issues/16). Terms of Use replaced the recording consent row in #36. Settings → Audio & recording → Recording folder contains the destination and sync warning. If the folder is unset, Live offers a link to select it. Stop shows the full session path. Tests covered click-to-open through mock IPC and a partial recording error.
+- Both themes use graphite tooltips with a thin lavender border. Checks covered hover, click, focus, Escape, window bounds and long path wrapping.
+- Settings headings show keyboard focus through background and text colors. Forced colors retain an outline. Tested Tab and Enter in both themes.
+- Settings row highlights sit 4 px inside edges and separators. Only the hovered row keeps its fill. Live and All Q&A have larger hover targets without moving labels or underlines. Checked both themes at 360 × 460 and 440 × 540.
 
-### Первый запуск и независимый источник GPT · [#20](https://github.com/MicrowaveDev/micro-trainer/issues/20)
+### First launch and independent GPT source · [#20](https://github.com/MicrowaveDev/micro-trainer/issues/20)
 
-- На первом экране пользователь выбирает настройку речи, пробный вопрос без записи или переход к подготовке записи без распознавания. Запуск приложения не запрашивает устройства и не начинает загрузку. Тема, язык и явный запуск записи остаются на этапе подготовки. При наличии проверенных моделей открывается сразу подготовка.
-- Question input и Answer source разделены. Текстовая сессия живёт в памяти, не создаёт архив и не запускает аудиодвижок. Проба временно использует английский и образцы. После Stop возвращаются прежние параметры без согласий. Для интервью сохраняются оба канала, демо и WAV replay.
-- Download & set up скачивает две зафиксированные версии с Hugging Face только по кнопке. Проверяются размер, SHA-256 и запуск движка в Auto. Сохранённая пара меняется атомарно. Отмена и ошибка оставляют рабочий выбор. При сбросе удаляются только файлы установки. Пользовательские файлы доступны через Advanced.
-- Ask GPT directly требует отдельного согласия и ключа на сессию. Только текст подходящего вопроса Call или отправленный вручную вопрос передаётся с инструкцией. Поиск, Ollama и история исключены. Прежняя опция Ask GPT if no match остаётся для успешного пустого поиска. Платных повторов нет. Личные вопросы отсекаются эвристически, качество ответов требует проверки.
-- Проверены синтетические сценарии Rust и Chromium с имитацией IPC, окна 360 × 460 и 440 × 540 в двух темах, вкладка Live при масштабе 150%, установка, отмена, ошибка, повтор, сброс, текстовая сессия и отдельный доступ GPT. В отдельном прогоне real_speech_setup загрузил Whisper base и Silero v6.2.0, сверил SHA-256 и открыл сохранённую пару. На синтетических contracts/cases.json через synthesize.py, release speech-replay both auto и evaluate.py both получено 28 точных совпадений из 30, без пропущенных или лишних реплик и запросов. Это проверка синтетики. Остаются ручная проверка устройства, системных разрешений, WebView и реальных сторонних сервисов.
+- The opening screen offers speech setup, a sample question without recording, or preparation for recording without transcription. Launch requests no devices and starts no downloads. Preparation retains topic, language and an explicit recording start. Verified models take users directly to preparation.
+- Question input and Answer source are independent. Typed sessions stay in memory, create no archive and start no audio engine. The trial temporarily uses English and sample cards. Stop restores prior settings without permissions. Interview recording retains both channels, demo and WAV replay.
+- **Download & set up** downloads two pinned versions from Hugging Face only on request. Check sizes, SHA-256 and engine startup in Auto. Replace the saved pair atomically. Cancellation and errors preserve the working selection. Reset removes only installed files. Advanced accepts user files.
+- **Ask GPT directly** requires separate consent and a session key. Send only an eligible Call question or a manually submitted question with an instruction. Skip search, Ollama and history. **Ask GPT if no match** remains available after successful empty searches. Never retry paid requests. Personal question detection is heuristic and answer quality still needs review.
+- Synthetic Rust and mock IPC Chromium checks covered both themes at 360 × 460 and 440 × 540, Live at 150% scale, installation, cancellation, failure, retry, reset, typed sessions and separate GPT access. A separate real_speech_setup run downloaded Whisper base and Silero v6.2.0, verified SHA-256 and opened the saved pair. On synthetic contracts/cases.json, synthesize.py, release `speech-replay both auto` and `evaluate.py both` yielded 28 exact matches out of 30, with no missing or extra turns or requests. Physical devices, OS permissions, WebView and actual third-party services still require manual checks.
 
-### #23 · Проверка автономного поиска
+### #23 · Offline search evaluation
 
-База 2fd1981. [Диагностика клиента](https://github.com/MicrowaveDev/micro-trainer/pull/22) и [архитектурное ревью](https://github.com/MicrowaveDev/memora/pull/4). Цель — по английской или русской формулировке вернуть до трёх подходящих готовых ответов из английской библиотеки и уметь отказаться при отсутствии ответа.
+Base 2fd1981. See [client diagnostics](https://github.com/MicrowaveDev/micro-trainer/pull/22) and [architecture review](https://github.com/MicrowaveDev/memora/pull/4). The goal was to find up to three suitable prepared English answers from an English or Russian query and abstain when no answer exists.
 
-- S1 · Исследование завершено. Нынешний тест сервера имитирует векторы. Нужна реальная локальная мультиязычная модель и сравнение с Rust local_search.
-- S2 · Отдельная сессия ведёт experiments/semantic-search на синтетических данных. Сравнить лексику, семантику и гибрид. Разделить настройку порога и контроль. Проверить перефразировки, RU, ошибки распознавания, отказы, ключи и текст ответов. Записать top-1/3, ложные ответы, пропуски и p50/p95. Предварительные ориентиры для проверки — ≥90% top-3 и ≤150 мс p95 после прогрева. Сохранить неудачные результаты. Без изменений приложения, реальных интервью, платных API и весов в Git.
-- S3 · Координатор ведёт этот план, повторяет запуск без сети, проверяет ошибки, публикует результаты. Сопоставимость с рабочей Memora остаётся открытой до парного теста на одинаковом корпусе.
+- S1 · Research complete. The existing server test simulated embeddings. The next comparison needed a real local multilingual model against Rust local_search.
+- S2 · A separate session owned experiments/semantic-search on synthetic data. Compare lexical, semantic and hybrid methods. Separate threshold selection from evaluation. Check paraphrases, Russian, recognition errors, abstentions, keys and answer text. Record top-1/3, false answers, misses and p50/p95. Preliminary targets were ≥90% top-3 and ≤150 ms warm p95. Preserve failures. Leave the app unchanged and keep real interviews, paid APIs and committed weights out of the experiment.
+- S3 · The coordinator maintains this plan, reruns offline, reviews failures and publishes results. Production Memora comparability requires paired tests on the same corpus.
 
-#### Независимая проверка S3
+#### Independent S3 verification
 
-Сессия S2 `01a2af37-2be2-78c2-84df-55bcad85cc94`, рабочее дерево `micro-trainer-semantic`, старт с 58e074a. [Код, методика и результаты](../experiments/semantic-search/README.md).
+S2 session `01a2af37-2be2-78c2-84df-55bcad85cc94`, worktree `micro-trainer-semantic`, base 58e074a. See [code, methods and results](../experiments/semantic-search/README.md).
 
-До получения результатов координатор отдельно выбрал следующие вопросы. Для каждого проверены первые три кандидата гибридного поиска и ответ после применения порога из dev. Здесь приведены ключи блока в документе guide.
+The coordinator selected the following questions before seeing results. Each check examined the top three hybrid candidates and the output after applying the development threshold. Keys refer to blocks in the guide document. Rows marked RU show English translations of questions originally tested in Russian.
 
-| Вопрос | Ожидание | Место до порога | После порога |
+| Question | Expected | Rank before threshold | After threshold |
 |---|---|---|---|
-| Какие сбои стоит повторять и как не записать одни и те же данные дважды? | b1 | 3 | пусто |
-| Как избежать ситуации, когда результат зависит от того, какой поток завершится раньше? | b7 | 1 | пусто |
-| Why would speeding up reads make updates to a table more expensive? | b2 | вне тройки | пусто |
-| How do I keep a bad release from affecting every customer at once? | b4 | 1 | пусто |
-| Как настроить Redis Sentinel на трёх серверах? | отказ | — | пусто |
-| How much does a managed message queue cost per million requests? | отказ | — | пусто |
-| What is the capital of Peru? | отказ | — | пусто |
+| RU — Which failures should we retry, and how can we avoid writing the same data twice? | b1 | 3 | Empty |
+| RU — How can we prevent a result from depending on which thread finishes first? | b7 | 1 | Empty |
+| Why would speeding up reads make updates to a table more expensive? | b2 | Outside top three | Empty |
+| How do I keep a bad release from affecting every customer at once? | b4 | 1 | Empty |
+| RU — How do I set up Redis Sentinel on three servers? | Abstain | — | Empty |
+| How much does a managed message queue cost per million requests? | Abstain | — | Empty |
+| What is the capital of Peru? | Abstain | — | Empty |
 
-Дополнительная диагностика после просмотра контроля. Если для гибрида вместо абсолютного порога требовать разрыв между первым и вторым кандидатом и показывать только первый ответ, на dev при той же целевой функции и сетке 0…0,199 с шагом 0,001 выбирается разрыв 0,034. На 36 контрольных вопросах это даёт 10/24 верных и 2/12 ложных ответов. На семи дополнительных вопросах этот подход снова отказался от всех ответов. Это исследовательская проверка, для выбора алгоритма понадобится новый контроль.
+After viewing the evaluation results, we tried requiring a margin between the first and second hybrid candidates and showing only the first answer. With the same objective and a grid from 0 to 0.199 in 0.001 steps, development data selected a 0.034 margin. On 36 evaluation questions, this yielded 10/24 correct and 2/12 false answers. The system again abstained on all seven additional questions. This exploratory result needs fresh evaluation data before choosing an algorithm.
 
-Решение — пока оставить прототип отдельным. Следующий тест должен отличать похожую тему от наличия конкретного ответа в тексте. Например, карточка объясняет назначение очереди, но не указывает её цену. Проверить повторное ранжирование по паре вопрос и готовый ответ на более разнообразных карточках и сверить с Memora на одних и тех же запросах.
+**Decision.** Keep the prototype separate. The next test must distinguish topic similarity from explicit answer coverage. For example, a card may explain what a queue does without stating its price. Test reranking question–answer pairs on more diverse cards and compare Memora on identical queries.
 
-S2 завершён в 71423cf. S3 проверен повторным запуском на локальных весах, прошли 3 теста Node и 7 тестов memora-client. До порога гибрид нашёл 21/24 в тройке, после порога 6/24 при 3/12 ложных ответов. На русских вопросах соответственно 6/8 и 0/8. В повторном прогоне p95 гибридного поиска 5,915 мс. Цель по скорости достигнута на тестовом наборе, цель по качеству не достигнута. Живая Memora и реальный звук не проверялись.
+S2 finished in 71423cf. S3 reran on local weights, with 3 Node tests and 7 memora-client tests passing. Before thresholding, hybrid search found 21/24 in the top three. After thresholding, it found 6/24 with 3/12 false answers. Russian questions scored 6/8 and 0/8 respectively. The repeat hybrid run reached p95 of 5.915 ms. The test met the latency goal and missed the quality goal. Live Memora and actual audio remained untested.
 
-### Live · выбор подготовленного ответа [#27](https://github.com/MicrowaveDev/micro-trainer/issues/27)
+### Live match selection [#27](https://github.com/MicrowaveDev/micro-trainer/issues/27)
 
-- [Этап A](live-matches.md) от 08cf34c включает изменения #21. Live раскрывает один из трёх уже найденных ответов. Выбор зависит от пары ключей карточки в пределах сессии, реплики и ревизии. Поиск, перевод, GPT и формат архива остались прежними.
-- Для длинной реплики при первом показе оставляем место для начала ответа. При переходе на другую строку показываем её заголовок. Первая смена стиля на нижней строке сохраняет заголовок в поле зрения, возврат к прочитанной формулировке восстанавливает прокрутку.
-- Проверки этапа A на синтетике — npm ci, npm run build, npm test в Chromium 1254 с имитацией IPC, cargo test --locked --manifest-path src-tauri/Cargo.toml (15 прошли, пропущен эксперимент с Ollama). Кадры в `.local/matches-*.png` показывают выбор 1 → 3, Senior и поступление новой реплики при чтении в двух темах, 360 × 460 и 440 × 540, шрифт 17 и 32 px.
-- Остаются проверка нативного WebView и независимое ревью. Качество распознавания и поиска этими тестами не оценивали. Этапы B и C ведутся отдельно.
+- [Stage A](live-matches.md) from 08cf34c included #21. Live expands one of three retrieved answers. The card key pair identifies the selection within the session, turn and revision. Search, translation, GPT and archive format stayed unchanged.
+- For a long utterance, leave room for the start of the answer on first display. Switching rows reveals the heading. The first style change on a lower row keeps its heading visible. Returning to a previously read style restores scroll.
+- Synthetic Stage A checks included `npm ci`, `npm run build`, `npm test` in Chromium 1254 with mock IPC, and `cargo test --locked --manifest-path src-tauri/Cargo.toml` (15 passed, Ollama experiment skipped). Frames under `.local/matches-*.png` show selection 1 → 3, Senior and a new utterance arriving while reading in both themes, 360 × 460 and 440 × 540, at 17 and 32 px.
+- Native WebView verification and independent review were still pending. These tests did not evaluate recognition or retrieval quality. Stages B and C run separately.
 
 ### B3 · [#34](https://github.com/MicrowaveDev/micro-trainer/issues/34)
 
-При выборе Memora search совместимый сервер получает тег компании из селектора вместе с вопросом. All topics оставляет поиск без тега. All Q&A строго фильтрует карточки и показывает имеющиеся варианты в раскрытом ответе. Live использует hasStyles для трёх разных текстов. При неполном наборе остаётся Simple, генерация отключена. Для Example показана пометка о гипотетическом примере.
+With Memora search, a compatible server receives the selected company tag alongside the question. All topics omits the tag. All Q&A strictly filters cards and shows available styles in the expanded answer. Live uses hasStyles to check for three distinct texts. An incomplete set leaves Simple and disables generation. Example carries a hypothetical label.
 
-Проверки включают npm run build, npm test с имитацией IPC, тесты Rust и [изолированный повтор на трёх ревизиях Memora](connected-resolution.md). Остаётся ручная проверка в нативных WebView и оценка качества на других корпусах.
+Checks included `npm run build`, `npm test` with mocked IPC, Rust tests and [isolated replay against three Memora revisions](connected-resolution.md). Manual native WebView checks and quality evaluation on other corpora remain open.
 
 ### [#36](https://github.com/MicrowaveDev/micro-trainer/issues/36) · Terms of Use
 
-На устройстве хранится только версия принятых условий в termsVersion. Это отдельное поле от темы и других настроек. Условия можно отозвать в Settings. Если хранилище недоступно, принятие действует до закрытия приложения. Для записи пользователь получает согласие всех участников перед каждым звонком и явно нажимает Start. Режим передачи вопросов, разрешения на обработку и ключи в принятие условий не входят. Расходы GPT указаны при включении и в условиях. Перед запуском видны источник, компания и режим ввода. Проверки в tests/ui.mjs включают смену режима, повторный запуск, устаревшую версию, отзыв и недоступное хранилище.
+For consent, the device stores only the accepted version in termsVersion, separate from theme and other settings. Users can withdraw acceptance in Settings. Without storage, acceptance lasts until the app closes. Before each recording, the user obtains consent from every participant and explicitly presses Start. Accepting the terms grants no question transfer permission, processing access or keys. GPT costs appear at opt-in and in the terms. The source, company and input mode are visible before startup. Tests in tests/ui.mjs cover mode changes, relaunch, outdated terms, withdrawal and unavailable storage.
 
-### [#37](https://github.com/MicrowaveDev/micro-trainer/issues/37) · Автономный повтор
+### [#37](https://github.com/MicrowaveDev/micro-trainer/issues/37) · Offline replay
 
-База 63ed3d9. [Unix CLI и контракт](interview-eval.md) проверяют закрытые входы и создают отдельный локальный отчёт для Markdown, подготовленных запросов или ускоренной пары WAV. Общие с Live функции отвечают за детекцию, язык и лексический поиск. Синтетические проверки охватывают роли, ошибки перевода, ревизии, стили, привязку без догадок о времени, права файлов и изоляцию на macOS. Браузер проверен с имитацией IPC. Смысл ответов, разметка, реальные границы, скорость 1×, показ в окне и серверный поиск требуют независимой проверки. Частные результаты сюда не добавлять.
+Base 63ed3d9. The [Unix CLI and contract](interview-eval.md) validate restricted inputs and produce a separate local report for Markdown, prepared queries or accelerated paired WAV files. Live shares detection, language and lexical retrieval functions. Synthetic checks cover roles, translation failures, revisions, styles, alignment without inferred timing, file permissions and macOS isolation. Browser verification used mock IPC. Answer meaning, labels, real boundaries, 1× speed, window display and server search require independent verification. Keep private results out of this document.
 
-### [#39](https://github.com/MicrowaveDev/micro-trainer/issues/39) · Контекст в Live при воспроизведении 1×
+### [#39](https://github.com/MicrowaveDev/micro-trainer/issues/39) · Live context during 1× replay
 
-[План сравнения](contextual-replay.md) и [инструкция запуска](../experiments/context-replay/README.md) описывают три режима в отладочной сборке. Основной сценарий — оставить Follow live включённым и получить подходящий ответ до начала своей речи. Момент получения решения и подтверждение после отрисовки измеряем отдельно. Два кадра WebView и геометрия первой строки дают оценку видимости. Эти данные не показывают, успел ли человек прочитать ответ.
+The [comparison plan](contextual-replay.md) and [run instructions](../experiments/context-replay/README.md) describe three debug modes. Leave Follow live enabled and aim to receive a useful answer before speaking. Measure decision arrival separately from acknowledgement after rendering. Two WebView frames and first-line geometry estimate visibility. They cannot establish whether a person had time to read the answer.
 
-В 7ed3887 добавлены проба, локальный выбор из пяти карточек и синтетический сценарий. В c39ba27 добавлены сверка обеих дорожек, отпечатки компонентов модели и проверка срока запроса перед вычислением. Локально проверены сборка интерфейса, Chromium с имитацией IPC, четыре теста Python, Tauri с Whisper и без него, сборка без отладочных проверок и нативный синтетический повтор в macOS. Отдельно проверены порядок кандидатов и доступность истории на момент запроса. Решение о смене обычного поиска требует проверки на независимых данных. Микрофон, захват звонка, ручная навигация в нативном окне и качество на других интервью остаются вне этого эксперимента.
+Commit 7ed3887 added the probe, local selection from five cards and a synthetic scenario. Commit c39ba27 added both track comparisons, model component fingerprints and a request deadline check before computation. Local checks covered the frontend build, Chromium with mocked IPC, four Python tests, Tauri with and without Whisper, a build without debug assertions and native synthetic replay on macOS. Separate checks verified candidate order and history availability at request time. Changing regular retrieval requires independent data. Microphone and call capture, manual navigation in the native window and quality on other interviews remain outside this experiment.
+
+## Early release preparation
+
+[Early with P](early-live.md) is opt-in. [Acceleration and CPU fallback](early-metal-auto.md) were checked on macOS arm64. Standard remains the default.
+
+A 1× background control exercised both tracks through the standard processing path, the archive and Live acknowledgement with two simulated frames. No audio loss was detected. Search exceeded the p95 target and skipped work under load. Track E5 latency separately for the optional mode and repeat the control after changes. Check stale suggestions, reading in the native window and less powerful machines separately. Private results stay outside Git.
+
+[Research plan for A, B and C](early-experiments.md) under [#41](https://github.com/MicrowaveDev/micro-trainer/issues/41).
+
+### Follow-up findings
+
+The [experiment history](experiment-history.md) records the baselines, incomplete runs, alternative policies and measurement limits. A found a promising clearing rule on fixed publications. B found no demonstrated increase in timely answers. C found no independent pair among the available candidates. Keep the publication policy unchanged pending a replay with fresh decisions and an independent evaluation.
+
+Review also reproduced a Stop race. The archive could omit a card whose display acknowledgement was queued before Stop. The regression test failed with zero cards and now records one card hash without changing Live or holding a late result. Frames arriving after Stop are ignored. The fix was checked in the Tauri test suites, separately from the earlier background run.

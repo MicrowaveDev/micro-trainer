@@ -1036,3 +1036,9 @@ input::placeholder {
   display: block;
   color: var(--body);
 }
+
+.speech-backend {
+  margin: 4px var(--space) 0;
+  color: var(--muted);
+  font-size: 13px;
+}

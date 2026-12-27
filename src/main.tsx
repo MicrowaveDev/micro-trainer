@@ -76,6 +76,9 @@ type Turn = {
   endMs: number;
 };
 type Snapshot = {
+  liveId?: string | null;
+  earlyWarning?: string;
+  speechBackend?: string;
   sessionId: string;
   sequence: number;
   status: string;
@@ -86,6 +89,7 @@ type Snapshot = {
   error?: string;
 };
 type Init = {
+  earlyAvailable?: boolean;
   demo?: boolean;
   probe?: string;
   measureView?: boolean;
@@ -137,6 +141,8 @@ function App() {
       root: "",
       mode: "device",
       provider: "fixture",
+      early: false,
+      earlyPack: "",
       model: "",
       silero: "",
       replay: "",
@@ -237,7 +243,10 @@ function App() {
         ? []
         : remote;
   const turns = s.turns.filter((t) => t.result !== "Skipped"),
-    last = turns.at(-1),
+    last =
+      s.liveId === undefined
+        ? turns.at(-1)
+        : turns.find((t) => t.turnId === s.liveId),
     current = turns.find((t) => t.turnId === held) ?? last;
   const id = current?.turnId ?? "",
     turnKey = JSON.stringify([s.sessionId, id, current?.revision]),
@@ -487,20 +496,29 @@ function App() {
       reader.scrollTop = saved ?? 0;
       // Leave as much of a long prompt visible as one line of the answer allows.
       const article = reader.querySelector("article");
-      if (heading && article && saved === undefined) {
+      if (
+        (heading || s.liveId !== undefined) &&
+        article &&
+        saved === undefined
+      ) {
         const bounds = reader.getBoundingClientRect();
         const firstLine =
           article.getBoundingClientRect().top +
           parseFloat(getComputedStyle(article).lineHeight);
         if (firstLine > bounds.bottom)
           reader.scrollTop = Math.min(
-            firstLine - bounds.bottom,
-            heading.getBoundingClientRect().top - bounds.top,
+            Math.ceil(firstLine - bounds.bottom),
+            (heading ?? article).getBoundingClientRect().top - bounds.top,
           );
       }
     }
     reveal.current = null;
-    // Only the opt-in debug probe observes geometry. Never move the reader.
+  }, [settings, positionKey, index, tab, recording, stopping, displayed]);
+  useLayoutEffect(() => {
+    if (settings || tab) return;
+    const reader = live.current;
+    const early = s.liveId !== undefined;
+    // Pinning cancels pending frames without restoring scroll a second time.
     function view() {
       const article = reader?.querySelector("article");
       const bounds = reader?.getBoundingClientRect();
@@ -532,25 +550,42 @@ function App() {
       if (measuring) document.removeEventListener("visibilitychange", observe);
     };
     if (recording && !stopping && !tab && card) {
-      let frame = requestAnimationFrame(
-        () =>
-          (frame = requestAnimationFrame(
-            () =>
-              void control("shown", {
-                ...displayEvent,
-                ...(measuring ? view() : {}),
-                translated,
-                ...(rewriting ? { rewrite: displayed } : {}),
-              }),
-          )),
-      );
+      let frame = 0;
+      const schedule = () => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(() => {
+            const observation = early || measuring ? view() : undefined;
+            if (early && (!observation?.visible || !observation.firstLine))
+              return;
+            void control("shown", {
+              ...displayEvent,
+              ...observation,
+              translated,
+              ...(rewriting ? { rewrite: displayed } : {}),
+            });
+          });
+        });
+      };
+      schedule();
+      if (early) document.addEventListener("visibilitychange", schedule);
       return () => {
         cleanup();
         cancelAnimationFrame(frame);
+        document.removeEventListener("visibilitychange", schedule);
       };
     }
     return cleanup;
-  }, [settings, positionKey, index, tab, recording, stopping, displayed]);
+  }, [
+    settings,
+    positionKey,
+    index,
+    tab,
+    recording,
+    stopping,
+    displayed,
+    s.liveId !== undefined && !!held,
+  ]);
   function chooseMatch(next: number) {
     const target = ranked[next];
     if (!target) return;
@@ -606,7 +641,14 @@ function App() {
         e.preventDefault();
         return;
       }
-      if (!recording || tab || !current) return;
+      if (!recording || tab) return;
+      if (!current) {
+        if (e.altKey && e.key === "ArrowUp" && turns.length) {
+          hold(turns.at(-1)!.turnId);
+          e.preventDefault();
+        }
+        return;
+      }
       if (styled && !mod && !e.altKey && ["1", "2", "3"].includes(e.key)) {
         chooseStyle(fields[Number(e.key) - 1]);
         e.preventDefault();
@@ -638,6 +680,8 @@ function App() {
       const sessionId = await invoke<string>("start", {
         options: {
           ...cfg,
+          early: cfg.early && !trial,
+          earlyPack: cfg.early && !trial ? cfg.earlyPack : "",
           mode,
           ...(textOnly ? { root: "", replay: "" } : {}),
           consent: !trial && mode === "device",
@@ -750,7 +794,7 @@ function App() {
       </main>
     );
   const memora = cfg.provider === "connected" || cfg.provider === "browse";
-  const warning = error || s.error;
+  const warning = error || s.error || s.earlyWarning;
   const mode = typed
     ? "Text"
     : cfg.mode === "demo"
@@ -763,6 +807,7 @@ function App() {
     prepare(false);
     set({
       ...cfg,
+      early: false,
       mode,
       ...(mode === "typed" && cfg.provider === "off"
         ? { provider: "fixture" }
@@ -773,18 +818,20 @@ function App() {
   }
   function changeProvider(provider: string) {
     if (provider === cfg.provider) return;
-    set({ ...cfg, provider, tag: "" });
+    set({ ...cfg, provider, tag: "", early: false });
     loaded(undefined);
     setLibraryState("idle");
     enableGpt(false);
     changeKey("");
     search("");
   }
-  async function choosePath(key: "model" | "silero" | "root" | "replay") {
+  async function choosePath(
+    key: "model" | "silero" | "root" | "replay" | "earlyPack",
+  ) {
     wait(true);
     try {
       const path = await invoke<string | null>("choose_path", {
-        folder: key === "root" || key === "replay",
+        folder: key === "root" || key === "replay" || key === "earlyPack",
       });
       if (!path) return;
       set((c) => ({ ...c, [key]: path }));
@@ -863,7 +910,9 @@ function App() {
     cfg.mode === "demo"
       ? "Saves demo audio only. Your mic is off."
       : "Saves WAV replay only. Your mic is off.";
-  const source = providers[cfg.provider as keyof typeof providers];
+  const source = cfg.early
+    ? "JSON · Early"
+    : providers[cfg.provider as keyof typeof providers];
 
   const missingSilero =
     !typed && !noSpeech && cfg.mode !== "demo" && !cfg.silero.trim();
@@ -892,6 +941,35 @@ function App() {
       };
     if (cfg.mode === "replay" && !cfg.replay.trim())
       return { message: "Choose a WAV folder", group: "audio", target: "#wav" };
+    if (cfg.early && cfg.language === "ru")
+      return {
+        message: "Early needs English or Auto",
+        group: "library",
+        target: '[aria-label="Live answers"]',
+      };
+    if (
+      cfg.early &&
+      cards.filter(
+        (c) => c.answer.trim() && (!cfg.tag || c.tags.includes(cfg.tag)),
+      ).length < 2
+    )
+      return {
+        message: "Early needs two answers in this topic",
+        group: "library",
+        target: 'input[type="file"]',
+      };
+    if (cfg.early && noSpeech)
+      return {
+        message: "Set up speech for Early",
+        group: "speech",
+        target: "#download",
+      };
+    if (cfg.early && !cfg.earlyPack)
+      return {
+        message: "Choose offline E5 pack",
+        group: "library",
+        target: "#early-pack",
+      };
     if (missingSilero)
       return {
         message: "Add the Silero model",
@@ -1167,10 +1245,24 @@ function App() {
               ))}
             </>
           ) : (
-            <b>{s.status}…</b>
+            <b>
+              {cfg.early && s.status === "Preparing"
+                ? "Preparing Early"
+                : s.status}
+              …
+            </b>
           )}
           {startButton}
         </div>
+      )}
+      {active && cfg.early && !trial && (
+        <small
+          className="speech-backend"
+          role="status"
+          data-testid="speech-backend"
+        >
+          Whisper · {s.speechBackend ?? "Checking…"}
+        </small>
       )}
       {settings && (
         <section className="settings">
@@ -1343,6 +1435,66 @@ function App() {
                           e.target.value = "";
                         }}
                       />
+                      {info?.earlyAvailable &&
+                      ["device", "replay"].includes(cfg.mode) ? (
+                        <>
+                          <small>Live answers</small>
+                          <Picker
+                            label="Live answers"
+                            icon="audio"
+                            disabled={busy}
+                            value={cfg.early ? "early" : "standard"}
+                            items={choices({
+                              standard: "Standard",
+                              early: "Early",
+                            })}
+                            onChange={(value) => {
+                              if (value === "early") {
+                                enableGpt(false);
+                                changeKey("");
+                                translate(false);
+                                enableStyle(false);
+                                setStyleModel("");
+                              }
+                              set({
+                                ...cfg,
+                                early: value === "early",
+                                translator:
+                                  value === "early" ? "" : cfg.translator,
+                              });
+                            }}
+                          />
+                          {cfg.early && (
+                            <>
+                              <small>
+                                Early suggests one answer during English speech.
+                                Choose English or Auto and two or more answered
+                                cards. GPT and Ollama are off.
+                              </small>
+                              <button
+                                id="early-pack"
+                                disabled={busy}
+                                onClick={() => choosePath("earlyPack")}
+                              >
+                                {cfg.earlyPack
+                                  ? "Change offline E5 pack"
+                                  : "Choose offline E5 pack"}
+                              </button>
+                              <small style={{ overflowWrap: "anywhere" }}>
+                                {cfg.earlyPack ||
+                                  "Select the folder containing ort.dylib and e5."}
+                                <br />
+                                Files verified at Start.
+                              </small>
+                            </>
+                          )}
+                        </>
+                      ) : (
+                        <small>
+                          Standard · Early requires Call or WAV with Whisper on
+                          Apple silicon.
+                        </small>
+                      )}
                     </>
                   )}
                   {memora && (
@@ -1401,7 +1553,7 @@ function App() {
                     </small>
                   )}
                 </Section>
-                {!direct && (
+                {!direct && !cfg.early && (
                   <Section
                     {...groupProps}
                     name="assistance"
@@ -1736,7 +1888,9 @@ function App() {
                   </small>
                   {held && (
                     <button onClick={() => hold("")}>
-                      {held !== last?.turnId ? "New question" : "Follow live"}
+                      {last && held !== last.turnId
+                        ? "New question"
+                        : "Follow live"}
                     </button>
                   )}
                 </div>

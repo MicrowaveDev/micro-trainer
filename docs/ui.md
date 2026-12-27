@@ -78,3 +78,13 @@ Report the tested state, action, expected and observed result, evidence and any 
 ## Offline verification
 
 Run `npm run build` then `npm test` with Playwright Chromium installed or set `MT_BROWSER` to a Chrome executable. Mock IPC tests save synthetic screenshots under `.local/`. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml` for the startup argument and session tests. Use `npm run tauri -- build --features whisper --bundles app` on macOS with Rust and CMake installed. A bundle build does not verify physical devices or permissions.
+
+## Early answers
+
+Before a call or WAV replay, select **Settings → Answer source → Local JSON** and import your cards. **Live answers** starts on **Standard**. On Apple silicon with the Whisper build, choose **Early** to look for one prepared answer during English speech. Select English or Auto. Auto still needs an English word or another matching ASCII term for Early. Choose Standard for Russian interviews. Use at least two cards with answers in the selected topic. Enable speech, then **Choose offline E5 pack**. See [pack layout and checks](early-live.md#offline-pack). A cancelled folder change keeps the old selection.
+
+Switching to Early clears GPT access, translation and generated styles. Prepared styles still work. Changing the input mode or answer source resets the mode to Standard. Importing another JSON file while Local JSON remains selected keeps Early selected. The pack path and mode stay out of preferences. Start checks the pack and builds a temporary index before recording. Stop is available during preparation. If setup fails, correct the selection or return to Standard. Early stays selected if Whisper switches to CPU.
+
+During preparation and recording, **Whisper · Auto** means acceleration was requested. Actual device use can vary. **CPU** indicates CPU mode. A reason appears if no device was found, setup failed or decoding switched to CPU. The status survives new matches and does not change the pinned card. Start checks again next time.
+
+Early may miss a question or make a mistake. A clear new request removes the previous automatic answer even if there is no replacement. Click or scroll to keep reading. New question or Follow live returns to the current suggestion, which can be empty. Alt/Option+Up from an empty reader reopens the most recent suggestion. History holds independent suggestions, including unconfirmed versions. The archive keeps final speech separately from displayed card identifiers and hashes.

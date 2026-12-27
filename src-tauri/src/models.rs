@@ -191,7 +191,7 @@ impl Installer {
         Ok(pair)
     }
     async fn download(&self, root: PathBuf, progress: impl Fn(u64)) -> Result<Pair, String> {
-        if !cfg!(feature = "whisper") {
+        if !cfg!(feature = "whisper-cpu") {
             return Err("Whisper unavailable".into());
         }
         fs::create_dir_all(&root).map_err(io)?;
@@ -319,7 +319,7 @@ fn forget(root: &Path) -> Result<(), String> {
     }
 }
 
-#[cfg(all(test, feature = "whisper"))]
+#[cfg(all(test, feature = "whisper-cpu"))]
 #[test]
 #[ignore = "explicit network check with a fresh temporary directory"]
 fn real_speech_setup() {

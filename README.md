@@ -2,7 +2,7 @@
 
 Experimental Tauri 2 interview assistant. Try an English sample question without an account, models, audio or recording files. Use only in sessions that allow recording and assistance.
 
-[Plan and evidence](docs/plan.md) · [Tracking issue](https://github.com/MicrowaveDev/micro-trainer/issues/1) · [Design review](docs/plan-review.md)
+[Plan and evidence](docs/plan.md) · [Early experiment history](docs/experiment-history.md) · [Tracking issue](https://github.com/MicrowaveDev/micro-trainer/issues/1) · [Design review](docs/plan-review.md)
 
 ## Run
 
@@ -34,6 +34,7 @@ Open Settings to review input, answers, speech and appearance. Setup links in Li
 - **Speech recognition → Download & set up** downloads 149 MB from Hugging Face only after a click. [Pinned revisions, exact byte limits and SHA-256](src-tauri/src/models.rs) cover multilingual Whisper base and Silero v6.2.0. Rust loads both models in Auto before switching the active pair in local app data. A failed or cancelled attempt leaves the previous selection intact. Reopening checks the files offline. Retry if missing or damaged. **Remove downloaded models** clears the installation. **Advanced** accepts trusted GGML files as temporary overrides. Clearing manual selections never deletes external files.
 - **Question input** lets you change **Recording folder** with a folder picker. After Stop, click the full session path to open that recording in the file manager. Choosing a folder checks interrupted sessions there. The recovery location changes permanently only after a successful start. In the microphone menu, use **Refresh microphones** to list devices explicitly or leave **System default** selected.
 - **Answer source** selects the source for Live answers and All Q&A. It shows the loaded card count or the load state. Select **Record only** to work without a library.
+- **Local JSON → Live answers** defaults to **Standard**. For English Call or WAV sessions with Whisper on Apple silicon, [Early](docs/ui.md#early-answers) can suggest an answer during speech. It requires a [verified local E5 pack](docs/early-live.md#offline-pack) and disables GPT and Ollama.
 - **AI assistance** keeps translation, answer styles and GPT fallback separate. Enable each option to enter its model or session key. Switching it off clears that field.
 - **Appearance** controls theme, text size and **Always on top**. Open **Keyboard shortcuts** below the sections for the reference. Hover, focus or press **?** for details and full paths. Escape dismisses the hint.
 
@@ -67,6 +68,8 @@ done
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 git diff --check
 ```
+
+On Apple silicon the desktop feature `whisper` includes Metal for Early. Use `whisper-cpu` alone for a CPU-only speech build or omit both for a build without speech. Standard remains the default and always requests CPU. Other targets exclude Metal and the E5 runtime. See [Early verification](docs/early-live.md#offline-verification) for offline tests with both feature sets. Set `MT_BROWSER` to an installed Chrome executable to run the UI suite offline.
 
 For a separate opt-in check of the actual download, native model loading and offline reopen, use a fresh temporary directory. This leaves both public files there for replay. It requires the speech build prerequisites and network access to Hugging Face.
 

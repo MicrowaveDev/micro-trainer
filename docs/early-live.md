@@ -1,0 +1,63 @@
+# Early answers
+
+## Offline pack
+
+On macOS arm64 with Whisper enabled, select a folder containing the three files below. Other platforms continue to use Standard. Configure the speech models separately. Enabling Early does not download any files.
+
+| Relative path | Contents |
+|---|---|
+| `ort.dylib` | ONNX Runtime for Apple silicon |
+| `e5/tokenizer.json` | Multilingual E5 small tokenizer |
+| `e5/onnx/model_quantized.onnx` | Quantized E5 weights |
+
+The app supports one verified pack. From the pack directory, compare `shasum -a 256 ort.dylib e5/tokenizer.json e5/onnx/model_quantized.onnx` with the digests in [e5.rs](../src-tauri/src/e5.rs). Cards cannot specify executable paths. The app loads a separate temporary copy of the verified library and reads weights and tokenizer from memory. All sessions share a process-wide ORT environment with telemetry disabled. The index is rebuilt each session, so preparation time depends on library size and hardware.
+
+E5 receives `passage: ` followed by the question and answer separated by a space, or `query: ` followed by the incoming utterance. Input is capped at 512 tokens. The app sums non-padding vectors and normalizes the result. It returns up to five nearest cosine matches with nonempty answers in the selected topic, preserving original indices. Selection requires a distinct runner-up and at least one shared ASCII term. Use Early for English speech and Standard for questions entirely in Russian. Auto applies to Whisper.
+
+## When an answer appears or clears
+
+Standard remains the default. Early uses policy P. After each successful search over a partial Call utterance, the leader must score at least 0.78 and beat the runner-up by at least 0.010. The margin drops to 0.004 with question overlap and two shared terms. The check runs even before the app detects a request. Two adjacent prefixes of the same physical speech segment must yield the same eligible card index. The revision must increase by exactly one and the end time must advance. An ineligible leader breaks the chain.
+
+Only the current prefix must contain a question or request. A neutral opening can establish stability for the next revision without triggering a card. A final utterance uses its own request flag and leader eligibility. It neither consumes nor replaces the stored prefix.
+
+A second Whisper context handles Call prefixes without a backlog. E5 allows one active search and one waiting search. Excess work can be skipped. Search errors, a full queue and results arriving after two seconds or more trigger warnings. New text cancels the pending decision. A final utterance closes the segment to late prefixes.
+
+A newer revision can correct the automatic answer until the app acknowledges its display. After acknowledgement the app skips searches for that segment. The WebView checks the first line, follow mode, revision and card identity after two frames. This does not establish that the user read the answer.
+
+The first independent request in the next segment clears the automatic selection even when no replacement exists. Manual selection or scrolling preserves the text and reading position. **Follow live** returns to the current automatic answer or an empty Live view.
+
+Stop completes the archive independently of search. After the archive closes or preparation is canceled, the process waits for auxiliary models to release resources before another Start. Native calls run to completion. A hung library can delay a restart or exit. See [settings and transitions](ui.md#early-answers).
+
+## Whisper and CPU fallback
+
+Before each Early session on macOS arm64, the `whisper` build checks the same ggml device registry Whisper uses and attempts device initialization. Auto requests Metal acceleration. Whisper and the driver choose placement for operations and weights. Standard and Silero use the CPU. The `whisper-cpu` build supports Early with the same E5 pack on Apple silicon without acceleration.
+
+If no device is available, both recognizers start on CPU. If either Auto context returns an initialization error, the app releases the pair and prepares both on CPU once before recording. Failure on CPU ends preparation. File, language, VAD and E5 checks are separate. A native Whisper initialization failure after header validation can also indicate corrupt weights.
+
+If `full` returns an error on Auto, the recognizer retries the same audio once on CPU with fresh parameters. The other recognizer finishes its current call and switches before its next call. The decision lasts until the next Start. CPU contexts load serially. The app revalidates the active pair and checksums before reopening managed models. VAD state, audio and history survive the retry. An empty transcript does not trigger a retry.
+
+If the primary recognizer fails, recording continues with an incomplete transcript. A prefix failure during recording disables further snapshots and leaves final utterances enabled. Unresolved decode errors produce Partial. Stop ignores late prefix failures but still accounts for final transcription errors. The stop timeout for transcription remains three seconds. A native hang, crash or process termination under memory pressure can prevent recovery.
+
+## Offline verification
+
+Build the frontend first. Use populated caches, CMake and local models. Set absolute paths for MT_E5_PACK and MT_SPEECH_PACK (containing ggml-base.bin and ggml-silero-v6.2.0.bin). The example creates synthetic 16 kHz mono PCM16 Call.wav and Mic.wav in MT_SYNTH. The early_wav test expects an English cache question long enough for two matching prefixes, trailing silence and a silent Mic track of equal length. The expected card is b0 from the built-in library. Check each process exit code. Avoid concurrent builds during WAV tests.
+
+```sh
+set -e
+# macOS with the Samantha voice installed. Synthesize to files only.
+export MT_SYNTH="$(mktemp -d)"
+cat >"$MT_SYNTH/input.json" <<'JSON'
+[{"startMs":500,"endMs":10000,"channel":"Call","text":"Could you please explain what is a cache, how a cache stores reusable results close to readers and how an expiry policy can control stale reads?"}]
+JSON
+sandbox-exec -p '(version 1)(allow default)(deny network*)' python3 -B experiments/speech/synthesize.py "$MT_SYNTH/input.json" "$MT_SYNTH"
+cargo test --locked --offline --manifest-path crates/transcription/Cargo.toml --features whisper
+for feature in whisper-cpu whisper; do
+  cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --features "$feature"
+  cargo build --locked --offline --release --manifest-path src-tauri/Cargo.toml --features "$feature,custom-protocol"
+  for test in session::tests::early_wav e5::offline_rank; do
+    cargo test --locked --offline --release --manifest-path src-tauri/Cargo.toml --features "$feature,custom-protocol" "$test" -- --ignored --exact --nocapture
+  done
+done
+```
+
+The synthetic test checks prefix delivery, a simulated display acknowledgement, saved WAV and final text, canceled preparation and restart. GPU weight placement and native window visibility require separate checks.

@@ -21,9 +21,16 @@ tokio = { version="1", features= ["time"] }
 reqwest = { version = "0.12.28", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
 tempfile="3"
 rfd="0.15"
+
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+whisper-rs = { version = "0.16", optional = true, features = ["metal", "raw-api"] }
+ort = { version = "=2.0.0-rc.15", optional = true, default-features = false, features = ["load-dynamic", "api-20"] }
+tokenizers = { version = "0.22.2", optional = true, default-features = false, features = ["fancy-regex"] }
+regex = { version = "1", optional = true }
 [features]
 custom-protocol= ["tauri/custom-protocol"]
-whisper= ["mt-transcription/whisper"]
+whisper = ["whisper-cpu", "dep:whisper-rs"]
+whisper-cpu = ["mt-transcription/whisper","dep:regex","dep:ort","dep:tokenizers"]
 
 [profile.dev.package.whisper-rs-sys]
 opt-level=3
