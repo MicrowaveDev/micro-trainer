@@ -303,7 +303,7 @@ A 1× background control exercised both tracks through the standard processing p
 
 ### [#51](https://github.com/MicrowaveDev/micro-trainer/issues/51) · Streaming speech comparison
 
-[TinyASR protocol](early-tinyasr.md) covers Call partials, publication and dual-channel feasibility.
+[TinyASR results](early-tinyasr.md#results) support keeping Whisper Base. Changed partials improved lead on one question but missed another. The false card survived all policies. Dual-channel processing showed multi-second bursts of queued work.
 
 ### Follow-up findings
 
