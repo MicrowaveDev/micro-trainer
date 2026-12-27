@@ -310,3 +310,5 @@ Review also reproduced a Stop race. The archive could omit a card whose display 
 ### [#43](https://github.com/MicrowaveDev/micro-trainer/issues/43) · Automatic clearing
 
 [Implementation and comparison plan](early-clearing.md) for a new Call segment versus a combined rule.
+
+Selected the [new Call segment rule](early-clearing.md#results-and-selection) after two complete native background replays. Both kept five of seven answers timely, while Combo's extra reduction fell below the decision threshold. Early stays opt-in. The publication rule and Standard are unchanged.

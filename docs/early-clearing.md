@@ -36,3 +36,32 @@ Require the same five timely targets as the previous full control, continuous di
 Record the changed Live ID, version, sequence and cause synchronously for each clear, including Mic and timer clears. Check deadlines in silence and before processing competing events. Process Mic only in an active session. Keep acknowledgement suppression separate from visibility. After a Mic or timer clear the same held segment cannot reappear, even on a later request. Check a late old final arriving after a newer prefix, stale rankings and delayed paints. Update the product and reader guides for the selected behavior.
 
 For paired sensitivity analysis derive original boundaries independently. Never transfer an actual Combo clear to the simulated Call trace. Label unavailable decisions after divergence as unknown. A new incorrect card on a target is a regression even within the extra-episode budget. Infrastructure failures cannot establish superiority. Report a technical failure separately from an unsuccessful policy.
+
+## Results and selection
+
+**Select Call.** Both candidates met the primary criteria. Combo saved 1.163 seconds of incorrect display on the two full runs, below the two-second decision threshold. Its additional triggers did not prevent the extra episode. The product keeps the simpler new-segment rule. Combo stayed in an isolated measurement build.
+
+| Full background replay | Earlier P control | Call | Combo |
+|---|---:|---:|---:|
+| Acknowledged in time and continuous until speech | 5/7 | 5/7 | 5/7 |
+| Wrong card in labeled intervals | 86.033 s | 9.606 s | 8.442 s |
+| Carryover included in wrong time | 39.457 s | 0.928 s | 0 s |
+| Useful time from acknowledgement to speech | 17.081 s | 17.019 s | 15.830 s |
+| Shortest timely acknowledged lead | 1.365 s | 1.218 s | 1.012 s |
+| Extra episodes / disruptive switches | 1 / 0 | 1 / 0 | 1 / 0 |
+| Search p95 | 83.71 ms | 58.96 ms | 93.64 ms |
+
+Call cleared all six suggestions on later segments. Combo cleared three on Call, two on Mic and one by timeout. Neither run showed a repeated suggestion for a cleared segment. Both retained the same five timely answers under a 40 ms delay and when scored against the VAD boundary. With the delay, Combo's shortest lead fell below one second. Remaining wrong time came mostly from the initial extra suggestion. Improving that choice is a separate retrieval and publication problem.
+
+### Sensitivity to recognition timing
+
+| Fixed publication stream | Simulated Call | Simulated Combo | Additional reduction |
+|---|---:|---:|---:|
+| Call run | 9.606 s | 8.678 s | 0.928 s |
+| Combo run | 9.350 s | 8.442 s | 0.907 s |
+
+These simulations reconstruct each rule's boundaries from delivered events. Neither needed a missing search. All final transcripts matched across the two runs, but prefix timing and availability varied. The prefix recognizer was busy on 81 attempts with Call and 152 with Combo. Neither search queue rejected work. One run per rule cannot attribute latency or recognition differences to the clearing rule.
+
+Both sessions used Metal in both contexts, processed every audio block, matched the original PCM, flushed both channels and finished Saved with exit code zero. The initial checker expected the number of archived cards to equal the number of display events. The archive deduplicates by ID and text hash. Checking the five distinct pairs in first-seen order accounted for all six displays in each frozen run. No replay or recording was changed to correct the check.
+
+Rust tests and a mocked IPC browser exercise covered late events, a neutral next segment, keyboard pinning, changing style, preserving scroll, history and returning to an empty reader. Synthetic release tests covered speech and E5 with Auto and CPU-only builds. The full runs used a native session with modeled acknowledgements. Actual window visibility, reading, independent conversations and slower machines remain unverified.
