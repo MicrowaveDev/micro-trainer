@@ -854,8 +854,9 @@ impl Job {
                 }
                 #[cfg(early_live)]
                 Command::EarlyPaint(data)=>{
-                    if live && !self.stopped(){
-                        if let Some(early)=&mut self.early{early.painted(&data,&mut self.state.lock().unwrap(),a.as_deref_mut())}
+                    let following = live && !self.stopped();
+                    if let Some(early) = &mut self.early {
+                        early.painted(&data, &mut self.state.lock().unwrap(), a.as_deref_mut(), following);
                     }
                 }
                 #[cfg(early_live)]
@@ -1537,23 +1538,20 @@ mod tests {
         assert!(!hub.busy());
     }
     #[cfg(early_live)]
-    #[test]
-    fn early_session_tracks_history_separately_from_live() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut a = Archive::start(dir.path(), "test", "", "replay").unwrap();
+    fn early_job() -> (Job, impl Fn(Option<usize>) -> crate::early::Decision) {
         let (early, rank) = crate::early::Live::controlled();
         let (tx, rx) = mpsc::channel();
         let state = Arc::new(Mutex::new(json!({"turns":[],"sequence":0})));
-        let mut job = Job {
+        let job = Job {
             opts: Options {
                 early: true,
                 provider: "import".into(),
                 ..Default::default()
             },
             lib: fixture(),
-            state: state.clone(),
+            state,
             stop: StopSignal::default(),
-            tx: tx.clone(),
+            tx,
             rx,
             start: Instant::now(),
             cursor: [0; 2],
@@ -1562,6 +1560,47 @@ mod tests {
             network_down: Default::default(),
             early: Some(early),
         };
+        (job, rank)
+    }
+
+    #[cfg(early_live)]
+    #[test]
+    fn queued_early_paint_survives_stop_without_holding_live() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = Archive::start(dir.path(), "test", "", "replay").unwrap();
+        let (mut job, rank) = early_job();
+        let state = job.state.clone();
+        let tx = job.tx.clone();
+        let mut send = |cmd| {
+            tx.send(cmd).unwrap();
+            job.commands(Some(&mut a), true).unwrap();
+        };
+        let text = "Explain cache stores";
+        let prefix = |seg, text: &str| {
+            Command::Prefix(json!({"segmentMs":seg,"text":text,"revision":2,"endMs":20}))
+        };
+        send(prefix(100, text));
+        send(Command::Ranked(rank(Some(0))));
+        let paint = json!({"turnId":"early-1","revision":2,"documentKey":"guide","blockKey":"b0","index":0,"field":"answer","translated":false,"visible":true,"firstLine":true,"following":true});
+        tx.send(Command::EarlyPaint(paint)).unwrap();
+        job.stop.request();
+        let before = state.lock().unwrap().clone();
+        job.commands(Some(&mut a), false).unwrap();
+        assert_eq!(*state.lock().unwrap(), before);
+        assert!(!job.early.as_ref().unwrap().is_held());
+        assert_eq!(a.meta["cards"].as_array().unwrap().len(), 1);
+        assert_eq!(a.meta["cards"][0]["id"], "guide/b0");
+        assert_eq!(a.meta["cards"][0]["sha256"].as_str().unwrap().len(), 64);
+    }
+
+    #[cfg(early_live)]
+    #[test]
+    fn early_session_tracks_history_separately_from_live() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = Archive::start(dir.path(), "test", "", "replay").unwrap();
+        let (mut job, rank) = early_job();
+        let state = job.state.clone();
+        let tx = job.tx.clone();
         let mut send = |cmd| {
             tx.send(cmd).unwrap();
             job.commands(Some(&mut a), true).unwrap();

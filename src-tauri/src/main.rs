@@ -189,6 +189,10 @@ fn control(
                 serde_json::from_value(data.clone()).map_err(|_| "Invalid display event")?;
             #[cfg(early_live)]
             if h.early {
+                // Ignore late frames after Stop. Earlier acknowledgements still drain.
+                if h.stop.requested() {
+                    return Ok(());
+                }
                 return h
                     .commands
                     .send(Command::EarlyPaint(data))

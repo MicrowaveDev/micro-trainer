@@ -270,11 +270,17 @@ impl Live {
         self.active = Some(req.segment);
         self.awaiting = Some(id);
     }
+    #[cfg(test)]
+    pub fn is_held(&self) -> bool {
+        self.held.is_some()
+    }
+
     pub fn painted(
         &mut self,
         data: &Value,
         state: &mut Value,
         archive: Option<&mut mt_archive::Archive>,
+        live: bool,
     ) {
         if data["visible"] != true || data["firstLine"] != true {
             return;
@@ -282,7 +288,9 @@ impl Live {
         let Ok(display) = serde_json::from_value::<crate::display::Display>(data.clone()) else {
             return;
         };
-        self.paint(data, state);
+        if live {
+            self.paint(data, state);
+        }
         display.shown(state, archive, false, false, 0);
     }
     fn paint(&mut self, data: &Value, state: &Value) {
