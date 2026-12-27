@@ -306,3 +306,9 @@ A 1× background control exercised both tracks through the standard processing p
 The [experiment history](experiment-history.md) records the baselines, incomplete runs, alternative policies and measurement limits. A found a promising clearing rule on fixed publications. B found no demonstrated increase in timely answers. C found no independent pair among the available candidates. Keep the publication policy unchanged pending a replay with fresh decisions and an independent evaluation.
 
 Review also reproduced a Stop race. The archive could omit a card whose display acknowledgement was queued before Stop. The regression test failed with zero cards and now records one card hash without changing Live or holding a late result. Frames arriving after Stop are ignored. The fix was checked in the Tauri test suites, separately from the earlier background run.
+
+### [#43](https://github.com/MicrowaveDev/micro-trainer/issues/43) · Automatic clearing
+
+[Implementation and comparison plan](early-clearing.md) for a new Call segment versus a combined rule.
+
+Selected the [new Call segment rule](early-clearing.md#results-and-selection) after two complete native background replays. Both kept five of seven answers timely, while Combo's extra reduction fell below the decision threshold. Early stays opt-in. The publication rule and Standard are unchanged.

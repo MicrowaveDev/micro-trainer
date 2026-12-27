@@ -156,6 +156,10 @@ Requiring three stable prefixes, alone or with both memory rules, changed a deci
 
 Two additional audio pairs were inventoried. One was kept sealed during this audit. Earlier work had already evaluated material from both candidate conversations. Neither qualified as an independent holdout. No fresh P score was computed. A blind annotation package can support development on familiar material, but it cannot restore independence.
 
+## 8. Full replay of the clearing rules
+
+The [two-run comparison](early-clearing.md#results-and-selection) allowed recognition, retrieval and acknowledgement to change. Clearing on the next Call segment reduced wrong display from 86.033 to 9.606 seconds compared with the earlier full control. The combined policy reached 8.442 seconds. Both kept the same five timely answers visible through speech onset. On each fixed event stream the extra benefit of Combo was under one second. The simpler Call rule was selected. No change was made to policy P for publishing cards.
+
 ## What to verify next
 
-Keep P as the publication control. Compare the next-Call rule with the combined removal rule in a fresh replay that permits later decisions to change. Check manual pinning, scrolling, returning to an empty Live view, and actual reading. Freeze a genuinely new evaluation set with a pre-existing library and independently timed references before tuning. Evaluate weaker hardware and search stalls separately from answer quality.
+Check reading during pauses and continuations in a native window, especially when the next segment begins before the reader finishes. Freeze a genuinely new evaluation set with a pre-existing library and independently timed references before tuning. Evaluate weaker hardware and search stalls separately from answer quality.
