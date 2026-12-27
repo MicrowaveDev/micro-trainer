@@ -35,3 +35,45 @@ B cannot inspect A or communicate findings to A before both journals freeze. Ver
 ## Decision
 
 Compare each candidate against the historical P plus Call control and the matched offline prediction. Require the previous five timely answers to remain continuously visible with at least one second of acknowledged lead, at least one new continuous hit with 0.5 seconds of lead, no new wrong target or disruptive change, elimination of the known false episode without another extra and zero extras overall and lower labeled wrong time than the historical 9.605820 seconds for P plus Call. Report gains that fall short separately. If neither passes, retain P. Even a passing candidate needs independent recordings and native reading checks before a product decision.
+
+## Semantic results
+
+The baseline reproduced all 869 observed top-five lists, scores and P decisions exactly. The other 44 searches were reconstructed for sensitivity. Across 913 submissions, lexical evidence and request detection stayed fixed while the E5 input changed. Independent predicate checks covered 24,948 decisions across seven rules, two indexes and both observed and expanded histories.
+
+The false match shared a preference expression with the requested task. The object of that preference differed. Repeated overlapping prefixes strengthened the same irrelevant card even as the wording changed. A separate provisional transcript still ranked that card first. There is no independently verified speech transcript to isolate the effect of recognition. The later correct request for that card and the useful single-term match both survived the index change.
+
+Indexing questions alone eliminated the original false choice through the final on both historical streams. Top rank changed on 396 of 458 and 395 of 455 queries. The expected card appeared in the top five 54 times per stream, down from 57. The following counts are opportunities anywhere within a window on fixed expanded histories. They do not measure display or lead time.
+
+| Rule | Correct windows with full cards | Correct windows with questions only |
+| --- | ---: | ---: |
+| P | 5 | 4 |
+| K | 6 | 5 |
+| UG | 7 | 5 |
+
+One lost key in each row was a different block with byte-identical answer text in the same document. UG also lost a genuinely useful candidate when it fell to third place and gained an unrelated opportunity in a different window. A separate wording probe exposed another possible replacement error. Keep the full index. A blanket single-word veto would endanger a useful early answer.
+
+A follow-up could test whether a small local reranker can identify what the user asks about. Pair requests with the same operation on different objects and different operations on the same object. Include unsupported requests and short correct matches. Freeze a decision rule on separate development data, then evaluate held-out conversations with no future text. Compare false episodes, retained timely answers, added p95 latency, memory and contention with speech recognition on multiple devices. No additional model was tested here.
+
+## Native results
+
+K and UG each completed the full 1,272.2-second recording at 1×. Both retained the five historical answers. UG recovered both previously missed answers. **Neither passed the no-extra criterion.** Keep P with Call clearing. UG is the stronger candidate for further study if a separate relevance check can suppress the false match.
+
+| Measure | K | UG |
+| --- | ---: | ---: |
+| Correct through speech onset | 6/7 | 7/7 |
+| Accepted at least 1 s early | 6 | 7 |
+| First recovered answer, seconds before speech | 2.291 | 2.193 |
+| Second recovered answer, seconds before speech | Miss | 1.052 |
+| Extra episodes | 1 | 1 |
+| Direct error, seconds | 8.451 | 7.594 |
+| Carryover into labeled windows, seconds | 0.895 | 1.836 |
+| Total labeled wrong time, seconds | 9.345 | 9.430 |
+| Visible outside labeled windows, seconds | 3.256 | 4.690 |
+| Search p95, ms | 42.7 | 39.5 |
+| Drain, ms | 21.2 | 19.1 |
+
+Each run had 0.472 extras per ten minutes, no incorrect target in a positive window, no disruptive change and one repeated card after a gap. The same card was wrong on first appearance and correct later. Seven and eight episodes produced six and seven unique archived cards respectively. Counts held under the 40 ms shift and the alternate voice onset measure. Direct and carryover times are rounded independently. UG shortened the false episode, but the second recovered answer continued 0.956 seconds into the next window. Its total was about 85 ms above K. Both totals were below the historical P result of 9.606 seconds. Timing differences across sequential runs do not establish a causal improvement.
+
+Both release builds passed synthetic checks and matched all prior simulated decisions on processed searches (865 K and 863 UG). The fresh runs each submitted 462 requests. They held 24 and 25 after acknowledgement and completed 438 and 437 searches respectively. All 436 shared rankings matched. The first 195 processed decisions agreed, then UG accepted a correct answer one prefix earlier. Independent recomputation matched all 875 observed decisions. UG postponed the false match by 0.927 seconds until the next prefix supplied sufficient history. Both runs saved complete byte-identical PCM and delivered 58 Call and 87 Mic finals, with 31,805 blocks on each track. Both contexts loaded weights on Metal in each run. Peak process RSS was 829 and 1,273 MiB. One stale UG result had no request or publication. There were no busy prefix drops, backend fallbacks or warnings. The archived unique cards matched the acknowledged history.
+
+A secondary check using the next logged state overstated wrong time by 91 and 227 microseconds. Recomputing both endpoints explained the discrepancy. The table uses the preregistered synchronous clear event. The native backend ran with modeled acknowledgements. Actual paint, reading and manual interaction remain unmeasured.
