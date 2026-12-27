@@ -160,6 +160,10 @@ Two additional audio pairs were inventoried. One was kept sealed during this aud
 
 The [two-run comparison](early-clearing.md#results-and-selection) allowed recognition, retrieval and acknowledgement to change. Clearing on the next Call segment reduced wrong display from 86.033 to 9.606 seconds compared with the earlier full control. The combined policy reached 8.442 seconds. Both kept the same five timely answers visible through speech onset. On each fixed event stream the extra benefit of Combo was under one second. The simpler Call rule was selected. No change was made to policy P for publishing cards.
 
+## 9. Publication after the Call change
+
+The [offline publication study](early-publication.md#results) recomputed all previously suppressed rankings and tested seven policies. Recent top-five support added a sixth timely acknowledgement on both traces without increasing wrong display. The union reached seven on both, but the additional answer carried into the next window. A weak-match guard delayed the false display until the next prefix or the final utterance. This explains why evaluating only the first rejected result would overstate success. No candidate satisfied the full criteria. The product still uses P.
+
 ## What to verify next
 
 Check reading during pauses and continuations in a native window, especially when the next segment begins before the reader finishes. Freeze a genuinely new evaluation set with a pre-existing library and independently timed references before tuning. Evaluate weaker hardware and search stalls separately from answer quality.

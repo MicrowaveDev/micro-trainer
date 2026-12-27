@@ -43,3 +43,35 @@ A candidate for a fresh native replay must preserve the five existing timely ans
 2. Update policy memory on every search the worker actually processes, including rankings stale at application. Do not update it on held or rejected work. Every submission cancels the previous pending acknowledgement before queue admission. For G on a final, both adjacent raw prefix leaders must match that final card. R, K and S extend P individually. Test P, R, K, S, G, the union and the guarded union.
 3. For missing work use measured warm E5 service time, with sensitivity to a 100 ms and a 500 ms minimum. Preserve observed delivery times on unchanged paths. Use the actual poll schedule and two modeled 60 Hz frames on new paths. Test 40 ms of additional acknowledgement delivery delay inside the simulator separately from shifting all app timestamps by 40 ms during scoring. Distinguish exact controls from estimates under queue contention.
 4. A separate blank interval creates a new episode. Inspect later valid use of a previously wrong card. Never count fewer archived unique keys as fewer display episodes. Report one-term matches separately, including valid ones lost by G. No positive claim on a trace with unresolved ranks or timing dependence.
+
+## Results
+
+**Keep P in the app.** The union found all seven timely answers on both traces. Every policy still produced the same false episode. The strongest isolated gain came from K, which added a timely answer without increasing wrong display time on either stream. None met the complete decision criteria.
+
+### Reconstruction
+
+The isolated product E5 probe ranked all 913 submissions. The top-five indices and scores matched exactly for all 869 previously observed searches. This recovered 44 rankings suppressed by the original hold logic. There were 22 such submissions on each trace. The native controls reproduced all six acknowledgements per trace and the original wrong-display totals of 9.605820 and 8.442363 seconds.
+
+The table uses **Call clearing for both traces**. This changes the second baseline to 9.350 seconds. Each column pair shows the nominal timing case. Wrong time includes carryover in labeled windows only. Acknowledgement is modeled for alternatives.
+
+| Policy | Timely, primary | Wrong seconds | Timely, second | Wrong seconds |
+|---|---:|---:|---:|---:|
+| P, current | 5/7 | 9.606 | 5/7 | 9.350 |
+| R, previous raw leader | 6/7 | 10.731 | 5/7 | 9.350 |
+| K, recent top-five support | 6/7 | 9.606 | 6/7 | 9.350 |
+| S, three raw leaders | 6/7 | 10.731 | 6/7 | 10.284 |
+| G, guard on P | 5/7 | 8.671 | 5/7 | 8.470 |
+| U, union | 7/7 | 10.731 | 7/7 | 10.284 |
+| UG, guarded union | 7/7 | 9.796 | 7/7 | 9.404 |
+
+### What changed
+
+- **A brief lead.** The correct card was already near the top before its first qualifying win. K used that history to confirm it 2.163 and 2.268 seconds before speech. P waited for another eligible win that never arrived. Across timing checks K retained more than two seconds on this target and preserved the original five.
+- **A stable but weak lead.** On the primary trace R used an earlier raw win and gave 1.545 seconds of lead. On the second trace the corresponding prefix lacked a request. S recovered the answer later. U gave 1.545 and 0.615 seconds respectively. G reduced the primary gain to 0.422 seconds. The new answer also stayed active into the next window for 1.125 and 0.935 seconds respectively under Call clearing.
+- **A confident false leader.** One shared term and a sustained high rank also occurred on a valid answer. G blocked the original false publication but the next prefix qualified. At a 500 ms service-time floor that result went stale and the final utterance still published the same wrong answer. The card was useful in a later, separate episode. Excluding the card globally would lose a correct answer.
+
+### Limits and next step
+
+The two streams, seven policies, three missing-search timing scenarios and two acknowledgement delays produced 84 replays. Scoring each with and without a 40 ms shift gave 168 comparisons. The coordinator independently checked rank parity, policy choices, continuous hits, extra episodes and wrong-display totals. U and UG reached seven timely acknowledgements in all 24 timing cases per policy. The false episode survived every comparison. The shorter wrong time with G reflects a delay in the error.
+
+These runs reuse one conversation and frozen speech recognition. They cannot establish native queue behavior under a new workload, reading time on screen or performance on another interview. A useful next test would isolate K in native replay and evaluate whether the question and suggested answer agree in meaning on independent hard negatives. Preserve the later correct use of a previously wrong card. Do not select thresholds on these same examples.
