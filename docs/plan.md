@@ -318,3 +318,5 @@ Selected the [new Call segment rule](early-clearing.md#results-and-selection) af
 [Offline comparison protocol](early-publication.md) for early answers and weak matches with Call clearing fixed.
 
 The [publication study results](early-publication.md#results) reproduce both controls and recover all 44 missing searches. Recent top-five support added one timely hit with unchanged wrong-display time. Combining the rules reached seven timely hits, but every variant retained a false display. Keep the product policy unchanged.
+
+[Native comparison and semantic investigation](early-native-comparison.md) continue #45 in isolated experimental builds.

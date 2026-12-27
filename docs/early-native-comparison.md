@@ -1,0 +1,37 @@
+# Native K and UG comparison and false-display investigation
+
+[Issue #45](https://github.com/MicrowaveDev/micro-trainer/issues/45) · [Frozen publication rules](early-publication.md) · [Call clearing](early-clearing.md)
+
+## Objective and ownership
+
+Can a reader receive an extra correct answer before speaking without extending the time spent on an irrelevant one? The offline comparison predicted six timely answers for K and seven for UG, but one incorrect display survived both. Treat both predictions as exploratory results on a familiar recording.
+
+The coordinator owns this protocol, source verification, review, independent checks and aggregate publication. Two independent workers use isolated read-only snapshots of the same product at 5159551, with the documentation at 988347a. Worker A owns native replays. Worker B owns semantic analysis on previously frozen material. Preserve scripts, checksums, raw events, detailed reports and failed attempts privately. No shipping behavior, new settings, user interface or default change. No external inference, playback, device capture, personal data in Git or concurrent heavy computation during replay.
+
+## A. Two full native sessions
+
+Implement only the two experimental decision functions in isolated builds, not a UI or feature switch. Follow the [exact rules](early-publication.md#frozen-variants). K extends P with recent top-five support. UG applies G to the union of P, R, K and S, including the guard on finals. Use current request evidence and adjacent processed prefixes of one physical segment. Update policy memory after completed searches even if later stale at application. Held and rejected submissions cannot update memory. Keep Call clearing, manual pinning, history, queues, version checks, stop and archive behavior fixed.
+
+Before collecting data, compare Rust choices with the previous offline K and UG decision traces on both input streams. Exercise gaps, stale work, a missing competitor, a neutral leader, guarded final fallback, suppression after acknowledgement and a new segment. Verify the release binaries separately on synthetic audio, including a real held event and exact archived PCM. Freeze rules, source diffs, input and binary hashes, runtime options, collection order and scorer before the full pair.
+
+Run K then UG in fresh processes, one full 1× replay per policy. Use the same native release Hub, both 16 kHz PCM16 tracks, Whisper base Auto, Silero, English local retrieval over all topics and the verified E5 pack. Use the established offline background harness, polling every 75 ms and modeling two frames before verifying the current version and keys. Capture eligibility, ranks, submissions, rejections, stale results, publications, acknowledgements, clear reasons, warnings, archive and stop events. Keep the scoring reference inaccessible to the app. Freeze both journals before scoring. Preserve failures and retry only documented measurement defects.
+
+Require exit zero, Saved, exact PCM, 31,805 processed blocks per track, complete final delivery and drain within three seconds. Compare archived card IDs and text hashes in deduplicated first-seen order. Confirm actual Metal weight placement in both contexts through shutdown. Report fallback, load, queue loss, skipped prefixes and search p95 separately. A broken or unmatched run cannot establish a winner.
+
+Use the same segment windows and document/block keys as the prior study. Credit one target per continuous display, with a new episode after a gap. Report readiness and accepted lead strictly before Mic, continuous visibility through speech onset, 0.5 and 1 second margins, a 40 ms shift, VAD sensitivity, extras per ten minutes, wrong targets, disruptive changes, repeats, direct error, carryover and unannotated time. Explain differences from simulation by tracing candidate availability, policy, cancellation and timing. Separate earlier P measurements from this pair. One sequential pair cannot isolate hardware or prove generalization.
+
+Keep automatic Follow live with no manual actions. Model frames at 60 Hz. Test stale acknowledgement cancellation, stop and reappearance after an empty interval. Count episodes separately from archive keys. Physical paint, manual pinning, scrolling and history navigation remain untested. Loss of audio, incomplete drain or CPU fallback rules out a speed comparison. If streams differ, compare both rules on identical available ranks within each new trace up to the first divergence. Mark unavailable evidence unknown.
+
+## B. Why an unrelated answer passed
+
+Use the previous frozen traces only. Keep the new native runs and the scorer separate. Examine the negative example, the later correct use of the same card and a correct one-term hit. Include both earlier streams, other positive and negative windows, and previously hidden searches. Recheck the negative label against available independent source material. Distinguish an unsupported question, a partial answer, an annotation ambiguity and recognition errors. Do not equate an ASR transcript with ground truth.
+
+Before inspecting new ablations, register hypotheses and expected observations. For each focal case compare the requested task and constraints with what the card actually answers. Trace request detection, term overlap and rarity, rank and distinct competitor margin, stability and the publication gate across prefixes and finals. Test whether a repeated topic word, answer text in the embedding, or recognition drift explains the error. Use a matched ablation of the index with the same E5 pack where feasible, for example question-only versus the current question-plus-answer representation. Compare ranks and margins on the controls as well as the negative case. Check parity with recorded baseline rankings first. Treat score changes as diagnostic, without selecting thresholds on these examples.
+
+Report evidence for and against each explanation, counterexamples, missing evidence and a next falsifiable test. A card blacklist, a recording-specific phrase or a blanket ban on one-term matches cannot count as a solution. Preserve all private text and identifiers outside Git. Finish any compute-heavy indexing before worker A starts the pair, or defer it until both journals close.
+
+B cannot inspect A or communicate findings to A before both journals freeze. Verify 869 observed top-five rankings within 1e-5 and distinguish 44 hidden searches across the 913 queries. Remove answers only from E5 input. Keep complete original cards in lexical gates and fix processed prefix sequences. Report leader changes, publication decisions and any remaining false opportunity through all later prefixes and the final separately. Identify the provenance of any independent transcript. Without verified speech labels leave recognition errors unresolved.
+
+## Decision
+
+Compare each candidate against the historical P plus Call control and the matched offline prediction. Require the previous five timely answers to remain continuously visible with at least one second of acknowledged lead, at least one new continuous hit with 0.5 seconds of lead, no new wrong target or disruptive change, elimination of the known false episode without another extra and zero extras overall and lower labeled wrong time than the historical 9.605820 seconds for P plus Call. Report gains that fall short separately. If neither passes, retain P. Even a passing candidate needs independent recordings and native reading checks before a product decision.
