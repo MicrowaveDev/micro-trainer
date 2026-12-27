@@ -1943,7 +1943,7 @@ try {
   assert.equal(optionsEarly.earlyPack, "/mock/runtime");
   await page.setViewportSize({ width: 360, height: 460 });
   const earlyReader = page.locator(".reading");
-  await button("Senior").click();
+  assert.equal(await button("Follow live").count(), 0);
   await earlyReader.focus();
   const beforeArrow = await earlyReader.evaluate((e) => e.scrollTop);
   await page.keyboard.press("ArrowDown");
@@ -1952,8 +1952,13 @@ try {
   await page.keyboard.press("PageDown");
   await button("Follow live").waitFor();
   await page.waitForTimeout(300);
+  await button("Senior").click();
+  await earlyReader.focus();
+  const seniorStart = await earlyReader.evaluate((e) => e.scrollTop);
+  await page.keyboard.press("PageDown");
+  await page.waitForTimeout(300);
   const position = await earlyReader.evaluate((e) => e.scrollTop);
-  assert(position > 0);
+  assert(position > seniorStart);
   const readerBox = await earlyReader.boundingBox();
   await earlyStatus({ speechBackend: "CPU · Auto decode failed" });
   await backend.filter({ hasText: "CPU · Auto decode failed" }).waitFor();
