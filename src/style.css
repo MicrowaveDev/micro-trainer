@@ -391,9 +391,6 @@ input[type="checkbox"] {
   width: 16px;
   height: 16px;
 }
-input[type="file"] {
-  padding-block: 6px;
-}
 .search {
   border-radius: 4px;
   padding: 0 10px;

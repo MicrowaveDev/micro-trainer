@@ -6,7 +6,10 @@ use serde_json::{json, Value};
 use std::{
     collections::HashSet,
     path::PathBuf,
-    sync::{mpsc, Arc},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -94,7 +97,29 @@ impl Policy {
 }
 
 pub struct Decision(Request, Result<Option<usize>, ()>);
+#[cfg(test)]
+impl Decision {
+    pub fn failed(mut self) -> Self {
+        self.1 = Err(());
+        self
+    }
+}
+
+enum Pending {
+    Prefix,
+    Final(Option<Value>),
+}
+
 pub struct Live {
+    pub prefixes: Arc<AtomicBool>,
+    // At most the newest unsent final waits for capacity. Prefix snapshots
+    // are disposable. A disconnected worker is a route change instead.
+    waiting: Option<Request>,
+    pending: Option<Pending>,
+    // The ranker is FIFO. Only its completions advance this clock, including
+    // results superseded before delivery. New audio never extends the deadline.
+    last_sent: u64,
+    outstanding_since: Option<Instant>,
     send: Option<mpsc::SyncSender<Request>>,
     workers: Vec<thread::JoinHandle<()>>,
     serial: u64,
@@ -110,6 +135,7 @@ impl Drop for Live {
     fn drop(&mut self) {
         // Drop only after archive finalization or cancelled setup. No native
         // sessions may still be destroying themselves at process teardown.
+        self.prefixes.store(false, Ordering::Release);
         self.send.take();
         for worker in self.workers.drain(..) {
             let _ = worker.join();
@@ -183,7 +209,7 @@ impl Live {
                         return Ok(None);
                     }
                     return Err(
-                        "Early setup failed. Choose a verified offline E5 pack or select Standard."
+                        "Showing answers after speech. Check the offline pack before restarting."
                             .into(),
                     );
                 }
@@ -194,6 +220,11 @@ impl Live {
     }
     fn new(send: mpsc::SyncSender<Request>) -> Self {
         Self {
+            prefixes: Arc::new(AtomicBool::new(true)),
+            waiting: None,
+            pending: None,
+            last_sent: 0,
+            outstanding_since: None,
             send: Some(send),
             workers: vec![],
             serial: 0,
@@ -212,17 +243,119 @@ impl Live {
         state["liveId"] = Value::Null;
     }
 
-    pub fn submit(&mut self, row: Value, query: bool, prefix: bool, state: &mut Value) {
+    pub fn semantic(&self) -> bool {
+        self.send.is_some()
+    }
+
+    pub fn lose_prefix(&mut self, state: &mut Value) {
+        if !self.semantic() {
+            return;
+        }
+        self.prefixes.store(false, Ordering::Release);
+        state["earlyWarning"] = Value::Null;
+        if matches!(self.pending, Some(Pending::Prefix)) {
+            self.serial += 1;
+            self.pending = None;
+            self.waiting = None;
+        }
+        if state["turns"]
+            .as_array()
+            .and_then(|rows| rows.last())
+            .is_some_and(|row| row["prefix"] == true)
+        {
+            // Keep the hold watermark. An acknowledged segment stays closed.
+            self.awaiting = None;
+            state["liveId"] = Value::Null;
+        }
+        state["timingNotice"] = json!("Showing answers after speech. Live previews stopped.");
+    }
+
+    fn retire(&mut self, state: &mut Value) -> Option<Value> {
+        self.prefixes.store(false, Ordering::Release);
+        self.send.take();
+        self.waiting = None;
+        self.awaiting = None;
+        self.serial += 1;
+        state.as_object_mut().unwrap().remove("liveId");
+        state["earlyWarning"] = Value::Null;
+        state["timingNotice"] = json!(
+            "Showing answers after speech. Offline pack unavailable. Using local text search."
+        );
+        self.outstanding_since = None;
+        match self.pending.take() {
+            Some(Pending::Final(row)) => row,
+            _ => None,
+        }
+    }
+
+    fn expired(&self) -> bool {
+        self.outstanding_since
+            .is_some_and(|at| at.elapsed() >= Duration::from_secs(2))
+    }
+
+    pub fn needs_poll(&self) -> bool {
+        self.waiting.is_some() || self.expired()
+    }
+
+    pub fn poll(&mut self, state: &mut Value) -> Option<Value> {
+        if self.expired() {
+            return self.retire(state);
+        }
+        if let Some(req) = self.waiting.take() {
+            return self.offer(req, state);
+        }
+        None
+    }
+
+    fn offer(&mut self, req: Request, state: &mut Value) -> Option<Value> {
+        let serial = req.serial;
+        match self.send.as_ref()?.try_send(req) {
+            Ok(()) => {
+                self.last_sent = serial;
+                self.outstanding_since.get_or_insert_with(Instant::now);
+            }
+            Err(mpsc::TrySendError::Full(req)) => {
+                if req.prefix {
+                    self.pending = None;
+                    state["earlyWarning"] = json!("Search busy. Skipped one preview.");
+                } else {
+                    self.waiting = Some(req);
+                    state["earlyWarning"] = json!("Search busy. Waiting for capacity.");
+                }
+            }
+            Err(mpsc::TrySendError::Disconnected(_)) => return self.retire(state),
+        }
+        None
+    }
+
+    pub fn accepts_final(&self, row: &Value) -> bool {
+        let segment = row["segmentMs"]
+            .as_u64()
+            .or_else(|| row["startMs"].as_u64())
+            .unwrap_or_default();
+        row["manual"] == true
+            || !(self.latest_call.is_some_and(|s| segment < s)
+                || self.closed.is_some_and(|s| segment <= s))
+    }
+
+    pub fn submit(
+        &mut self,
+        row: Value,
+        query: bool,
+        prefix: bool,
+        state: &mut Value,
+    ) -> Option<Value> {
+        if !self.semantic() || (prefix && !self.prefixes.load(Ordering::Acquire)) {
+            return None;
+        }
         let segment = row["segmentMs"]
             .as_u64()
             .unwrap_or_else(|| row["startMs"].as_u64().unwrap());
         if row["manual"] != true {
             // Final decoding can trail the next prefix. An older segment must
             // not invalidate that prefix's ranking or pending acknowledgement.
-            if self.latest_call.is_some_and(|s| segment < s)
-                || self.closed.is_some_and(|s| segment <= s)
-            {
-                return;
+            if !self.accepts_final(&row) {
+                return None;
             }
             self.latest_call = Some(segment);
             if !prefix {
@@ -233,6 +366,8 @@ impl Live {
             }
         }
         self.serial += 1;
+        self.waiting = None;
+        self.pending = None;
         self.awaiting = None;
         let (request, continuation) = signals(row["text"].as_str().unwrap_or_default());
         let query = query || request;
@@ -243,7 +378,7 @@ impl Live {
             }
         }
         if self.held == Some(segment) {
-            return;
+            return None;
         }
         let req = Request {
             serial: self.serial,
@@ -253,28 +388,33 @@ impl Live {
             prefix,
             segment,
         };
-        if let Err(e) = self.send.as_ref().unwrap().try_send(req) {
-            state["earlyWarning"] = json!(match e {
-                mpsc::TrySendError::Full(_) => "Early busy. Question skipped.",
-                _ => "Early unavailable. Recording continues.",
-            });
-        }
+        self.pending = Some(if prefix {
+            Pending::Prefix
+        } else {
+            Pending::Final(query.then(|| req.row.clone()))
+        });
+        self.offer(req, state)
     }
-    pub fn apply(&mut self, decision: Decision, cards: &[Card], state: &mut Value) {
+    pub fn apply(
+        &mut self,
+        decision: Decision,
+        cards: &[Card],
+        state: &mut Value,
+    ) -> Option<Value> {
         let Decision(req, choice) = decision;
-        if req.serial != self.serial || self.held == Some(req.segment) {
-            return;
+        if !self.semantic() {
+            return None;
         }
-        if req.at.elapsed() >= Duration::from_secs(2) {
-            state["earlyWarning"] = json!("Early search timed out.");
-            return;
-        }
-        let Ok(best) = choice else {
-            state["earlyWarning"] = json!("Early search failed. Recording continues.");
-            return;
-        };
+        self.outstanding_since = (req.serial < self.last_sent).then(Instant::now);
         state["earlyWarning"] = Value::Null;
-        let Some(i) = best else { return };
+        if self.pending.is_none() || req.serial != self.serial || self.held == Some(req.segment) {
+            return None;
+        }
+        if req.at.elapsed() >= Duration::from_secs(2) || choice.is_err() {
+            return self.retire(state);
+        }
+        self.pending = None;
+        let i = choice.ok().flatten()?;
         // Every publication is immutable, including corrections to the same turn.
         let id = format!("early-{}", req.serial);
         let mut row = req.row;
@@ -286,6 +426,7 @@ impl Live {
         state["liveId"] = json!(id);
         self.active = Some(req.segment);
         self.awaiting = Some(id);
+        None
     }
     #[cfg(test)]
     pub fn is_held(&self) -> bool {
@@ -294,6 +435,7 @@ impl Live {
 
     pub fn painted(
         &mut self,
+        display: crate::display::Display,
         data: &Value,
         state: &mut Value,
         archive: Option<&mut mt_archive::Archive>,
@@ -302,9 +444,9 @@ impl Live {
         if data["visible"] != true || data["firstLine"] != true {
             return;
         }
-        let Ok(display) = serde_json::from_value::<crate::display::Display>(data.clone()) else {
+        if data["following"] == true && state["liveId"] != data["turnId"] {
             return;
-        };
+        }
         if live {
             self.paint(data, state);
         }
@@ -343,6 +485,47 @@ mod tests {
     fn row(segment: u64, rev: u64) -> Value {
         json!({"segmentMs":segment,"revision":rev,"endMs":segment+rev*100,"text":"Could you please describe cache stores?"})
     }
+    #[test]
+    fn continuous_submissions_cannot_extend_a_stalled_ranker_deadline() {
+        for final_last in [false, true] {
+            let (mut live, _no_drain) = Live::controlled();
+            let mut s = json!({"turns":[],"liveId":null});
+            live.submit(row(10, 1), true, true, &mut s);
+            let start = Instant::now() - Duration::from_secs(3);
+            live.outstanding_since = Some(start);
+            for n in 2..80 {
+                live.submit(row(n * 10, 1), true, n % 2 == 0, &mut s);
+                assert_eq!(live.outstanding_since, Some(start));
+            }
+            let newest = row(800, 1);
+            live.submit(newest.clone(), true, !final_last, &mut s);
+            assert!(live.needs_poll());
+            assert_eq!(live.poll(&mut s), final_last.then_some(newest));
+            assert!(!live.semantic() && s.get("liveId").is_none());
+            assert!(live.poll(&mut s).is_none());
+        }
+    }
+
+    #[test]
+    fn superseded_completion_is_progress_but_cannot_publish() {
+        let (mut live, rank) = Live::controlled();
+        let mut s = json!({"turns":[],"liveId":null});
+        live.submit(row(10, 1), true, true, &mut s);
+        let stale = rank(Some(0));
+        live.submit(row(20, 1), true, true, &mut s);
+        live.submit(row(30, 1), true, false, &mut s);
+        assert!(s["earlyWarning"].is_string());
+        live.outstanding_since = Some(Instant::now() - Duration::from_secs(3));
+        live.apply(stale, &fixture().cards, &mut s);
+        assert!(!live.expired() && live.outstanding_since.is_some());
+        assert!(s["earlyWarning"].is_null() && s["liveId"].is_null());
+        live.apply(rank(None), &fixture().cards, &mut s);
+        assert!(live.outstanding_since.is_none());
+        live.poll(&mut s);
+        live.apply(rank(Some(0)), &fixture().cards, &mut s);
+        assert_eq!(s["liveId"], "early-3");
+    }
+
     #[test]
     fn d4_contractions_follow_word_boundaries() {
         for apostrophe in ["'", "’"] {
@@ -629,7 +812,8 @@ mod tests {
         live.apply(Decision(timeout, Ok(Some(1))), &cards, &mut state);
         assert!(state["liveId"].is_null());
         assert_eq!(state["turns"].as_array().unwrap().len(), 2);
-        assert!(state["earlyWarning"].is_string());
+        assert!(state.get("liveId").is_none());
+        assert!(state["timingNotice"].is_string());
     }
 }
 

@@ -336,3 +336,9 @@ The [native comparison](early-native-comparison.md#native-results) confirmed six
 [Selection and evaluation protocol](early-ug-soft-veto.md) for a local UG veto.
 
 [Results](early-ug-soft-veto.md#results) show a recovery from four to six timely answers with no extra. The veto still lost a valid answer and failed both synthetic targets. Keep P and Call clearing.
+
+### [#53](https://github.com/MicrowaveDev/micro-trainer/issues/53) · Automatic Live suggestions
+
+[Reviewed plan and verification](automatic-live.md) for unified settings and safe final-answer fallback.
+
+Implemented U1–U4. [Verification results and remaining checks](automatic-live.md#results) include native synthetic replay, continuous input under search stalls and an isolated TinyASR delivery test.

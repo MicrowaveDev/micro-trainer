@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(any(early_live, test))]
+mod call_feed;
 #[cfg(debug_assertions)]
 mod context;
 mod display;
@@ -185,20 +187,11 @@ fn control(
             if let Some(p) = _app.try_state::<ReplayProbe>().and_then(|r| r.1.clone()) {
                 p.emit(json!({"event":"shown","data":data}));
             }
-            let display =
-                serde_json::from_value(data.clone()).map_err(|_| "Invalid display event")?;
-            #[cfg(early_live)]
-            if h.early {
-                // Ignore late frames after Stop. Earlier acknowledgements still drain.
-                if h.stop.requested() {
-                    return Ok(());
-                }
-                return h
-                    .commands
-                    .send(Command::EarlyPaint(data))
-                    .map_err(|_| "Session ended".into());
+            // Earlier acknowledgements still drain during finalization.
+            if h.stop.requested() {
+                return Ok(());
             }
-            Command::Shown(display)
+            Command::shown(data)?
         }
         "retryTranslation" if !h.stop.requested() => {
             let attempt = data["attempt"].as_u64().ok_or("Missing attempt")?;

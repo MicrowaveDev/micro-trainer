@@ -38,7 +38,7 @@ try {
               cards,
               root: "/temporary/Micro Trainer/Interviews",
               speech: true,
-              earlyAvailable: true,
+              earlyAvailable: location.hash !== "#unsupported",
               demo: location.hash === "#demo",
             };
           if (cmd === "speech_files") {
@@ -79,6 +79,8 @@ try {
             return [];
           }
           if (cmd === "start") {
+            if (window.delayStart)
+              await new Promise((resolve) => (window.releaseStart = resolve));
             if (window.rejectStart) throw new Error("Mock start rejected");
             window.options = args.options;
             const sessionId = String(++n);
@@ -102,7 +104,7 @@ try {
               window.frame.sequence++;
             };
             if (args.options.mode === "typed") window.frame.status = "Typing";
-            else if (args.options.early && window.prepareEarly)
+            else if (args.options.earlyPack && window.prepareEarly)
               window.frame.status = "Preparing";
             else window.add(1);
             return sessionId;
@@ -1171,6 +1173,14 @@ try {
       mimeType: "application/json",
       buffer: Buffer.from(data),
     });
+  await button("Import your cards").focus();
+  const chooser = page.waitForEvent("filechooser");
+  await page.keyboard.press("Enter");
+  await (await chooser).setFiles([]);
+  await button("Import your cards").waitFor();
+  await page.getByText("JSON format example").click();
+  await page.locator("#library code").waitFor();
+  await page.getByText("JSON format example").click();
   await upload("bad");
   await page.getByRole("alert").waitFor();
   await expand("appearance");
@@ -1244,6 +1254,7 @@ try {
     await page.evaluate(
       () =>
         window.options.mode === "typed" &&
+        !window.options.earlyPack &&
         !window.options.key &&
         !window.options.root &&
         !window.options.model &&
@@ -1853,30 +1864,109 @@ try {
   await button("Settings").click();
   await expand("library");
   await choose("Library source", "Local JSON");
+  await page.mouse.move(0, 0);
+  await matrix("import-empty");
   await upload("[]");
   await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
-  assert.match(await button("Live answers").innerText(), /Standard/);
-  await choose("Live answers", "Early");
-  await button("Done").click();
-  await button("Choose offline E5 pack").click();
+  assert.match(await button("Answer timing").innerText(), /Automatic/);
+  await button("Replace your cards").waitFor();
+  await button("Answer timing").focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  const replacement = page.waitForEvent("filechooser");
+  await button("Replace your cards").click();
+  await (await replacement).setFiles([]);
+  await page.getByText("52 cards", { exact: true }).waitFor();
+  await page.mouse.move(0, 0);
+  await matrix("import-cards");
+  await selectPath("Choose offline E5 pack", null, true);
   await selectPath("Choose offline E5 pack", "/mock/runtime", true);
   await selectPath("Change offline E5 pack", null, true);
   await page.getByText(/\/mock\/runtime/).waitFor();
   await page.mouse.move(0, 0);
-  await matrix("early-setup");
-  await choose("Live answers", "Standard");
+  await matrix("automatic-setup");
+  await expand("assistance");
+  await gpt.click();
+  await page.getByLabel("OpenAI API key").fill("mock-timing");
+  const translateToggle = page.getByRole("switch", {
+    name: "Translate answers",
+  });
+  await translateToggle.click();
+  await page.getByLabel("Local translation model").fill("mock-model");
+  await expand("library");
+  await page
+    .locator("#library")
+    .getByText(/AI assistance uses completed/)
+    .waitFor();
+  await choose("Answer timing", "After speech");
   assert.equal(await button("Change offline E5 pack").count(), 0);
-  await choose("Live answers", "Early");
+  await choose("Answer timing", "Automatic");
+  await expand("assistance");
+  assert.equal(
+    await page.getByLabel("OpenAI API key").inputValue(),
+    "mock-timing",
+  );
+  assert.equal(
+    await page.getByLabel("Local translation model").inputValue(),
+    "mock-model",
+  );
+  await gpt.click();
+  await translateToggle.click();
+  await expand("library");
+  await page.getByText(/\/mock\/runtime/).waitFor();
   await page.setViewportSize({ width: 360, height: 460 });
   await button("Done").click();
   await accept();
   await choose("Interview language", "Русский");
-  assert(await toggle.isDisabled());
+  assert(await toggle.isEnabled());
+  assert.match(await page.getByTestId("timing").innerText(), /after speech/i);
+  await matrix("after-speech");
   await choose("Interview language", "English");
-  await page.evaluate(() => (window.rejectStart = true));
+  assert.match(await page.getByTestId("timing").innerText(), /during English/);
+  await matrix("automatic-ready");
+  await button("Settings").click();
+  await expand("library");
+  await choose("Answer timing", "After speech");
+  await button("Done").click();
   await toggle.click();
-  await page.getByRole("alert").waitFor();
+  await page.getByLabel("Recording").waitFor();
+  assert.equal(await page.evaluate(() => window.options.timing), "afterSpeech");
+  assert.equal(await page.evaluate(() => window.options.earlyPack), "");
+  await button("Settings").click();
+  assert.equal(await section("library").count(), 0);
+  await button("Done").click();
+  await toggle.click();
+  await button("New session").click();
+  await button("Settings").click();
+  await expand("library");
+  await choose("Library source", "Sample library");
+  await choose("Library source", "Local JSON");
+  await upload("[]");
+  await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
+  assert.match(await button("Answer timing").innerText(), /after speech/i);
+  await choose("Answer timing", "Automatic");
+  await page.getByText(/\/mock\/runtime/).waitFor();
+  assert(
+    !(await page.evaluate(() =>
+      JSON.stringify(localStorage).includes("/mock/runtime"),
+    )),
+  );
+  await button("Done").click();
   await page.evaluate(() => {
+    window.delayStart = true;
+    window.rejectStart = true;
+  });
+  await toggle.click();
+  await page.waitForFunction(() => window.releaseStart);
+  assert(await page.locator(".workspace").evaluate((el) => el.inert));
+  assert(await toggle.isDisabled());
+  await page.evaluate(() => window.releaseStart());
+  await page.getByRole("alert").waitFor();
+  assert(!(await page.locator(".workspace").evaluate((el) => el.inert)));
+  await page.evaluate(() => {
+    window.delayStart = false;
     window.rejectStart = false;
     window.prepareEarly = true;
   });
@@ -1887,7 +1977,7 @@ try {
       window.frame.sequence++;
     }, changes);
   await toggle.click();
-  await page.getByText("Preparing Early…").waitFor();
+  await page.getByText("Preparing…").waitFor();
   await earlyStatus({ speechBackend: "CPU · GPU setup failed" });
   await backend.filter({ hasText: "GPU setup failed" }).waitFor();
   await page.mouse.move(0, 0);
@@ -1895,14 +1985,14 @@ try {
   await toggle.click();
   await backend.waitFor({ state: "hidden" });
   await toggle.click();
-  await page.getByText("Preparing Early…").waitFor();
+  await page.getByText("Preparing…").waitFor();
   await earlyStatus({ status: "Failed", error: "Cannot initialize Whisper" });
   await page
     .getByRole("alert")
     .filter({ hasText: "Cannot initialize Whisper" })
     .waitFor();
   await toggle.click();
-  await page.getByText("Preparing Early…").waitFor();
+  await page.getByText("Preparing…").waitFor();
   await earlyStatus({ speechBackend: "Auto" });
   await backend.filter({ hasText: "Auto" }).waitFor();
   await page.setViewportSize({ width: 360, height: 460 });
@@ -1935,7 +2025,7 @@ try {
   );
   const optionsEarly = await page.evaluate(() => window.options);
   assert(
-    optionsEarly.early &&
+    optionsEarly.timing === "automatic" &&
       !optionsEarly.gpt &&
       !optionsEarly.translator &&
       !optionsEarly.key,
@@ -2035,12 +2125,50 @@ try {
   await button("New question").click();
   await page.getByText("Question 4", { exact: true }).waitFor();
   assert.match(await backend.innerText(), /CPU/);
+  await page.evaluate(() => {
+    window.frame.turns.forEach((t) => (t.prefix = true));
+    delete window.frame.liveId;
+    window.frame.timingNotice =
+      "Showing answers after speech. Offline pack unavailable. Using local text search.";
+    window.frame.sequence++;
+  });
+  await page.getByText("Listening…", { exact: true }).waitFor();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "local text search" })
+    .waitFor();
+  await page.evaluate(() => window.add(5));
+  await page.getByText("Question 5", { exact: true }).waitFor();
+  await page.waitForFunction(() =>
+    window.shown.some((d) => d.turnId === "5" && d.following === undefined),
+  );
+  assert(await toggle.isEnabled());
+  await matrix("local-recovery");
   await toggle.click();
   await button("New session").click();
   await choose("Audio input", /Demo/);
   await toggle.click();
   await page.getByLabel("Recording").waitFor();
-  assert.equal(await page.evaluate(() => window.options.early), false);
+  assert.equal(await page.evaluate(() => window.options.earlyPack), "");
+  await toggle.click();
+  await button("New session").waitFor();
+  await page.evaluate(() => (location.hash = "#unsupported"));
+  await page.reload();
+  await button("Settings").click();
+  await expand("library");
+  await choose("Library source", "Local JSON");
+  await upload("[]");
+  await button("Replace your cards").waitFor();
+  assert.equal(await button("Answer timing").count(), 0);
+  assert.equal(await button("Choose offline E5 pack").count(), 0);
+  await button("Done").click();
+  await page
+    .getByTestId("timing")
+    .filter({ hasText: "Apple silicon" })
+    .waitFor();
+  await toggle.click();
+  await page.getByLabel("Recording").waitFor();
+  assert.equal(await page.evaluate(() => window.options.earlyPack), "");
   await toggle.click();
   await button("New session").waitFor();
   const fractional = await browser.newPage({
