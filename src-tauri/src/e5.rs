@@ -29,7 +29,7 @@ fn environment(runtime: &Runtime, lib: &[u8]) -> Result<Environment> {
     Ok(env)
 }
 fn verified(path: &Path, hash: &str) -> Result<Vec<u8>> {
-    if !path.is_file() {
+    if !path.symlink_metadata()?.is_file() {
         return Err("missing file".into());
     }
     let mut bytes = Vec::new();
@@ -49,17 +49,15 @@ pub struct Index {
 }
 impl Index {
     pub fn load(root: &Path, cancel: &mt_audio::StopSignal, runtime: &Runtime) -> Result<Self> {
-        let lib = verified(
-            &root.join("ort.dylib"),
-            "1bce2d05d778282c912e7fab6d5dfc5fa851f5797e8d0914a62d4adeb1d4d82b",
-        )?;
+        crate::suggestions::check_dirs(root)?;
+        let lib = verified(&root.join("ort.dylib"), crate::suggestions::FILES[0].hash)?;
         if cancel.requested() {
             return Err("cancelled".into());
         }
         let env = environment(runtime, &lib)?;
         let data = verified(
             &root.join("e5/tokenizer.json"),
-            "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+            crate::suggestions::FILES[1].hash,
         )?;
         if cancel.requested() {
             return Err("cancelled".into());
@@ -76,7 +74,7 @@ impl Index {
         }
         let model = verified(
             &root.join("e5/onnx/model_quantized.onnx"),
-            "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193",
+            crate::suggestions::FILES[2].hash,
         )?;
         if cancel.requested() {
             return Err("cancelled".into());

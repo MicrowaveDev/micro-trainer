@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
+import { useSuggestions } from "./suggestions";
 import { useSpeech } from "./speech";
 import "./style.css";
 import "./settings.css";
@@ -144,7 +145,6 @@ function App() {
       mode: "device",
       provider: "fixture",
       timing: "automatic",
-      earlyPack: "",
       model: "",
       silero: "",
       replay: "",
@@ -160,7 +160,7 @@ function App() {
   const [s, update] = useState(empty),
     [error, fail] = useState(""),
     [settings, toggle] = useState(false),
-    [busy, wait] = useState(false);
+    [waiting, wait] = useState(false);
   const trial =
     !!trialId &&
     trialId === s.sessionId &&
@@ -251,6 +251,10 @@ function App() {
       : direct || cfg.provider === "off"
         ? []
         : remote;
+  const suggestions = useSuggestions(
+    !!info?.earlyAvailable && cfg.provider === "import" && !!cards && !active,
+  );
+  const busy = waiting || suggestions.busy;
   const turns = s.turns.filter((t) => t.result !== "Skipped"),
     last =
       s.liveId === undefined
@@ -696,7 +700,7 @@ function App() {
           ...cfg,
           timing: trial ? "afterSpeech" : cfg.timing,
           assistance: !trial && (translation || styleEnabled),
-          earlyPack: !trial && canSuggest ? cfg.earlyPack : "",
+          earlyPack: !trial && canSuggest ? suggestions.path : "",
           mode,
           ...(textOnly ? { root: "", replay: "" } : {}),
           consent: !trial && mode === "device",
@@ -863,7 +867,8 @@ function App() {
         folder: key === "root" || key === "replay" || key === "earlyPack",
       });
       if (!path) return;
-      set((c) => ({ ...c, [key]: path }));
+      if (key === "earlyPack") suggestions.select(path);
+      else set((c) => ({ ...c, [key]: path }));
       if (key === "root") await recovery(path);
     } catch (e) {
       report(e);
@@ -975,7 +980,7 @@ function App() {
               : "";
   const eligible =
     localSpeech && !!cards && cfg.timing === "automatic" && !timingReason;
-  const canSuggest = eligible && !!cfg.earlyPack;
+  const canSuggest = eligible && !!suggestions.path;
   const timingSummary = canSuggest
     ? "Answers may appear during English speech if checks pass at Start."
     : "Answers appear after speech.";
@@ -1561,43 +1566,10 @@ function App() {
                         : timingSummary + " "}
                       {timingReason}
                     </small>
-                    {(eligible || cfg.earlyPack) && (
-                      <details className="models">
-                        <summary>
-                          During speech setup <Icon name="down" />
-                        </summary>
-                        <small>
-                          Optional for English speech. Use only a trusted
-                          runtime.
-                        </small>
-                        <details className="models">
-                          <summary>
-                            Advanced <Icon name="down" />
-                          </summary>
-                          <small style={{ overflowWrap: "anywhere" }}>
-                            {cfg.earlyPack ||
-                              "Select a folder with ort.dylib and the e5 model and tokenizer."}
-                          </small>
-                          <button
-                            id="early-pack"
-                            disabled={busy}
-                            onClick={() => choosePath("earlyPack")}
-                          >
-                            {cfg.earlyPack
-                              ? "Change offline E5 pack"
-                              : "Choose offline E5 pack"}
-                          </button>
-                          {cfg.earlyPack && (
-                            <button
-                              disabled={busy}
-                              onClick={() => set({ ...cfg, earlyPack: "" })}
-                            >
-                              Clear pack
-                            </button>
-                          )}
-                        </details>
-                      </details>
-                    )}
+                    {info?.earlyAvailable &&
+                      suggestions.controls(eligible, busy, () =>
+                        choosePath("earlyPack"),
+                      )}
                   </Section>
                 )}
                 {!direct && (
@@ -1719,7 +1691,7 @@ function App() {
               />
             </Section>
           </div>
-          <div className="settings-links">
+          <div className="settings-links" inert={busy || speech.downloading}>
             <Shortcuts />
             {!active && termsLink}
           </div>

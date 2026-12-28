@@ -12,6 +12,8 @@ mod fallback;
 mod models;
 #[cfg(early_live)]
 mod prefix;
+#[cfg(early_live)]
+mod suggestions;
 use models::*;
 mod language;
 mod session;
@@ -158,7 +160,13 @@ async fn local_styles(model: String, text: String, language: String) -> Result<V
 }
 
 #[tauri::command]
-fn start(store: State<Store>, options: Options) -> Result<String, String> {
+fn start(app: tauri::AppHandle, store: State<Store>, options: Options) -> Result<String, String> {
+    #[cfg(early_live)]
+    let installer = app.state::<suggestions::Setup>();
+    #[cfg(early_live)]
+    let _guard = installer.idle()?;
+    #[cfg(not(early_live))]
+    let _ = app;
     store.lock().unwrap().start(options)
 }
 #[tauri::command]
@@ -251,6 +259,8 @@ fn main() {
         .manage(Store::default())
         .manage(Installer::default())
         .setup(|_app| {
+            #[cfg(early_live)]
+            _app.manage(suggestions::Setup::default());
             #[cfg(debug_assertions)]
             if std::env::args().nth(1).as_deref() == Some("--synthetic-replay") {
                 if let Err(error) = probe(_app) {
@@ -264,6 +274,14 @@ fn main() {
             init,
             speech_files,
             install_speech,
+            #[cfg(early_live)]
+            suggestions::suggestion_files,
+            #[cfg(early_live)]
+            suggestions::install_suggestions,
+            #[cfg(early_live)]
+            suggestions::cancel_suggestions,
+            #[cfg(early_live)]
+            suggestions::remove_suggestions,
             cancel_speech,
             forget_speech,
             recover,

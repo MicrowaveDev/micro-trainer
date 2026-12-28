@@ -41,6 +41,19 @@ try {
               earlyAvailable: location.hash !== "#unsupported",
               demo: location.hash === "#demo",
             };
+          if (cmd === "suggestion_files")
+            return sessionStorage.suggestions || null;
+          if (cmd === "install_suggestions") {
+            args.progress.onmessage(100_000_000);
+            return new Promise((resolve, reject) => {
+              window.cancelPack = () => reject("Download cancelled");
+              window.damagePack = () => reject("Verification failed");
+              window.completePack = () =>
+                resolve((sessionStorage.suggestions = "/temporary/managed"));
+            });
+          }
+          if (cmd === "cancel_suggestions") window.cancelPack();
+          if (cmd === "remove_suggestions") delete sessionStorage.suggestions;
           if (cmd === "speech_files") {
             if (location.hash === "#damaged")
               throw "Speech files missing or damaged. Download again.";
@@ -1229,6 +1242,7 @@ try {
     "recover",
     "load",
     "load",
+    "suggestion_files",
   ]);
   await page.evaluate(() => {
     localStorage.clear();

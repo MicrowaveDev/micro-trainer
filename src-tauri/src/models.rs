@@ -135,18 +135,18 @@ fn installed(root: &Path, assets: &[Asset; 2]) -> Result<Option<Pair>, String> {
 }
 #[derive(Default)]
 pub struct Installer {
-    busy: Mutex<bool>,
-    cancel: AtomicBool,
+    pub(crate) busy: Mutex<bool>,
+    pub(crate) cancel: AtomicBool,
 }
 impl Installer {
-    fn check(&self) -> Result<(), String> {
+    pub(crate) fn check(&self) -> Result<(), String> {
         if self.cancel.load(SeqCst) {
             Err(CANCEL.into())
         } else {
             Ok(())
         }
     }
-    async fn interruptible<T>(
+    pub(crate) async fn interruptible<T>(
         &self,
         f: impl std::future::Future<Output = reqwest::Result<T>>,
     ) -> Result<T, String> {

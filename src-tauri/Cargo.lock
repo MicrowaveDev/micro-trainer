@@ -2432,6 +2432,7 @@ dependencies = [
 name = "micro-trainer"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "hound",
  "mt-archive",
  "mt-audio",
