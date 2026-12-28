@@ -320,3 +320,7 @@
 #suggestion-setup details:not([open]) svg {
   transform: none;
 }
+
+.speech-controls {
+  display: contents;
+}

@@ -161,7 +161,9 @@ fn stage(root: &Path) -> Result<TempDir> {
     if !directory(root) {
         return Err(INVALID.into());
     }
+    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
         .prefix("pack-")
         .rand_bytes(6)
         .tempdir_in(root)
@@ -170,27 +172,46 @@ fn stage(root: &Path) -> Result<TempDir> {
     Ok(dir)
 }
 // Never recursively remove a published folder or accept a path from the UI.
-fn retire(dir: &Path) -> Result<()> {
+const INCOMPLETE: &str = "Removal incomplete. Check permissions and retry.";
+fn retire(
+    dir: &Path,
+    pointer: Option<&Path>,
+    unlink: impl Fn(&Path) -> std::io::Result<()>,
+) -> Result<()> {
     check_dirs(dir)?;
     for spec in &FILES {
         let path = dir.join(spec.name);
-        if path.exists() {
-            regular(&path)?;
-            fs::remove_file(path).map_err(|_| SAVE)?;
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Ok(m) if m.is_file() => unlink(&path).map_err(|_| INCOMPLETE)?,
+            _ => return Err(INCOMPLETE.into()),
         }
     }
-    fs::remove_file(dir.join(".managed")).map_err(|_| SAVE)?;
+    // Leave both ownership markers in place until every payload is gone.
+    if let Some(path) = pointer {
+        unlink(path).map_err(|_| INCOMPLETE)?;
+    }
+    // Only empty directories and installer metadata may remain.
+    let _ = fs::remove_file(dir.join(".managed"));
     for sub in ["e5/onnx", "e5", ""] {
         let _ = fs::remove_dir(dir.join(sub));
     }
     Ok(())
 }
-fn remove(root: &Path) -> Result<()> {
-    if let Some(dir) = active(root)? {
-        fs::remove_file(root.join("active")).map_err(|_| SAVE)?;
-        retire(&dir)?;
+// false requests a second, explicit choice to forget an unverifiable pointer.
+fn remove(root: &Path, detach: bool) -> Result<bool> {
+    if !directory(root) {
+        return Err(INCOMPLETE.into());
     }
-    Ok(())
+    let pointer = root.join("active");
+    match active(root) {
+        Ok(Some(dir)) if !detach => retire(&dir, Some(&pointer), |p| fs::remove_file(p))?,
+        Ok(Some(_)) => return Err("Selection changed. Review the files again.".into()),
+        Ok(None) => (),
+        Err(_) if detach => fs::remove_file(pointer).map_err(|_| INCOMPLETE)?,
+        Err(_) => return Ok(false),
+    }
+    Ok(true)
 }
 
 #[derive(Default, Clone)]
@@ -232,7 +253,7 @@ impl Setup {
         pointer.persist(root.join("active")).map_err(|_| SAVE)?;
         let path = dir.keep();
         if let Some(old) = old {
-            let _ = retire(&old);
+            let _ = retire(&old, None, |p| fs::remove_file(p));
         }
         Ok(path)
     }
@@ -345,15 +366,16 @@ pub fn cancel_suggestions(setup: State<Setup>) {
 }
 #[tauri::command]
 pub fn remove_suggestions(
+    detach: bool,
     app: tauri::AppHandle,
     store: State<Store>,
     setup: State<Setup>,
-) -> Result<()> {
+) -> Result<bool> {
     let _guard = setup.idle()?;
     if store.lock().unwrap().busy() {
         return Err("Stop the session first.".into());
     }
-    remove(&folder(&app)?)
+    remove(&folder(&app)?, detach)
 }
 
 #[cfg(test)]
@@ -399,7 +421,7 @@ mod tests {
         assert_eq!(active(root).unwrap().unwrap(), new);
         assert!(old.join("sentinel").is_file());
         assert!(!old.join("ort.dylib").exists());
-        remove(root).unwrap();
+        assert!(remove(root, false).unwrap());
         assert!(!new.exists());
         assert!(active(root).unwrap().is_none());
     }
@@ -418,10 +440,42 @@ mod tests {
             let (dir, files) = sample(root);
             setup.publish(root, dir, &files).unwrap();
             assert!(pack.join("ort.dylib").is_file());
-            remove(root).unwrap();
+            assert!(remove(root, false).unwrap());
         }
     }
 
+    #[test]
+    fn interrupted_removal_retries_and_detach_only_unlinks_pointer() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let (dir, files) = sample(root);
+        let pack = Setup::default().publish(root, dir, &files).unwrap();
+        let pointer = root.join("active");
+        assert_eq!(
+            retire(&pack, Some(&pointer), |path| {
+                if path.ends_with("tokenizer.json") {
+                    return Err(std::io::ErrorKind::PermissionDenied.into());
+                }
+                fs::remove_file(path)
+            })
+            .unwrap_err(),
+            INCOMPLETE
+        );
+        assert!(!pack.join("ort.dylib").exists());
+        assert_eq!(active(root).unwrap().unwrap(), pack);
+        assert!(remove(root, false).unwrap());
+        assert!(!pack.exists());
+        let sentinel = root.join("sentinel");
+        fs::write(&sentinel, "keep").unwrap();
+        symlink(&sentinel, &pointer).unwrap();
+        assert!(!remove(root, false).unwrap());
+        assert!(remove(root, true).unwrap());
+        assert_eq!(fs::read_to_string(sentinel).unwrap(), "keep");
+        fs::write(&pointer, "../unknown").unwrap();
+        assert!(!remove(root, false).unwrap());
+        assert!(remove(root, true).unwrap());
+        assert!(active(root).unwrap().is_none());
+    }
     #[test]
     fn no_links_or_untrusted_archive() {
         let temp = tempfile::tempdir().unwrap();
@@ -442,7 +496,7 @@ mod tests {
             fs::rename(&path, &outside).unwrap();
             symlink(&outside, &path).unwrap();
             assert!(active(root).is_err());
-            assert!(remove(root).is_err());
+            assert!(!remove(root, false).unwrap());
             assert!(outside.exists());
             fs::remove_file(path.clone()).unwrap();
             fs::rename(&outside, path).unwrap();
@@ -469,7 +523,7 @@ mod tests {
         let installed = setup.publish(root.path(), dir, &FILES).unwrap();
         assert_eq!(active(root.path()).unwrap().unwrap(), installed);
         verify(&installed, &FILES, &Installer::default()).unwrap();
-        remove(root.path()).unwrap();
+        assert!(remove(root.path(), false).unwrap());
         assert!(!installed.exists());
     }
 }

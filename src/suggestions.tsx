@@ -12,6 +12,7 @@ export function useSuggestions(restore: boolean) {
   const [removing, remove] = useState(false);
   const [checking, check] = useState(false);
   const [expanded, expand] = useState(false);
+  const [detach, confirmDetach] = useState(false);
   const requested = useRef(false);
   const downloading = progress !== undefined;
   const busy = downloading || removing;
@@ -30,6 +31,7 @@ export function useSuggestions(restore: boolean) {
 
   async function install() {
     report("");
+    expand(true);
     update(0);
     const channel = new Channel<number>();
     channel.onmessage = update;
@@ -39,29 +41,72 @@ export function useSuggestions(restore: boolean) {
       });
       mark(path);
       select("");
+      confirmDetach(false);
       damagedFiles(false);
     } catch (e) {
       report(String(e));
     } finally {
       channel.onmessage = () => {};
       update(undefined);
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLButtonElement>("#suggestion-setup button")
+          ?.focus(),
+      );
     }
   }
   async function clear() {
     remove(true);
     try {
-      await invoke("remove_suggestions");
+      const removed = await invoke<boolean>("remove_suggestions", { detach });
+      if (!removed) {
+        mark("");
+        damagedFiles(true);
+        confirmDetach(true);
+        report(
+          "Cannot verify ownership. Forgetting this setup leaves the files untouched.",
+        );
+        return;
+      }
+      confirmDetach(false);
       if (manual === installed) select("");
       mark("");
       damagedFiles(false);
       report("");
     } catch (e) {
+      mark("");
+      damagedFiles(true);
       report(String(e));
     } finally {
       remove(false);
     }
   }
+  function removal(locked: boolean) {
+    return (
+      (installed || damaged) && (
+        <button disabled={locked || busy} onClick={clear}>
+          {removing
+            ? "Removing…"
+            : detach
+              ? "Forget suggestion setup"
+              : "Remove suggestion files"}
+        </button>
+      )
+    );
+  }
   return {
+    management(locked: boolean) {
+      if (!installed && !damaged) return null;
+      return (
+        <div className="pack-options">
+          <small>
+            Live suggestions · {damaged ? "Check files" : "Downloaded"}
+          </small>
+          {message && <small role="alert">{message}</small>}
+          {removal(locked)}
+        </div>
+      );
+    },
     path: manual || installed,
     busy,
     select,
@@ -82,6 +127,7 @@ export function useSuggestions(restore: boolean) {
                   : Math.floor((progress! * 100) / total) + "% downloaded"}
               </small>
               <button
+                autoFocus
                 onClick={() =>
                   invoke("cancel_suggestions").catch((e) => report(String(e)))
                 }
@@ -109,14 +155,14 @@ export function useSuggestions(restore: boolean) {
           <div className="pack-options">
             {checking && <small role="status">Checking local files…</small>}
             {message && <small role="alert">{message}</small>}
-            {installed && (
+            {(installed || manual) && (
               <small>
                 {manual
-                  ? "Using your folder instead of the download."
+                  ? "Local folder selected · Checked at Start"
                   : "Downloaded · Checked again at Start"}
               </small>
             )}
-            {eligible && !checking && (!installed || message) && (
+            {eligible && !checking && !manual && (!installed || message) && (
               <>
                 <small>
                   215.4 MB · E5 from Hugging Face and ONNX Runtime from npm.
@@ -131,11 +177,7 @@ export function useSuggestions(restore: boolean) {
                 </button>
               </>
             )}
-            {(installed || damaged) && (
-              <button disabled={locked || busy} onClick={clear}>
-                {removing ? "Removing…" : "Remove downloaded files"}
-              </button>
-            )}
+            {removal(locked)}
             {(eligible || manual) && (
               <details
                 className="models"
@@ -153,6 +195,9 @@ export function useSuggestions(restore: boolean) {
                     tokenizer.
                   </small>
                   {manual && <small>{manual}</small>}
+                  {manual && installed && (
+                    <small>Clear the folder to use the download again.</small>
+                  )}
                   <button
                     id="early-pack"
                     disabled={locked || busy}

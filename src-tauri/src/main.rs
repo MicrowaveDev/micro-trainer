@@ -110,9 +110,17 @@ fn local_library(data: &str) -> Result<Library, String> {
 fn validate_local_cards_before_replacing() {
     let card = r#"{"documentKey":"guide","blockKey":"1","question":"Why?","answer":"Because","tags":["practice"]}"#;
     let valid = format!("[{card}]");
-    assert_eq!(local_library(&valid).unwrap().cards[0].tags[0], "practice");
+    let store = Store::default();
+    commit_library(&store, local_library(&valid)).unwrap();
     for invalid in ["[]", "bad", &format!("[{card},{card}]")] {
-        assert!(local_library(invalid).is_err());
+        assert!(commit_library(&store, local_library(invalid)).is_err());
+        let hub = store.lock().unwrap();
+        let cards = &hub.library.as_ref().unwrap().cards;
+        assert_eq!(cards[0].tags[0], "practice");
+        assert_eq!(
+            mt_memora_client::local_search("Why?", "practice", cards)[0].answer,
+            "Because"
+        );
     }
 }
 
@@ -143,7 +151,12 @@ async fn load(
         })
     })
     .await
-    .map_err(|_| "Loading failed")??;
+    .map_err(|_| "Loading failed")?;
+    commit_library(&store, lib)
+}
+
+fn commit_library(store: &Store, result: Result<Library, String>) -> Result<Vec<Card>, String> {
+    let lib = result?;
     let cards = (*lib.cards).clone();
     let mut hub = store.lock().unwrap();
     if hub.busy() {

@@ -252,7 +252,10 @@ function App() {
         ? []
         : remote;
   const suggestions = useSuggestions(
-    !!info?.earlyAvailable && cfg.provider === "import" && !!cards && !active,
+    !!info?.earlyAvailable &&
+      !active &&
+      ((settings && open === "speech") ||
+        (cfg.provider === "import" && !!cards)),
   );
   const busy = waiting || suggestions.busy;
   const turns = s.turns.filter((t) => t.result !== "Skipped"),
@@ -951,7 +954,7 @@ function App() {
     <small role="status">
       {libraryState === "loading"
         ? "Loading library…"
-        : libraryState === "error"
+        : libraryState === "error" && !cards
           ? "Could not load library"
           : cards
             ? cards.length + " cards"
@@ -1323,7 +1326,14 @@ function App() {
                   }
                 >
                   {info?.speech ? (
-                    speech.controls(cfg, choosePath)
+                    <>
+                      <div className="speech-controls" inert={suggestions.busy}>
+                        {speech.controls(cfg, choosePath)}
+                      </div>
+                      {!(localSpeech && cards) &&
+                        !speech.downloading &&
+                        suggestions.management(busy || speech.checking)}
+                    </>
                   ) : (
                     <p>Speech recognition requires a build with Whisper.</p>
                   )}
