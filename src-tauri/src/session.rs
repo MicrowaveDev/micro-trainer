@@ -317,13 +317,10 @@ struct Decoder {
 fn decoder(
     mut model: Speech,
     tx: Sender<Command>,
-    #[cfg(early_live)] live: Option<&mut crate::early::Live>,
-    #[cfg(early_live)] prefix_model: Option<Speech>,
+    #[cfg(early_live)] mut prefixes: Option<
+        crate::call_feed::CallFeed<impl crate::call_feed::Source<Model = Speech> + Send + 'static>,
+    >,
 ) -> Decoder {
-    #[cfg(early_live)]
-    let mut prefixes = prefix_model
-        .zip(live)
-        .map(|(speech, live)| crate::prefix::worker(speech, tx.clone(), live));
     let (call, c) = mpsc::sync_channel::<Frame>(240);
     let (mic, m) = mpsc::sync_channel::<Frame>(160);
     let (end, done) = mpsc::channel();
@@ -344,8 +341,10 @@ fn decoder(
             let out = model.push(name(f.channel), f.at_ms, &f.samples);
             #[cfg(early_live)]
             if out.is_ok() && f.channel == Channel::Call {
-                if let Some(schedule) = prefixes.as_mut() {
-                    schedule(&model)
+                if let Some(feed) = prefixes.as_mut() {
+                    if feed.push(&model, f.at_ms, &f.samples).is_err() {
+                        let _ = tx.send(Command::PrefixFailed);
+                    }
                 }
             }
             let failed = out.is_err();
@@ -358,7 +357,11 @@ fn decoder(
         }
         let _ = tx.send(Command::Speech(model.finish()));
         #[cfg(early_live)]
-        drop(prefixes);
+        if let Some(feed) = prefixes {
+            if feed.finish().is_err() {
+                let _ = tx.send(Command::PrefixFailed);
+            }
+        }
         let _ = end.send(());
     });
     Decoder { call, mic, done }
@@ -487,9 +490,9 @@ impl Job {
                 main,
                 self.tx.clone(),
                 #[cfg(early_live)]
-                self.early.as_mut(),
-                #[cfg(early_live)]
-                prefix,
+                prefix
+                    .zip(self.early.as_mut())
+                    .map(|(speech, live)| crate::prefix::worker(speech, self.tx.clone(), live)),
             ))
         } else {
             None
@@ -758,6 +761,10 @@ impl Job {
         levels[i] = levels[i].max(peak as f32 / 32768.);
         if let Some(d) = decoder {
             if (if i == 0 { &d.call } else { &d.mic }).try_send(f).is_err() {
+                #[cfg(early_live)]
+                if i == 0 {
+                    self.lose_prefix();
+                }
                 self.reason = Some("Transcription backlog or model failure".into())
             }
         }
@@ -1447,6 +1454,67 @@ mod tests {
         let s = wait(&h, "Saved");
         assert_eq!(s["turns"][0]["cards"][0]["blockKey"], "b0");
     }
+    #[cfg(early_live)]
+    #[test]
+    #[ignore = "requires offline speech and the documented synthetic WAV"]
+    fn continuous_overload_leaves_both_whisper_tracks_running() {
+        use crate::call_feed::{CallFeed, Source};
+        struct Stream(SyncSender<Vec<i16>>);
+        impl Source for Stream {
+            type Model = Speech;
+            fn push(&mut self, _: &Speech, pcm: &[i16]) -> Result<(), ()> {
+                self.0.try_send(pcm.to_vec()).map_err(|_| ())
+            }
+        }
+        let speech = PathBuf::from(std::env::var("MT_SPEECH_PACK").unwrap());
+        let model = Speech::load(
+            speech.join("ggml-base.bin").to_str().unwrap(),
+            speech.join("ggml-silero-v6.2.0.bin").to_str().unwrap(),
+        )
+        .unwrap();
+        let audio = wav(PathBuf::from(std::env::var("MT_SYNTH").unwrap()).join("Call.wav"))
+            .unwrap()
+            .into_samples::<i16>()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let (send, stalled) = mpsc::sync_channel(1);
+        let (tx, rx) = mpsc::channel();
+        let feed = CallFeed::new(Stream(send), Arc::new(AtomicBool::new(true)));
+        let Decoder { call, mic, done } = decoder(model, tx, Some(feed));
+        // Feed the same synthetic speech to both tracks. Never drain the optional queue.
+        thread::spawn(move || {
+            for (i, samples) in audio.chunks(640).enumerate() {
+                for (channel, input) in [(Channel::Call, &call), (Channel::Mic, &mic)] {
+                    input
+                        .send(Frame {
+                            channel,
+                            at_ms: i as u64 * 40,
+                            samples: samples.to_vec(),
+                            gap: false,
+                        })
+                        .unwrap();
+                }
+            }
+        });
+        done.recv_timeout(Duration::from_secs(30)).unwrap();
+        let mut failures = 0;
+        let mut finals = vec![];
+        for cmd in rx.try_iter() {
+            match cmd {
+                Command::PrefixFailed => failures += 1,
+                Command::Speech(out) => finals.extend(out.unwrap()),
+                _ => panic!("Unexpected decoder event"),
+            }
+        }
+        assert_eq!(failures, 1);
+        assert_eq!(stalled.try_iter().count(), 1);
+        for channel in ["Call", "Mic"] {
+            assert!(finals
+                .iter()
+                .any(|t| t.channel == channel && !t.text.is_empty()));
+        }
+    }
+
     #[cfg(early_live)]
     #[test]
     #[ignore = "requires offline packs and the documented synthetic WAV"]

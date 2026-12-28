@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(any(early_live, test))]
+mod call_feed;
 #[cfg(debug_assertions)]
 mod context;
 mod display;

@@ -22,7 +22,9 @@ Automatic suggestions during speech use policy P, called Early in the experiment
 
 Only the current prefix must contain a question or request. A neutral opening can establish stability for the next revision without triggering a card. A final utterance uses its own request flag and leader eligibility. It neither consumes nor replaces the stored prefix.
 
-A second Whisper context handles Call prefixes without a backlog. E5 allows one active search and one queued search. While busy, the scheduler can skip snapshots and defer the newest final until space opens. New text cancels the pending decision. A final utterance closes the segment to late prefixes.
+[CallFeed](../src-tauri/src/call_feed.rs) passes ordered Call audio to a replaceable preliminary source. A streaming source must report gaps, overflow or disconnection and stop receiving samples after failure. The default source uses a second Whisper context without a backlog. It can skip a busy snapshot because the primary recognizer already received the audio. The [TinyASR comparison](early-tinyasr.md) remains an offline experiment. No alternative runtime or model ships with this feature.
+
+E5 allows one active search and one queued search. While busy, the scheduler can skip snapshots and defer the newest final until space opens. New text cancels the pending decision. A final utterance closes the segment to late prefixes.
 
 If the current search fails, disconnects, times out or makes no progress for two seconds, the app clears the automatic selection and uses local text search for completed questions. It retries only the current eligible final once. New input cannot extend the stall deadline. Completion of a superseded request counts as progress without publishing it. The change never enables a service or sends a question elsewhere. A failed prefix recognizer alone leaves E5 available for finals. Neither optional failure makes a complete recording partial.
 
@@ -58,10 +60,10 @@ cargo test --locked --offline --manifest-path crates/transcription/Cargo.toml --
 for feature in whisper-cpu whisper; do
   cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --features "$feature"
   cargo build --locked --offline --release --manifest-path src-tauri/Cargo.toml --features "$feature,custom-protocol"
-  for test in session::tests::early_wav session::tests::automatic_wav_downgrade e5::offline_rank; do
+  for test in session::tests::early_wav session::tests::automatic_wav_downgrade session::tests::continuous_overload_leaves_both_whisper_tracks_running e5::offline_rank; do
     cargo test --locked --offline --release --manifest-path src-tauri/Cargo.toml --features "$feature,custom-protocol" "$test" -- --ignored --exact --nocapture
   done
 done
 ```
 
-The downgrade test uses the full synthetic question on the first card and checks missing-pack recovery and simulated prefix loss with real recognition and byte-identical tracks. The original synthetic test checks prefix delivery, a simulated display acknowledgement, saved WAV and final text, canceled preparation and restart. GPU weight placement and native window visibility require separate checks.
+The overload test sends the same synthetic speech to Call and Mic, stalls a bounded preliminary queue and checks that both Whisper finals survive. The downgrade test uses the full synthetic question on the first card and checks missing-pack recovery and simulated prefix loss with real recognition and byte-identical tracks. The original synthetic test checks prefix delivery, a simulated display acknowledgement, saved WAV and final text, canceled preparation and restart. GPU weight placement and native window visibility require separate checks.
