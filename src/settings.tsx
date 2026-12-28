@@ -5,6 +5,7 @@ const groups = {
   speech: ["Speech recognition", "audio"],
   audio: ["Question input", "microphone"],
   library: ["Answer source", "book"],
+  suggestions: ["Live suggestions", "audio"],
   assistance: ["AI assistance", "chat"],
   appearance: ["Appearance", "display"],
 } as const;

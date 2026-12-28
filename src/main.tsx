@@ -956,29 +956,29 @@ function App() {
   const source = providers[cfg.provider as keyof typeof providers];
   const spoken = ["device", "replay"].includes(cfg.mode);
   const localSpeech = spoken && cfg.provider === "import";
-  const timingReason = !info?.earlyAvailable
-    ? "During speech requires Whisper on Apple silicon."
-    : cfg.timing === "afterSpeech"
-      ? ""
-      : cfg.language === "ru"
-        ? "Choose English or Auto for suggestions during speech."
-        : gpt || translation || styleEnabled || cfg.translator
-          ? "AI assistance uses completed questions."
-          : noSpeech || !cfg.silero.trim()
-            ? "Set up speech recognition first."
+  const manualInput = noSpeech || !cfg.silero.trim();
+  const timingReason = manualInput
+    ? "Set up speech recognition to detect questions."
+    : !info?.earlyAvailable
+      ? "During speech requires Whisper on Apple silicon."
+      : cfg.timing === "afterSpeech"
+        ? ""
+        : cfg.language === "ru"
+          ? "Choose English or Auto for suggestions during speech."
+          : gpt || translation || styleEnabled || cfg.translator
+            ? "AI assistance uses completed questions."
             : (cards?.filter(
                   (c) =>
                     c.answer.trim() && (!cfg.tag || c.tags.includes(cfg.tag)),
                 ).length ?? 0) < 2
               ? "Include two answered cards in this topic."
-              : !cfg.earlyPack
-                ? "Choose an offline E5 pack for suggestions during speech."
-                : "";
-  const canSuggest = localSpeech && cfg.timing === "automatic" && !timingReason;
+              : "";
+  const eligible =
+    localSpeech && !!cards && cfg.timing === "automatic" && !timingReason;
+  const canSuggest = eligible && !!cfg.earlyPack;
   const timingSummary = canSuggest
-    ? "Answers can appear during English speech if the pack passes checks."
-    : "Answers appear after speech." +
-      (localSpeech && timingReason ? " " + timingReason : "");
+    ? "Answers may appear during English speech if checks pass at Start."
+    : "Answers appear after speech.";
   const missingSilero =
     !typed && !noSpeech && cfg.mode !== "demo" && !cfg.silero.trim();
   function pendingSetup():
@@ -1476,61 +1476,6 @@ function App() {
                           ])}
                         </code>
                       </details>
-                      {cards && localSpeech && (
-                        <>
-                          {info?.earlyAvailable && (
-                            <>
-                              <small>Answer timing</small>
-                              <Picker
-                                label="Answer timing"
-                                icon="audio"
-                                disabled={busy}
-                                value={cfg.timing}
-                                items={choices({
-                                  automatic: "Automatic",
-                                  afterSpeech: "After speech",
-                                })}
-                                onChange={(timing) => set({ ...cfg, timing })}
-                              />
-                            </>
-                          )}
-                          <small role="status">
-                            {!cards
-                              ? "Import a library to check answer timing."
-                              : noSpeech
-                                ? "Type questions while recording. Set up speech for automatic input."
-                                : timingSummary}
-                          </small>
-                          {info?.earlyAvailable &&
-                            cfg.timing === "automatic" && (
-                              <>
-                                <button
-                                  id="early-pack"
-                                  disabled={busy}
-                                  onClick={() => choosePath("earlyPack")}
-                                >
-                                  {cfg.earlyPack
-                                    ? "Change offline E5 pack"
-                                    : "Choose offline E5 pack"}
-                                </button>
-                                <small style={{ overflowWrap: "anywhere" }}>
-                                  {cfg.earlyPack ||
-                                    "Optional · Select a trusted folder with ort.dylib and e5."}
-                                </small>
-                                {cfg.earlyPack && (
-                                  <button
-                                    disabled={busy}
-                                    onClick={() =>
-                                      set({ ...cfg, earlyPack: "" })
-                                    }
-                                  >
-                                    Clear pack
-                                  </button>
-                                )}
-                              </>
-                            )}
-                        </>
-                      )}
                     </>
                   )}
                   {memora && (
@@ -1582,6 +1527,79 @@ function App() {
                     cfg.provider !== "import" &&
                     libraryStatus}
                 </Section>
+                {localSpeech && cards && (
+                  <Section
+                    {...groupProps}
+                    name="suggestions"
+                    status={
+                      manualInput
+                        ? "Manual entry"
+                        : canSuggest
+                          ? "Automatic"
+                          : "After speech"
+                    }
+                  >
+                    {info?.earlyAvailable && (
+                      <div className="line">
+                        Timing
+                        <Picker
+                          label="Answer timing"
+                          icon="audio"
+                          disabled={busy}
+                          value={cfg.timing}
+                          items={choices({
+                            automatic: "Automatic",
+                            afterSpeech: "After speech",
+                          })}
+                          onChange={(timing) => set({ ...cfg, timing })}
+                        />
+                      </div>
+                    )}
+                    <small role="status">
+                      {manualInput
+                        ? "Type questions while recording. "
+                        : timingSummary + " "}
+                      {timingReason}
+                    </small>
+                    {(eligible || cfg.earlyPack) && (
+                      <details className="models">
+                        <summary>
+                          During speech setup <Icon name="down" />
+                        </summary>
+                        <small>
+                          Optional for English speech. Use only a trusted
+                          runtime.
+                        </small>
+                        <details className="models">
+                          <summary>
+                            Advanced <Icon name="down" />
+                          </summary>
+                          <small style={{ overflowWrap: "anywhere" }}>
+                            {cfg.earlyPack ||
+                              "Select a folder with ort.dylib and the e5 model and tokenizer."}
+                          </small>
+                          <button
+                            id="early-pack"
+                            disabled={busy}
+                            onClick={() => choosePath("earlyPack")}
+                          >
+                            {cfg.earlyPack
+                              ? "Change offline E5 pack"
+                              : "Choose offline E5 pack"}
+                          </button>
+                          {cfg.earlyPack && (
+                            <button
+                              disabled={busy}
+                              onClick={() => set({ ...cfg, earlyPack: "" })}
+                            >
+                              Clear pack
+                            </button>
+                          )}
+                        </details>
+                      </details>
+                    )}
+                  </Section>
+                )}
                 {!direct && (
                   <Section
                     {...groupProps}

@@ -1873,19 +1873,25 @@ try {
   );
   await upload(readFileSync("contracts/cards.json"));
   await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
-  assert.match(await button("Answer timing").innerText(), /Automatic/);
-  await button("Replace").waitFor();
-  await button("Answer timing").focus();
-  await page.keyboard.press("Enter");
-  await page.getByRole("dialog").waitFor();
-  await page.keyboard.press("Escape");
-  await page.getByRole("dialog").waitFor({ state: "hidden" });
   const replacement = page.waitForEvent("filechooser");
   await button("Replace").click();
   await (await replacement).setFiles([]);
   await page.getByText("52 cards", { exact: true }).waitFor();
   await page.mouse.move(0, 0);
   await matrix("import-cards");
+  await expand("suggestions");
+  assert.match(await button("Answer timing").innerText(), /Automatic/);
+
+  await button("Answer timing").focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  const advancedPack = async () => {
+    await page.locator("#suggestions").getByText("During speech setup").click();
+    await page.locator("#suggestions").getByText("Advanced").click();
+  };
+  await advancedPack();
   await selectPath("Choose offline E5 pack", null, true);
   await selectPath("Choose offline E5 pack", "/mock/runtime", true);
   await selectPath("Change offline E5 pack", null, true);
@@ -1900,13 +1906,13 @@ try {
   });
   await translateToggle.click();
   await page.getByLabel("Local translation model").fill("mock-model");
-  await expand("library");
+  await expand("suggestions");
   await page
-    .locator("#library")
+    .locator("#suggestions")
     .getByText(/AI assistance uses completed/)
     .waitFor();
   await choose("Answer timing", "After speech");
-  assert.equal(await button("Change offline E5 pack").count(), 0);
+  await button("Clear pack").waitFor();
   await choose("Answer timing", "Automatic");
   await expand("assistance");
   assert.equal(
@@ -1919,7 +1925,7 @@ try {
   );
   await gpt.click();
   await translateToggle.click();
-  await expand("library");
+  await expand("suggestions");
   await page.getByText(/\/mock\/runtime/).waitFor();
   await page.setViewportSize({ width: 360, height: 460 });
   await button("Done").click();
@@ -1932,7 +1938,7 @@ try {
   assert.match(await page.getByTestId("timing").innerText(), /during English/);
   await matrix("automatic-ready");
   await button("Settings").click();
-  await expand("library");
+  await expand("suggestions");
   await choose("Answer timing", "After speech");
   await button("Done").click();
   await toggle.click();
@@ -1950,8 +1956,10 @@ try {
   await choose("Library source", "Local JSON");
   await upload(readFileSync("contracts/cards.json"));
   await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
+  await expand("suggestions");
   assert.match(await button("Answer timing").innerText(), /after speech/i);
   await choose("Answer timing", "Automatic");
+  await advancedPack();
   await page.getByText(/\/mock\/runtime/).waitFor();
   assert(
     !(await page.evaluate(() =>
@@ -2164,12 +2172,14 @@ try {
   await choose("Library source", "Local JSON");
   await upload(readFileSync("contracts/cards.json"));
   await button("Replace").waitFor();
+  await expand("suggestions");
+  await page.getByText(/Apple silicon/).waitFor();
   assert.equal(await button("Answer timing").count(), 0);
   assert.equal(await button("Choose offline E5 pack").count(), 0);
   await button("Done").click();
   await page
     .getByTestId("timing")
-    .filter({ hasText: "Apple silicon" })
+    .filter({ hasText: "after speech" })
     .waitFor();
   await toggle.click();
   await page.getByLabel("Recording").waitFor();
