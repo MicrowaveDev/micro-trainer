@@ -2095,6 +2095,25 @@ try {
   await button("New question").click();
   await page.getByText("Question 4", { exact: true }).waitFor();
   assert.match(await backend.innerText(), /CPU/);
+  await page.evaluate(() => {
+    window.frame.turns.forEach((t) => (t.prefix = true));
+    delete window.frame.liveId;
+    window.frame.timingNotice =
+      "Answers after speech. Using local text search because E5 stopped.";
+    window.frame.sequence++;
+  });
+  await page.getByText("Listening…", { exact: true }).waitFor();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "local text search" })
+    .waitFor();
+  await page.evaluate(() => window.add(5));
+  await page.getByText("Question 5", { exact: true }).waitFor();
+  await page.waitForFunction(() =>
+    window.shown.some((d) => d.turnId === "5" && d.following === undefined),
+  );
+  assert(await toggle.isEnabled());
+  await matrix("local-recovery");
   await toggle.click();
   await button("New session").click();
   await choose("Audio input", /Demo/);

@@ -5,7 +5,7 @@ use serde_json::json;
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc,
+        mpsc,
     },
     thread,
 };
@@ -37,11 +37,16 @@ pub fn worker(
     live: &mut crate::early::Live,
 ) -> impl FnMut(&Speech) {
     let (send, receive) = mpsc::sync_channel::<Work>(0);
-    let enabled = Arc::new(AtomicBool::new(true));
+    let enabled = live.prefixes.clone();
     let running = enabled.clone();
     let errors = tx.clone();
     let handle = thread::spawn(move || {
-        for job in receive {
+        while running.load(Ordering::Acquire) {
+            let job = match receive.recv_timeout(std::time::Duration::from_millis(40)) {
+                Ok(job) => job,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            };
             job(&mut speech);
             if speech.decoder_failed() {
                 running.store(false, Ordering::Release);

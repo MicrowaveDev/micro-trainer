@@ -65,6 +65,7 @@ function matchLabel(card: Card, cards: Card[]) {
   );
 }
 type Turn = {
+  prefix?: boolean;
   suggestion?: Formulations;
   language?: string;
   translateAnswers?: boolean;
@@ -78,6 +79,7 @@ type Turn = {
 type Snapshot = {
   liveId?: string | null;
   earlyWarning?: string;
+  timingNotice?: string;
   speechBackend?: string;
   sessionId: string;
   sequence: number;
@@ -164,7 +166,13 @@ function App() {
     trialId === s.sessionId &&
     ["Preparing", "Typing"].includes(s.status);
   const cfg = trial
-    ? { ...preferences, mode: "typed", language: "en", tag: "" }
+    ? {
+        ...preferences,
+        mode: "typed",
+        provider: "fixture",
+        language: "en",
+        tag: "",
+      }
     : preferences;
   const typed = cfg.mode === "typed",
     direct = cfg.provider === "direct";
@@ -245,7 +253,7 @@ function App() {
   const turns = s.turns.filter((t) => t.result !== "Skipped"),
     last =
       s.liveId === undefined
-        ? turns.at(-1)
+        ? turns.filter((t) => t.prefix === undefined).at(-1)
         : turns.find((t) => t.turnId === s.liveId),
     current = turns.find((t) => t.turnId === held) ?? last;
   const id = current?.turnId ?? "",
@@ -587,6 +595,7 @@ function App() {
     recording,
     stopping,
     displayed,
+    s.liveId !== undefined,
     s.liveId !== undefined && !!held,
   ]);
   function chooseMatch(next: number) {
@@ -798,7 +807,7 @@ function App() {
       </main>
     );
   const memora = cfg.provider === "connected" || cfg.provider === "browse";
-  const warning = error || s.error || s.earlyWarning;
+  const warning = error || s.error || s.timingNotice || s.earlyWarning;
   const mode = typed
     ? "Text"
     : cfg.mode === "demo"
