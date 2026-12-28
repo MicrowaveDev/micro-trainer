@@ -2,7 +2,12 @@
 
 ## Offline pack
 
-On macOS arm64 with Whisper enabled, choose Call or WAV and English or Auto. In **Settings → Answer source → Local JSON**, import at least two answered cards for the selected topic. Keep **Answer timing → Automatic** and choose a trusted folder containing the three files below. Set up Whisper and Silero separately. Selecting a folder never downloads files.
+On macOS arm64 with Whisper enabled, choose Call or WAV and English or Auto. In **Settings → Answer source → Local JSON**, import at least two answered cards for the selected topic. Set up Whisper and Silero separately and disable AI assistance. Keep **Settings → Live suggestions → Automatic** and open **During speech setup**.
+
+- **Download & enable** requests 215,410,370 bytes over HTTPS. The app checks the 80,019,455-byte npm archive for `onnxruntime-node` 1.21.0 against the [lockfile SHA-512](../experiments/semantic-search/package-lock.json). It reads only the pinned Apple silicon library at its fixed location in the compressed package. It runs no scripts or native code from the package during installation. The tokenizer and quantized model come from Hugging Face, `Xenova/multilingual-e5-small` revision `761b726dd34fb83930e26aab4e9ac3899aa1fa78`.
+- The app verifies all three files in a private staging directory, then atomically switches the active reference in local app data under `suggestions`. Cancel or retry there in Settings. A failed transfer preserves the previous selection. Reopening checks installed files offline. Downloads only start on request.
+- **Advanced** accepts a trusted local folder containing the files below. This overrides the installation until **Clear pack** or restart. Choosing or clearing a manual folder never deletes its contents.
+- **Remove suggestion files** removes the managed files. When Live suggestions is hidden, open **Speech recognition** to manage an existing download. If removal is incomplete, check permissions and retry. If ownership cannot be verified, **Forget suggestion setup** discards the reference and leaves the target untouched. An abrupt exit or damaged reference can leave unreferenced files on disk.
 
 Choose **After speech** to use the usual completed-question lookup. Other platforms, Russian, other sources and enabled assistance keep their existing behavior. Changing timing preserves the pack selection and assistance settings. Start verifies the pack. If verification or indexing fails, local text search still runs on completed questions. Check the selected folder before restarting. Required speech models, recording permissions and consent remain mandatory for the operations that need them.
 
@@ -12,7 +17,7 @@ Choose **After speech** to use the usual completed-question lookup. Other platfo
 | `e5/tokenizer.json` | Multilingual E5 small tokenizer |
 | `e5/onnx/model_quantized.onnx` | Quantized E5 weights |
 
-The app supports one verified pack. From the pack directory, compare `shasum -a 256 ort.dylib e5/tokenizer.json e5/onnx/model_quantized.onnx` with the digests in [e5.rs](../src-tauri/src/e5.rs). Cards cannot specify executable paths. The app loads a separate temporary copy of the verified library and reads weights and tokenizer from memory. All sessions share a process-wide ORT environment with telemetry disabled. The index is rebuilt each session, so preparation time depends on library size and hardware.
+The app supports one verified pack. From the pack directory, compare `shasum -a 256 ort.dylib e5/tokenizer.json e5/onnx/model_quantized.onnx` with the digests in [suggestions.rs](../src-tauri/src/suggestions.rs). Cards cannot specify executable paths. The app loads a separate temporary copy of the verified library and reads weights and tokenizer from memory. All sessions share a process-wide ORT environment with telemetry disabled. The index is rebuilt each session, so preparation time depends on library size and hardware.
 
 E5 receives `passage: ` followed by the question and answer separated by a space, or `query: ` followed by the incoming utterance. Input is capped at 512 tokens. The app sums non-padding vectors and normalizes the result. It returns up to five nearest cosine matches with nonempty answers in the selected topic, preserving original indices. Selection requires a distinct runner-up and at least one shared ASCII term. Auto detects the language in Whisper. A fully Russian question may lack a shared ASCII term. Select Russian for completed-question lookup.
 
@@ -45,6 +50,8 @@ If `full` returns an error on Auto, the recognizer retries the same audio once o
 If the primary recognizer fails, recording continues with an incomplete transcript. A prefix failure during recording disables further snapshots and leaves final utterances enabled. Unresolved final decode errors produce Partial. Stop ignores late prefix failures but still accounts for final transcription errors. The stop timeout for transcription remains three seconds. A native hang, crash or process termination under memory pressure can prevent recovery.
 
 ## Offline verification
+
+For an offline installer check on Apple silicon, set `MT_ORT_ARCHIVE` to the cached raw npm tarball and `MT_E5_PACK` to the trusted pack containing the `e5` folder. Run `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --features whisper-cpu suggestions::tests::cached_install -- --ignored --exact`. It tests rejection of a modified archive, extraction, publication, offline verification and deletion in a fresh temporary store.
 
 Build the frontend first. Use populated caches, CMake and local models. Set absolute paths for MT_E5_PACK and MT_SPEECH_PACK (containing ggml-base.bin and ggml-silero-v6.2.0.bin). The example creates synthetic 16 kHz mono PCM16 Call.wav and Mic.wav in MT_SYNTH. The early_wav test expects an English cache question long enough for two matching prefixes, trailing silence and a silent Mic track of equal length. The expected card is b0 from the built-in library. Check each process exit code. Avoid concurrent builds during WAV tests.
 

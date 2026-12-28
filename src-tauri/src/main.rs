@@ -12,6 +12,8 @@ mod fallback;
 mod models;
 #[cfg(early_live)]
 mod prefix;
+#[cfg(early_live)]
+mod suggestions;
 use models::*;
 mod language;
 mod session;
@@ -84,6 +86,44 @@ fn devices() -> Result<Vec<String>, String> {
 fn pin(window: tauri::Window, on: bool) -> Result<(), String> {
     window.set_always_on_top(on).map_err(|e| e.to_string())
 }
+fn local_library(data: &str) -> Result<Library, String> {
+    let cards: Vec<Card> = serde_json::from_str(data).map_err(|_| "Invalid card JSON")?;
+    if cards.is_empty() {
+        return Err("Add at least one card".into());
+    }
+    let mut seen = std::collections::HashSet::new();
+    if cards.iter().any(|c| {
+        c.document_key.is_empty()
+            || c.block_key.is_empty()
+            || c.question.trim().is_empty()
+            || !seen.insert((&c.document_key, &c.block_key))
+    }) {
+        return Err("Missing or duplicate card keys".into());
+    }
+    Ok(Library {
+        cards: Arc::new(cards),
+        client: None,
+    })
+}
+
+#[test]
+fn validate_local_cards_before_replacing() {
+    let card = r#"{"documentKey":"guide","blockKey":"1","question":"Why?","answer":"Because","tags":["practice"]}"#;
+    let valid = format!("[{card}]");
+    let store = Store::default();
+    commit_library(&store, local_library(&valid)).unwrap();
+    for invalid in ["[]", "bad", &format!("[{card},{card}]")] {
+        assert!(commit_library(&store, local_library(invalid)).is_err());
+        let hub = store.lock().unwrap();
+        let cards = &hub.library.as_ref().unwrap().cards;
+        assert_eq!(cards[0].tags[0], "practice");
+        assert_eq!(
+            mt_memora_client::local_search("Why?", "practice", cards)[0].answer,
+            "Because"
+        );
+    }
+}
+
 #[tauri::command]
 async fn load(
     store: State<'_, Store>,
@@ -92,22 +132,16 @@ async fn load(
     token: String,
     import: Option<String>,
 ) -> Result<Vec<Card>, String> {
+    if import.is_none() {
+        let mut hub = store.lock().unwrap();
+        if hub.busy() {
+            return Err("Session active".into());
+        }
+        hub.library = None;
+    }
     let lib = tauri::async_runtime::spawn_blocking(move || -> Result<Library, String> {
         if let Some(data) = import {
-            let cards: Vec<Card> = serde_json::from_str(&data).map_err(|_| "Invalid card JSON")?;
-            let mut seen = std::collections::HashSet::new();
-            if cards.iter().any(|c| {
-                c.document_key.is_empty()
-                    || c.block_key.is_empty()
-                    || c.question.trim().is_empty()
-                    || !seen.insert((&c.document_key, &c.block_key))
-            }) {
-                return Err("Missing or duplicate card keys".into());
-            }
-            return Ok(Library {
-                cards: Arc::new(cards),
-                client: None,
-            });
+            return local_library(&data);
         }
         let client = Client::login(&origin, &password, &token).map_err(|e| e.to_string())?;
         let cards = client.library().map_err(|e| e.to_string())?;
@@ -117,7 +151,12 @@ async fn load(
         })
     })
     .await
-    .map_err(|_| "Loading failed")??;
+    .map_err(|_| "Loading failed")?;
+    commit_library(&store, lib)
+}
+
+fn commit_library(store: &Store, result: Result<Library, String>) -> Result<Vec<Card>, String> {
+    let lib = result?;
     let cards = (*lib.cards).clone();
     let mut hub = store.lock().unwrap();
     if hub.busy() {
@@ -134,7 +173,13 @@ async fn local_styles(model: String, text: String, language: String) -> Result<V
 }
 
 #[tauri::command]
-fn start(store: State<Store>, options: Options) -> Result<String, String> {
+fn start(app: tauri::AppHandle, store: State<Store>, options: Options) -> Result<String, String> {
+    #[cfg(early_live)]
+    let installer = app.state::<suggestions::Setup>();
+    #[cfg(early_live)]
+    let _guard = installer.idle()?;
+    #[cfg(not(early_live))]
+    let _ = app;
     store.lock().unwrap().start(options)
 }
 #[tauri::command]
@@ -227,6 +272,8 @@ fn main() {
         .manage(Store::default())
         .manage(Installer::default())
         .setup(|_app| {
+            #[cfg(early_live)]
+            _app.manage(suggestions::Setup::default());
             #[cfg(debug_assertions)]
             if std::env::args().nth(1).as_deref() == Some("--synthetic-replay") {
                 if let Err(error) = probe(_app) {
@@ -240,6 +287,14 @@ fn main() {
             init,
             speech_files,
             install_speech,
+            #[cfg(early_live)]
+            suggestions::suggestion_files,
+            #[cfg(early_live)]
+            suggestions::install_suggestions,
+            #[cfg(early_live)]
+            suggestions::cancel_suggestions,
+            #[cfg(early_live)]
+            suggestions::remove_suggestions,
             cancel_speech,
             forget_speech,
             recover,

@@ -306,3 +306,21 @@
 #speech [role="alert"] {
   padding: 0;
 }
+#suggestions {
+  padding-inline: 0;
+}
+.pack-options {
+  display: grid;
+  gap: 7px;
+  overflow-wrap: anywhere;
+}
+#suggestion-setup summary {
+  padding-inline: 0;
+}
+#suggestion-setup details:not([open]) svg {
+  transform: none;
+}
+
+.speech-controls {
+  display: contents;
+}

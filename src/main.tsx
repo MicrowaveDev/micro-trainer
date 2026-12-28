@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
+import { useSuggestions } from "./suggestions";
 import { useSpeech } from "./speech";
 import "./style.css";
 import "./settings.css";
@@ -144,7 +145,6 @@ function App() {
       mode: "device",
       provider: "fixture",
       timing: "automatic",
-      earlyPack: "",
       model: "",
       silero: "",
       replay: "",
@@ -160,7 +160,7 @@ function App() {
   const [s, update] = useState(empty),
     [error, fail] = useState(""),
     [settings, toggle] = useState(false),
-    [busy, wait] = useState(false);
+    [waiting, wait] = useState(false);
   const trial =
     !!trialId &&
     trialId === s.sessionId &&
@@ -251,6 +251,13 @@ function App() {
       : direct || cfg.provider === "off"
         ? []
         : remote;
+  const suggestions = useSuggestions(
+    !!info?.earlyAvailable &&
+      !active &&
+      ((settings && open === "speech") ||
+        (cfg.provider === "import" && !!cards)),
+  );
+  const busy = waiting || suggestions.busy;
   const turns = s.turns.filter((t) => t.result !== "Skipped"),
     last =
       s.liveId === undefined
@@ -622,6 +629,7 @@ function App() {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
+        busy ||
         e.defaultPrevented ||
         e.isComposing ||
         document.querySelector("dialog[open]")
@@ -695,7 +703,7 @@ function App() {
           ...cfg,
           timing: trial ? "afterSpeech" : cfg.timing,
           assistance: !trial && (translation || styleEnabled),
-          earlyPack: !trial && canSuggest ? cfg.earlyPack : "",
+          earlyPack: !trial && canSuggest ? suggestions.path : "",
           mode,
           ...(textOnly ? { root: "", replay: "" } : {}),
           consent: !trial && mode === "device",
@@ -741,10 +749,15 @@ function App() {
     }
   }
   async function load(file: File | null) {
+    if (busy || active || !!file !== (cfg.provider === "import")) return;
     const values = new FormData(auth.current ?? undefined);
     wait(true);
     fail("");
-    loaded(undefined);
+    if (!file) {
+      loaded(undefined);
+      set((c) => ({ ...c, tag: "" }));
+      search("");
+    }
     setLibraryState("loading");
     try {
       const library = await invoke<Card[]>("load", {
@@ -758,7 +771,16 @@ function App() {
       set((c) => ({ ...c, tag: restoredTag(library) }));
     } catch (e) {
       setLibraryState("error");
-      report(e);
+      if (file)
+        fail(
+          (cards
+            ? "Replacement failed. Current cards kept. "
+            : "Import failed. ") +
+            (e instanceof DOMException
+              ? "Could not read the file."
+              : String(e)),
+        );
+      else report(e);
     } finally {
       wait(false);
       auth.current?.reset();
@@ -830,7 +852,8 @@ function App() {
     changeKey("");
   }
   function changeProvider(provider: string) {
-    if (provider === cfg.provider) return;
+    if (busy || provider === cfg.provider) return;
+    fail("");
     set({ ...cfg, provider, tag: "" });
     loaded(undefined);
     setLibraryState("idle");
@@ -847,7 +870,8 @@ function App() {
         folder: key === "root" || key === "replay" || key === "earlyPack",
       });
       if (!path) return;
-      set((c) => ({ ...c, [key]: path }));
+      if (key === "earlyPack") suggestions.select(path);
+      else set((c) => ({ ...c, [key]: path }));
       if (key === "root") await recovery(path);
     } catch (e) {
       report(e);
@@ -863,19 +887,22 @@ function App() {
         : cfg.provider === "browse"
           ? "Browse"
           : "Memora";
-  const librarySummary = direct
-    ? "Direct GPT"
-    : cfg.provider === "off"
-      ? providers.off
-      : librarySource +
-        " · " +
-        (cards
-          ? cards.length
-          : libraryState === "loading"
-            ? "Loading…"
-            : libraryState === "error"
-              ? "Error"
-              : "Not loaded");
+  const librarySummary =
+    cfg.provider === "import" && !cards && libraryState === "idle"
+      ? "Local JSON"
+      : direct
+        ? "Direct GPT"
+        : cfg.provider === "off"
+          ? providers.off
+          : librarySource +
+            " · " +
+            (cards
+              ? cards.length
+              : libraryState === "loading"
+                ? "Loading…"
+                : libraryState === "error"
+                  ? "Error"
+                  : "Not loaded");
   const incomplete =
     (translation && !cfg.translator) ||
     (styleEnabled && !styleModel) ||
@@ -885,7 +912,7 @@ function App() {
     : [(translation || styleEnabled) && "Local", gpt && "GPT"]
         .filter(Boolean)
         .join(" + ") || "Off";
-  const groupProps = { open, expand, locked: speech.downloading };
+  const groupProps = { open, expand, locked: busy || speech.downloading };
   function configure(group: Group, selector: string) {
     expand(group);
     toggle(true);
@@ -927,7 +954,7 @@ function App() {
     <small role="status">
       {libraryState === "loading"
         ? "Loading library…"
-        : libraryState === "error"
+        : libraryState === "error" && !cards
           ? "Could not load library"
           : cards
             ? cards.length + " cards"
@@ -937,36 +964,36 @@ function App() {
   const source = providers[cfg.provider as keyof typeof providers];
   const spoken = ["device", "replay"].includes(cfg.mode);
   const localSpeech = spoken && cfg.provider === "import";
-  const timingReason = !info?.earlyAvailable
-    ? "During speech requires Whisper on Apple silicon."
-    : cfg.timing === "afterSpeech"
-      ? ""
-      : cfg.language === "ru"
-        ? "Choose English or Auto for suggestions during speech."
-        : gpt || translation || styleEnabled || cfg.translator
-          ? "AI assistance uses completed questions."
-          : noSpeech || !cfg.silero.trim()
-            ? "Set up speech recognition first."
+  const manualInput = noSpeech || !cfg.silero.trim();
+  const timingReason = manualInput
+    ? "Set up speech recognition to detect questions."
+    : !info?.earlyAvailable
+      ? "During speech requires Whisper on Apple silicon."
+      : cfg.timing === "afterSpeech"
+        ? ""
+        : cfg.language === "ru"
+          ? "Choose English or Auto for suggestions during speech."
+          : gpt || translation || styleEnabled || cfg.translator
+            ? "AI assistance uses completed questions."
             : (cards?.filter(
                   (c) =>
                     c.answer.trim() && (!cfg.tag || c.tags.includes(cfg.tag)),
                 ).length ?? 0) < 2
               ? "Include two answered cards in this topic."
-              : !cfg.earlyPack
-                ? "Choose an offline E5 pack for suggestions during speech."
-                : "";
-  const canSuggest = localSpeech && cfg.timing === "automatic" && !timingReason;
+              : "";
+  const eligible =
+    localSpeech && !!cards && cfg.timing === "automatic" && !timingReason;
+  const canSuggest = eligible && !!suggestions.path;
   const timingSummary = canSuggest
-    ? "Answers can appear during English speech if the pack passes checks."
-    : "Answers appear after speech." +
-      (localSpeech && timingReason ? " " + timingReason : "");
+    ? "Answers may appear during English speech if checks pass at Start."
+    : "Answers appear after speech.";
   const missingSilero =
     !typed && !noSpeech && cfg.mode !== "demo" && !cfg.silero.trim();
   function pendingSetup():
     { message: string; group: Group; target: string } | undefined {
     if (!cards)
       return {
-        message: "Load a library",
+        message: cfg.provider === "import" ? "Import cards" : "Load a library",
         group: "library",
         target:
           cfg.provider === "import" ? "#import-cards" : 'input[name="origin"]',
@@ -1299,7 +1326,14 @@ function App() {
                   }
                 >
                   {info?.speech ? (
-                    speech.controls(cfg, choosePath)
+                    <>
+                      <div className="speech-controls" inert={suggestions.busy}>
+                        {speech.controls(cfg, choosePath)}
+                      </div>
+                      {!(localSpeech && cards) &&
+                        !speech.downloading &&
+                        suggestions.management(busy || speech.checking)}
+                    </>
                   ) : (
                     <p>Speech recognition requires a build with Whisper.</p>
                   )}
@@ -1424,7 +1458,7 @@ function App() {
                           disabled={busy}
                           onClick={() => cardFile.current?.click()}
                         >
-                          {cards ? "Replace your cards" : "Import your cards"}
+                          {cards ? "Replace" : "Import cards"}
                         </button>
                         <input
                           type="file"
@@ -1439,7 +1473,7 @@ function App() {
                             e.target.value = "";
                           }}
                         />
-                        {libraryStatus}
+                        {(cards || libraryState === "loading") && libraryStatus}
                       </div>
                       <details className="models">
                         <summary>
@@ -1457,61 +1491,6 @@ function App() {
                           ])}
                         </code>
                       </details>
-                      {localSpeech && (
-                        <>
-                          {info?.earlyAvailable && (
-                            <>
-                              <small>Answer timing</small>
-                              <Picker
-                                label="Answer timing"
-                                icon="audio"
-                                disabled={busy}
-                                value={cfg.timing}
-                                items={choices({
-                                  automatic: "Automatic",
-                                  afterSpeech: "After speech",
-                                })}
-                                onChange={(timing) => set({ ...cfg, timing })}
-                              />
-                            </>
-                          )}
-                          <small role="status">
-                            {!cards
-                              ? "Import a library to check answer timing."
-                              : noSpeech
-                                ? "Type questions while recording. Set up speech for automatic input."
-                                : timingSummary}
-                          </small>
-                          {info?.earlyAvailable &&
-                            cfg.timing === "automatic" && (
-                              <>
-                                <button
-                                  id="early-pack"
-                                  disabled={busy}
-                                  onClick={() => choosePath("earlyPack")}
-                                >
-                                  {cfg.earlyPack
-                                    ? "Change offline E5 pack"
-                                    : "Choose offline E5 pack"}
-                                </button>
-                                <small style={{ overflowWrap: "anywhere" }}>
-                                  {cfg.earlyPack ||
-                                    "Optional · Select a trusted folder with ort.dylib and e5."}
-                                </small>
-                                {cfg.earlyPack && (
-                                  <button
-                                    disabled={busy}
-                                    onClick={() =>
-                                      set({ ...cfg, earlyPack: "" })
-                                    }
-                                  >
-                                    Clear pack
-                                  </button>
-                                )}
-                              </>
-                            )}
-                        </>
-                      )}
                     </>
                   )}
                   {memora && (
@@ -1563,6 +1542,46 @@ function App() {
                     cfg.provider !== "import" &&
                     libraryStatus}
                 </Section>
+                {localSpeech && cards && (
+                  <Section
+                    {...groupProps}
+                    name="suggestions"
+                    status={
+                      manualInput
+                        ? "Manual entry"
+                        : canSuggest
+                          ? "Automatic"
+                          : "After speech"
+                    }
+                  >
+                    {info?.earlyAvailable && (
+                      <div className="line">
+                        Timing
+                        <Picker
+                          label="Answer timing"
+                          icon="audio"
+                          disabled={busy}
+                          value={cfg.timing}
+                          items={choices({
+                            automatic: "Automatic",
+                            afterSpeech: "After speech",
+                          })}
+                          onChange={(timing) => set({ ...cfg, timing })}
+                        />
+                      </div>
+                    )}
+                    <small role="status">
+                      {manualInput
+                        ? "Type questions while recording. "
+                        : timingSummary + " "}
+                      {timingReason}
+                    </small>
+                    {info?.earlyAvailable &&
+                      suggestions.controls(eligible, busy, () =>
+                        choosePath("earlyPack"),
+                      )}
+                  </Section>
+                )}
                 {!direct && (
                   <Section
                     {...groupProps}
@@ -1682,7 +1701,7 @@ function App() {
               />
             </Section>
           </div>
-          <div className="settings-links">
+          <div className="settings-links" inert={busy || speech.downloading}>
             <Shortcuts />
             {!active && termsLink}
           </div>

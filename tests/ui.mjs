@@ -41,6 +41,28 @@ try {
               earlyAvailable: location.hash !== "#unsupported",
               demo: location.hash === "#demo",
             };
+          if (cmd === "suggestion_files") {
+            if (window.delayPack)
+              await new Promise((resolve) => (window.restorePack = resolve));
+            return sessionStorage.suggestions || null;
+          }
+          if (cmd === "install_suggestions") {
+            args.progress.onmessage(100_000_000);
+            return new Promise((resolve, reject) => {
+              window.cancelPack = () => reject("Download cancelled");
+              window.damagePack = () => reject("Verification failed");
+              window.completePack = () =>
+                resolve((sessionStorage.suggestions = "/temporary/managed"));
+            });
+          }
+          if (cmd === "cancel_suggestions") window.cancelPack();
+          if (cmd === "remove_suggestions") {
+            if (window.removalFailure)
+              throw "Removal incomplete. Check permissions and retry.";
+            if (window.badPointer && !args.detach) return false;
+            delete sessionStorage.suggestions;
+            return true;
+          }
           if (cmd === "speech_files") {
             if (location.hash === "#damaged")
               throw "Speech files missing or damaged. Download again.";
@@ -69,7 +91,15 @@ try {
           }
           if (cmd === "devices") return ["Synthetic microphone"];
           if (cmd === "load") {
-            if (args.import === "bad") throw new Error("Invalid card JSON");
+            if (args.origin === "https://reject.invalid")
+              throw new Error("Rejected");
+            if (args.import && args.import !== "bad") {
+              const items = JSON.parse(args.import);
+              if (items.length > 1 && items[0].blockKey === items[1].blockKey)
+                throw new Error("Duplicate keys");
+            }
+            if (args.import === "[]" || args.import === "bad")
+              throw new Error("Invalid card JSON");
             return cards.map((c, i) =>
               i ? c : { ...c, senior: "Partial details.", example: undefined },
             );
@@ -1165,29 +1195,30 @@ try {
   assert.match(await section("assistance").innerText(), /Set up/);
   await choose("Library source", "Local JSON");
   await expand("audio");
-  assert.match(await section("library").innerText(), /JSON · Not loaded/);
+  assert.match(await section("library").innerText(), /Local JSON/);
   await expand("library");
   const upload = (data) =>
     page.locator('input[type="file"]').setInputFiles({
-      name: "test.json",
+      name: data === "unreadable" ? "unreadable.json" : "test.json",
       mimeType: "application/json",
       buffer: Buffer.from(data),
     });
-  await button("Import your cards").focus();
+  await button("Import cards").focus();
   const chooser = page.waitForEvent("filechooser");
   await page.keyboard.press("Enter");
   await (await chooser).setFiles([]);
-  await button("Import your cards").waitFor();
+  await button("Import cards").waitFor();
   await page.getByText("JSON format example").click();
   await page.locator("#library code").waitFor();
   await page.getByText("JSON format example").click();
   await upload("bad");
-  await page.getByRole("alert").waitFor();
+  await page.getByRole("alert").filter({ hasText: "Import failed" }).waitFor();
   await expand("appearance");
   assert.match(await section("library").innerText(), /JSON · Error/);
   await expand("library");
-  await upload("[]");
+  await upload(readFileSync("contracts/cards.json"));
   await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
+  assert.match(await section("suggestions").innerText(), /Manual entry/);
   await expand("assistance");
   assert.match(await section("library").innerText(), /JSON · [0-9]+/);
   assert(!(await gpt.isChecked()));
@@ -1228,6 +1259,7 @@ try {
     "recover",
     "load",
     "load",
+    "suggestion_files",
   ]);
   await page.evaluate(() => {
     localStorage.clear();
@@ -1243,9 +1275,11 @@ try {
   const question = page.getByLabel("Question", { exact: true });
   await page.getByText("Text only · No recording").waitFor();
   assert.equal(await question.inputValue(), "What is a cache?");
+  await shot("sample-practice");
   await page.locator(".ask button:enabled").waitFor();
   await question.press("Enter");
   await page.locator(".reading article").waitFor();
+  await shot("sample-result");
   assert.equal(
     await page.evaluate(() => window.lastQuestion),
     "What is a cache?",
@@ -1866,26 +1900,45 @@ try {
   await choose("Library source", "Local JSON");
   await page.mouse.move(0, 0);
   await matrix("import-empty");
-  await upload("[]");
+  assert.doesNotMatch(
+    await page.locator("#library").innerText(),
+    /not loaded|timing/i,
+  );
+  await upload(readFileSync("contracts/cards.json"));
   await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
+  const replacement = page.waitForEvent("filechooser");
+  await button("Replace").click();
+  await (await replacement).setFiles([]);
+  await page.getByText("52 cards", { exact: true }).waitFor();
+  await upload(readFileSync("contracts/cards.json"));
+  await page.getByText("52 cards", { exact: true }).waitFor();
+  await page.mouse.move(0, 0);
+  await matrix("import-cards");
+  await expand("suggestions");
   assert.match(await button("Answer timing").innerText(), /Automatic/);
-  await button("Replace your cards").waitFor();
+
   await button("Answer timing").focus();
   await page.keyboard.press("Enter");
   await page.getByRole("dialog").waitFor();
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "hidden" });
-  const replacement = page.waitForEvent("filechooser");
-  await button("Replace your cards").click();
-  await (await replacement).setFiles([]);
-  await page.getByText("52 cards", { exact: true }).waitFor();
-  await page.mouse.move(0, 0);
-  await matrix("import-cards");
+  const advancedPack = async () => {
+    if (!(await page.locator("#suggestion-setup").evaluate((el) => el.open)))
+      await page
+        .locator("#suggestions")
+        .getByText("During speech setup")
+        .click();
+    await page.locator("#suggestions").getByText("Advanced").click();
+  };
+  await advancedPack();
   await selectPath("Choose offline E5 pack", null, true);
   await selectPath("Choose offline E5 pack", "/mock/runtime", true);
   await selectPath("Change offline E5 pack", null, true);
   await page.getByText(/\/mock\/runtime/).waitFor();
   await page.mouse.move(0, 0);
+  await button("Clear pack").evaluate((el) =>
+    el.scrollIntoView({ block: "end" }),
+  );
   await matrix("automatic-setup");
   await expand("assistance");
   await gpt.click();
@@ -1895,13 +1948,13 @@ try {
   });
   await translateToggle.click();
   await page.getByLabel("Local translation model").fill("mock-model");
-  await expand("library");
+  await expand("suggestions");
   await page
-    .locator("#library")
+    .locator("#suggestions")
     .getByText(/AI assistance uses completed/)
     .waitFor();
   await choose("Answer timing", "After speech");
-  assert.equal(await button("Change offline E5 pack").count(), 0);
+  await button("Clear pack").waitFor();
   await choose("Answer timing", "Automatic");
   await expand("assistance");
   assert.equal(
@@ -1914,7 +1967,7 @@ try {
   );
   await gpt.click();
   await translateToggle.click();
-  await expand("library");
+  await expand("suggestions");
   await page.getByText(/\/mock\/runtime/).waitFor();
   await page.setViewportSize({ width: 360, height: 460 });
   await button("Done").click();
@@ -1927,7 +1980,7 @@ try {
   assert.match(await page.getByTestId("timing").innerText(), /during English/);
   await matrix("automatic-ready");
   await button("Settings").click();
-  await expand("library");
+  await expand("suggestions");
   await choose("Answer timing", "After speech");
   await button("Done").click();
   await toggle.click();
@@ -1943,10 +1996,12 @@ try {
   await expand("library");
   await choose("Library source", "Sample library");
   await choose("Library source", "Local JSON");
-  await upload("[]");
+  await upload(readFileSync("contracts/cards.json"));
   await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
+  await expand("suggestions");
   assert.match(await button("Answer timing").innerText(), /after speech/i);
   await choose("Answer timing", "Automatic");
+  await advancedPack();
   await page.getByText(/\/mock\/runtime/).waitFor();
   assert(
     !(await page.evaluate(() =>
@@ -2157,20 +2212,188 @@ try {
   await button("Settings").click();
   await expand("library");
   await choose("Library source", "Local JSON");
-  await upload("[]");
-  await button("Replace your cards").waitFor();
+  await upload(readFileSync("contracts/cards.json"));
+  await button("Replace").waitFor();
+  await expand("suggestions");
+  await page.getByText(/Apple silicon/).waitFor();
   assert.equal(await button("Answer timing").count(), 0);
   assert.equal(await button("Choose offline E5 pack").count(), 0);
   await button("Done").click();
   await page
     .getByTestId("timing")
-    .filter({ hasText: "Apple silicon" })
+    .filter({ hasText: "after speech" })
     .waitFor();
   await toggle.click();
   await page.getByLabel("Recording").waitFor();
   assert.equal(await page.evaluate(() => window.options.earlyPack), "");
   await toggle.click();
   await button("New session").waitFor();
+  assert(
+    !(await page.evaluate(() => window.commands.includes("suggestion_files"))),
+  );
+  await page.evaluate(() => {
+    location.hash = "";
+    localStorage.language = "en";
+    localStorage.topic = "";
+  });
+  await page.reload();
+  const localSetup = async () => {
+    await button("Settings").click();
+    await expand("library");
+    await choose("Library source", "Local JSON");
+    await button("Done").click();
+    await button("Import cards").click();
+    await page.locator("#import-cards:focus").waitFor();
+    await upload(readFileSync("contracts/cards.json"));
+    await button("Replace").waitFor();
+  };
+  await localSetup();
+  await button("Done").click();
+  await choose("Company, role or topic", /micro1/i);
+  await page.getByTestId("source-summary").click();
+  const original = JSON.parse(readFileSync("contracts/cards.json"))[0];
+  const invalidFiles = [
+    "bad",
+    "[]",
+    JSON.stringify([original, original]),
+    "unreadable",
+  ];
+  await page.evaluate(() => {
+    const read = File.prototype.text;
+    File.prototype.text = function () {
+      if (this.name === "unreadable.json")
+        return Promise.reject(new DOMException("Test read failure"));
+      return read.call(this);
+    };
+  });
+  for (const data of invalidFiles) {
+    await upload(data);
+    const alert = page
+      .getByRole("alert")
+      .filter({ hasText: "Current cards kept" });
+    await alert.waitFor();
+    await page.getByText("52 cards", { exact: true }).waitFor();
+    if (data === "unreadable") {
+      assert.match(await alert.innerText(), /Could not read/);
+      await page.mouse.move(0, 0);
+      await matrix("replace-error");
+    }
+    await alert.click();
+    await button("Done").click();
+    assert(await toggle.isEnabled());
+    assert.match(await button("Company, role or topic").innerText(), /micro1/i);
+    await button("All Q&A").click();
+    assert.equal(
+      await page.getByTestId("library").locator("details").count(),
+      1,
+    );
+    await page.getByTestId("library").getByText("What is a cache?").waitFor();
+    await button("Live").click();
+    await page.getByTestId("source-summary").click();
+  }
+  await button("Done").click();
+  await choose("Company, role or topic", /All topics/);
+  await button("Settings").click();
+  await expand("suggestions");
+  const setupPack = page.locator("#suggestion-setup");
+  await setupPack.locator(":scope > summary").click();
+  assert.match(await setupPack.innerText(), /215.4 MB.*Hugging Face.*npm/);
+  await page.mouse.move(0, 0);
+  await matrix("download-offer");
+  assert(
+    !(await page.evaluate(() =>
+      window.commands.includes("install_suggestions"),
+    )),
+  );
+  await button("Download & enable").click();
+  await page.getByText("46% downloaded").waitFor();
+  assert(await button("Done").isDisabled());
+  assert(await section("library").isDisabled());
+  await page.keyboard.press("Control+2");
+  await page.keyboard.press("Escape");
+  await button("Cancel").waitFor();
+  assert(
+    await button("Cancel").evaluate((el) => el === document.activeElement),
+  );
+  await page.mouse.move(0, 0);
+  await matrix("download-progress");
+  await button("Cancel").click();
+  await page.getByText("Download cancelled").waitFor();
+  await page.locator("#suggestion-setup button:focus").waitFor();
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => window.damagePack());
+  await page.getByText("Verification failed").waitFor();
+  await button("Retry download").click();
+  await page.evaluate(() => window.completePack());
+  await button("Remove suggestion files").waitFor();
+  await matrix("download-installed");
+  await button("Done").click();
+  assert.equal(await button("Live").getAttribute("aria-pressed"), "true");
+  await toggle.click();
+  await page.getByLabel("Recording").waitFor();
+  assert.equal(
+    await page.evaluate(() => window.options.earlyPack),
+    "/temporary/managed",
+  );
+  await toggle.click();
+  await button("New session").waitFor();
+  await page.reload();
+  await button("Settings").click();
+  await expand("speech");
+  await button("Remove suggestion files").waitFor();
+  assert.equal(await section("suggestions").count(), 0);
+  await page.mouse.move(0, 0);
+  await matrix("cold-cleanup");
+  await page.evaluate(() => (window.removalFailure = true));
+  await button("Remove suggestion files").click();
+  await page.getByText(/Removal incomplete/).waitFor();
+  await page.evaluate(() => (window.removalFailure = false));
+  await button("Remove suggestion files").click();
+  await button("Remove suggestion files").waitFor({ state: "hidden" });
+  await page.evaluate(
+    () => (sessionStorage.suggestions = "/temporary/managed"),
+  );
+  await page.reload();
+  await page.evaluate(() => (window.delayPack = true));
+  await localSetup();
+  await expand("suggestions");
+  await setupPack.locator(":scope > summary").click();
+  await page.getByText("Checking local files…").waitFor();
+  await setupPack.getByText("Advanced").click();
+  await selectPath("Choose offline E5 pack", "/mock/new", true);
+  await page.evaluate(() => window.restorePack());
+  await button("Remove suggestion files").waitFor();
+  await setupPack.getByText("/mock/new").waitFor();
+  await button("Clear pack").click();
+  await setupPack.getByText(/Downloaded · Checked/).waitFor();
+  assert(
+    !(await page.evaluate(() =>
+      window.commands.includes("install_suggestions"),
+    )),
+  );
+  await choose("Answer timing", "After speech");
+  await page.evaluate(() => (window.badPointer = true));
+  await button("Remove suggestion files").click();
+  await page.getByText(/files untouched/).waitFor();
+  await button("Forget suggestion setup").click();
+  await button("Remove suggestion files").waitFor({ state: "hidden" });
+  await button("Done").click();
+  assert(await toggle.isEnabled());
+  await page.getByTestId("source-summary").click();
+  await choose("Library source", "Memora · search");
+  for (const host of ["mock", "reject"]) {
+    await page.locator("[name=origin]").fill("https://" + host + ".invalid");
+    await page.locator("[name=password]").fill("mock-password");
+    await page.locator("[name=token]").fill("mock-token");
+    await button("Load library").click();
+    if (host === "mock")
+      await page.getByText("52 cards", { exact: true }).waitFor();
+    else await page.getByText("Could not load library").waitFor();
+  }
+  await button("Done").click();
+  assert(await toggle.isDisabled());
+  await button("All Q&A").click();
+  assert.equal(await page.getByTestId("library").locator("details").count(), 0);
   const fractional = await browser.newPage({
     viewport: { width: 360, height: 460 },
     deviceScaleFactor: 1.5,
