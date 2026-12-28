@@ -18,6 +18,18 @@ use std::{
 };
 use uuid::Uuid;
 
+// Omitted timing preserves the replay protocol: only explicit early=true
+// requests semantic search, and incompatible legacy requests must fail closed.
+#[derive(Clone, Copy, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum Timing {
+    #[default]
+    #[serde(skip)]
+    Legacy,
+    Automatic,
+    AfterSpeech,
+}
+
 #[derive(Clone, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Options {
@@ -33,6 +45,8 @@ pub struct Options {
     mic: Option<String>,
     model: String,
     managed_speech: bool,
+    timing: Timing,
+    assistance: bool,
     early: bool,
     early_pack: PathBuf,
     #[cfg(early_live)]
@@ -97,6 +111,36 @@ pub enum Command {
 pub(crate) fn usable(card: &Card, tag: &str) -> bool {
     !card.answer.trim().is_empty() && (tag.is_empty() || card.tags.iter().any(|t| t == tag))
 }
+impl Options {
+    fn partials(&self, supported: bool, cards: &[Card]) -> Result<bool, String> {
+        if self.early && self.timing != Timing::Legacy {
+            return Err("Conflicting suggestion settings".into());
+        }
+        let eligible = (self.early || self.timing == Timing::Automatic)
+            && supported
+            && matches!(self.language.as_str(), "auto" | "en")
+            && self.provider == "import"
+            && matches!(self.mode.as_str(), "device" | "replay")
+            && !self.model.trim().is_empty()
+            && !self.silero.trim().is_empty()
+            && self.early_pack.is_absolute()
+            && !self.gpt
+            && !self.allow
+            && !self.direct_consent
+            && !self.assistance
+            && self.key.is_empty()
+            && self.translator.is_empty()
+            && cards
+                .iter()
+                .filter(|c| usable(c, &self.tag))
+                .nth(1)
+                .is_some();
+        if self.early && !eligible {
+            return Err("Incompatible offline replay settings".into());
+        }
+        Ok(eligible)
+    }
+}
 impl Hub {
     pub fn start(&mut self, opts: Options) -> Result<String, String> {
         let direct = opts.provider == "direct";
@@ -135,25 +179,8 @@ impl Hub {
         if opts.provider == "connected" && !opts.allow {
             return Err("Question processing needs consent".into());
         }
-        if opts.early {
-            if !cfg!(early_live)
-                || !matches!(opts.language.as_str(), "auto" | "en")
-                || opts.provider != "import"
-                || !matches!(opts.mode.as_str(), "device" | "replay")
-                || opts.model.trim().is_empty()
-                || opts.silero.trim().is_empty()
-                || !opts.early_pack.is_absolute()
-                || opts.gpt
-                || opts.allow
-                || !opts.key.is_empty()
-                || !opts.translator.is_empty()
-            {
-                return Err("Early requires English or Auto, Local JSON, offline speech and E5 on Apple silicon, without AI assistance.".into());
-            }
-            if lib.cards.iter().filter(|c| usable(c, &opts.tag)).count() < 2 {
-                return Err("Early needs at least two answered cards in this topic.".into());
-            }
-        }
+        let mut opts = opts;
+        opts.early = opts.partials(cfg!(early_live), &lib.cards)?;
         let id = Uuid::new_v4().to_string();
         let (tx, rx) = mpsc::channel();
         let state = Arc::new(Mutex::new(
@@ -1458,6 +1485,62 @@ mod tests {
             hub.stop();
             wait(&hub, "Idle");
         }
+    }
+    #[test]
+    fn automatic_contract_checks_native_inputs_even_for_forged_options() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = json!({"timing":"automatic","mode":"device","provider":"import",
+            "language":"auto","model":"model","silero":"vad","earlyPack":dir.path()});
+        let cards = fixture().cards;
+        let parse = |v| serde_json::from_value::<Options>(v).unwrap();
+        assert!(parse(base.clone()).partials(true, &cards).unwrap());
+        assert!(!parse(base.clone()).partials(false, &cards).unwrap());
+        assert!(!parse(base.clone()).partials(true, &cards[..1]).unwrap());
+        for patch in [
+            json!({"timing":"afterSpeech"}),
+            json!({"mode":"typed"}),
+            json!({"mode":"demo"}),
+            json!({"provider":"connected"}),
+            json!({"provider":"fixture"}),
+            json!({"provider":"off"}),
+            json!({"language":"ru"}),
+            json!({"tag":"absent"}),
+            json!({"model":" "}),
+            json!({"silero":""}),
+            json!({"earlyPack":"relative"}),
+            json!({"assistance":true}),
+            json!({"gpt":true}),
+            json!({"translator":"model"}),
+            json!({"key":"mock"}),
+            json!({"allow":true}),
+            json!({"directConsent":true}),
+        ] {
+            let mut v = base.clone();
+            v.as_object_mut()
+                .unwrap()
+                .extend(patch.as_object().unwrap().clone());
+            assert!(!parse(v).partials(true, &cards).unwrap(), "{patch}");
+        }
+        for v in [
+            json!({"timing":"early"}),
+            json!({"early":"true"}),
+            json!({"timing":null}),
+        ] {
+            assert!(serde_json::from_value::<Options>(v).is_err());
+        }
+        assert!(parse(json!({"timing":"automatic","early":true}))
+            .partials(true, &cards)
+            .is_err());
+        let mut hub = Hub {
+            library: Some(fixture()),
+            active: None,
+        };
+        let mut opts = parse(base);
+        opts.root = dir.path().into();
+        assert!(hub.start(opts.clone()).unwrap_err().contains("consent"));
+        opts.provider = "connected".into();
+        opts.consent = true;
+        assert!(hub.start(opts).unwrap_err().contains("provider"));
     }
     #[test]
     fn early_requires_local_inputs_and_answered_topic() {
