@@ -342,3 +342,7 @@ The [native comparison](early-native-comparison.md#native-results) confirmed six
 [Reviewed plan and verification](automatic-live.md) for unified settings and safe final-answer fallback.
 
 Implemented U1–U4. [Verification results and remaining checks](automatic-live.md#results) include native synthetic replay, continuous input under search stalls and an isolated TinyASR delivery test.
+
+### [#55](https://github.com/MicrowaveDev/micro-trainer/issues/55) · Interview setup
+
+[Reviewed plan](interview-setup.md) for the first import, replacement, optional suggestions and managed installation.
