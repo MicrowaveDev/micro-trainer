@@ -38,7 +38,7 @@ try {
               cards,
               root: "/temporary/Micro Trainer/Interviews",
               speech: true,
-              earlyAvailable: true,
+              earlyAvailable: location.hash !== "#unsupported",
               demo: location.hash === "#demo",
             };
           if (cmd === "speech_files") {
@@ -79,6 +79,8 @@ try {
             return [];
           }
           if (cmd === "start") {
+            if (window.delayStart)
+              await new Promise((resolve) => (window.releaseStart = resolve));
             if (window.rejectStart) throw new Error("Mock start rejected");
             window.options = args.options;
             const sessionId = String(++n);
@@ -1873,6 +1875,11 @@ try {
   await page.getByRole("dialog").waitFor();
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "hidden" });
+  const replacement = page.waitForEvent("filechooser");
+  await button("Replace your cards").click();
+  await (await replacement).setFiles([]);
+  await page.getByText("52 cards", { exact: true }).waitFor();
+  await page.mouse.move(0, 0);
   await matrix("import-cards");
   await selectPath("Choose offline E5 pack", null, true);
   await selectPath("Choose offline E5 pack", "/mock/runtime", true);
@@ -1947,10 +1954,19 @@ try {
     )),
   );
   await button("Done").click();
-  await page.evaluate(() => (window.rejectStart = true));
-  await toggle.click();
-  await page.getByRole("alert").waitFor();
   await page.evaluate(() => {
+    window.delayStart = true;
+    window.rejectStart = true;
+  });
+  await toggle.click();
+  await page.waitForFunction(() => window.releaseStart);
+  assert(await page.locator(".workspace").evaluate((el) => el.inert));
+  assert(await toggle.isDisabled());
+  await page.evaluate(() => window.releaseStart());
+  await page.getByRole("alert").waitFor();
+  assert(!(await page.locator(".workspace").evaluate((el) => el.inert)));
+  await page.evaluate(() => {
+    window.delayStart = false;
     window.rejectStart = false;
     window.prepareEarly = true;
   });
@@ -2131,6 +2147,25 @@ try {
   await toggle.click();
   await button("New session").click();
   await choose("Audio input", /Demo/);
+  await toggle.click();
+  await page.getByLabel("Recording").waitFor();
+  assert.equal(await page.evaluate(() => window.options.earlyPack), "");
+  await toggle.click();
+  await button("New session").waitFor();
+  await page.evaluate(() => (location.hash = "#unsupported"));
+  await page.reload();
+  await button("Settings").click();
+  await expand("library");
+  await choose("Library source", "Local JSON");
+  await upload("[]");
+  await button("Replace your cards").waitFor();
+  assert.equal(await button("Answer timing").count(), 0);
+  assert.equal(await button("Choose offline E5 pack").count(), 0);
+  await button("Done").click();
+  await page
+    .getByTestId("timing")
+    .filter({ hasText: "Apple silicon" })
+    .waitFor();
   await toggle.click();
   await page.getByLabel("Recording").waitFor();
   assert.equal(await page.evaluate(() => window.options.earlyPack), "");
