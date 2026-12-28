@@ -224,6 +224,7 @@ function App() {
     [styles, selectStyle] = useState<Record<string, Selection>>({}),
     [seen, read] = useState("");
   const find = useRef<HTMLInputElement>(null);
+  const cardFile = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const system = matchMedia("(prefers-color-scheme: dark)");
     function applyTheme() {
@@ -922,6 +923,17 @@ function App() {
     cfg.mode === "demo"
       ? "Saves demo audio only. Your mic is off."
       : "Saves WAV replay only. Your mic is off.";
+  const libraryStatus = (
+    <small role="status">
+      {libraryState === "loading"
+        ? "Loading library…"
+        : libraryState === "error"
+          ? "Could not load library"
+          : cards
+            ? cards.length + " cards"
+            : "Library not loaded"}
+    </small>
+  );
   const source = providers[cfg.provider as keyof typeof providers];
   const spoken = ["device", "replay"].includes(cfg.mode);
   const localSpeech = spoken && cfg.provider === "import";
@@ -957,9 +969,7 @@ function App() {
         message: "Load a library",
         group: "library",
         target:
-          cfg.provider === "import"
-            ? 'input[type="file"]'
-            : 'input[name="origin"]',
+          cfg.provider === "import" ? "#import-cards" : 'input[name="origin"]',
       };
     if (direct && !gpt)
       return {
@@ -1408,9 +1418,32 @@ function App() {
                   )}
                   {cfg.provider === "import" && (
                     <>
+                      <div className="card-import">
+                        <button
+                          id="import-cards"
+                          disabled={busy}
+                          onClick={() => cardFile.current?.click()}
+                        >
+                          {cards ? "Replace your cards" : "Import your cards"}
+                        </button>
+                        <input
+                          type="file"
+                          hidden
+                          ref={cardFile}
+                          disabled={busy}
+                          aria-label="Import JSON"
+                          accept=".json"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) void load(file);
+                            e.target.value = "";
+                          }}
+                        />
+                        {libraryStatus}
+                      </div>
                       <details className="models">
                         <summary>
-                          Example JSON file <Icon name="down" />
+                          JSON format example <Icon name="down" />
                         </summary>
                         <code>
                           {JSON.stringify([
@@ -1424,17 +1457,6 @@ function App() {
                           ])}
                         </code>
                       </details>
-                      <input
-                        type="file"
-                        disabled={busy}
-                        aria-label="Import JSON"
-                        accept=".json"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) void load(file);
-                          e.target.value = "";
-                        }}
-                      />
                       {localSpeech && (
                         <>
                           {info?.earlyAvailable && (
@@ -1454,9 +1476,11 @@ function App() {
                             </>
                           )}
                           <small role="status">
-                            {noSpeech
-                              ? "Type questions while recording. Set up speech for automatic input."
-                              : timingSummary}
+                            {!cards
+                              ? "Import a library to check answer timing."
+                              : noSpeech
+                                ? "Type questions while recording. Set up speech for automatic input."
+                                : timingSummary}
                           </small>
                           {info?.earlyAvailable &&
                             cfg.timing === "automatic" && (
@@ -1534,17 +1558,10 @@ function App() {
                     </>
                   )}
 
-                  {!direct && cfg.provider !== "off" && (
-                    <small role="status">
-                      {libraryState === "loading"
-                        ? "Loading library…"
-                        : libraryState === "error"
-                          ? "Could not load library"
-                          : cards
-                            ? cards.length + " cards"
-                            : "Library not loaded"}
-                    </small>
-                  )}
+                  {!direct &&
+                    cfg.provider !== "off" &&
+                    cfg.provider !== "import" &&
+                    libraryStatus}
                 </Section>
                 {!direct && (
                   <Section
@@ -1849,7 +1866,7 @@ function App() {
                   ) : noSpeech && searchable ? (
                     <p>Type questions while recording.</p>
                   ) : null}
-                  {spoken && searchable && !noSpeech && (
+                  {spoken && searchable && cards && !noSpeech && (
                     <p data-testid="timing">{timingSummary}</p>
                   )}
                   <button

@@ -200,7 +200,8 @@ impl Live {
                         return Ok(None);
                     }
                     return Err(
-                        "Answers after speech. Check the offline E5 pack before restarting.".into(),
+                        "Showing answers after speech. Check the offline pack before restarting."
+                            .into(),
                     );
                 }
                 _ => {}
@@ -259,7 +260,7 @@ impl Live {
             self.awaiting = None;
             state["liveId"] = Value::Null;
         }
-        state["timingNotice"] = json!("Answers after speech. Preliminary recognition unavailable.");
+        state["timingNotice"] = json!("Showing answers after speech. Live previews stopped.");
     }
 
     fn retire(&mut self, state: &mut Value) -> Option<Value> {
@@ -270,8 +271,9 @@ impl Live {
         self.serial += 1;
         state.as_object_mut().unwrap().remove("liveId");
         state["earlyWarning"] = Value::Null;
-        state["timingNotice"] =
-            json!("Answers after speech. Using local text search because E5 stopped.");
+        state["timingNotice"] = json!(
+            "Showing answers after speech. Offline pack unavailable. Using local text search."
+        );
         self.pending.take().and_then(|(_, row)| row)
     }
 

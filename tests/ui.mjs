@@ -1171,6 +1171,14 @@ try {
       mimeType: "application/json",
       buffer: Buffer.from(data),
     });
+  await button("Import your cards").focus();
+  const chooser = page.waitForEvent("filechooser");
+  await page.keyboard.press("Enter");
+  await (await chooser).setFiles([]);
+  await button("Import your cards").waitFor();
+  await page.getByText("JSON format example").click();
+  await page.locator("#library code").waitFor();
+  await page.getByText("JSON format example").click();
   await upload("bad");
   await page.getByRole("alert").waitFor();
   await expand("appearance");
@@ -1854,12 +1862,18 @@ try {
   await button("Settings").click();
   await expand("library");
   await choose("Library source", "Local JSON");
+  await page.mouse.move(0, 0);
+  await matrix("import-empty");
   await upload("[]");
   await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
   assert.match(await button("Answer timing").innerText(), /Automatic/);
+  await button("Replace your cards").waitFor();
   await button("Answer timing").focus();
   await page.keyboard.press("Enter");
+  await page.getByRole("dialog").waitFor();
   await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await matrix("import-cards");
   await selectPath("Choose offline E5 pack", null, true);
   await selectPath("Choose offline E5 pack", "/mock/runtime", true);
   await selectPath("Change offline E5 pack", null, true);
@@ -2099,7 +2113,7 @@ try {
     window.frame.turns.forEach((t) => (t.prefix = true));
     delete window.frame.liveId;
     window.frame.timingNotice =
-      "Answers after speech. Using local text search because E5 stopped.";
+      "Showing answers after speech. Offline pack unavailable. Using local text search.";
     window.frame.sequence++;
   });
   await page.getByText("Listening…", { exact: true }).waitFor();
