@@ -105,12 +105,21 @@ impl Decision {
     }
 }
 
+enum Pending {
+    Prefix,
+    Final(Option<Value>),
+}
+
 pub struct Live {
     pub prefixes: Arc<AtomicBool>,
     // At most the newest unsent final waits for capacity. Prefix snapshots
     // are disposable. A disconnected worker is a route change instead.
     waiting: Option<Request>,
-    pending: Option<(Instant, Option<Value>)>,
+    pending: Option<Pending>,
+    // The ranker is FIFO. Only its completions advance this clock, including
+    // results superseded before delivery. New audio never extends the deadline.
+    last_sent: u64,
+    outstanding_since: Option<Instant>,
     send: Option<mpsc::SyncSender<Request>>,
     workers: Vec<thread::JoinHandle<()>>,
     serial: u64,
@@ -214,6 +223,8 @@ impl Live {
             prefixes: Arc::new(AtomicBool::new(true)),
             waiting: None,
             pending: None,
+            last_sent: 0,
+            outstanding_since: None,
             send: Some(send),
             workers: vec![],
             serial: 0,
@@ -242,11 +253,7 @@ impl Live {
         }
         self.prefixes.store(false, Ordering::Release);
         state["earlyWarning"] = Value::Null;
-        if self
-            .pending
-            .as_ref()
-            .is_some_and(|(_, final_row)| final_row.is_none())
-        {
+        if matches!(self.pending, Some(Pending::Prefix)) {
             self.serial += 1;
             self.pending = None;
             self.waiting = None;
@@ -274,13 +281,16 @@ impl Live {
         state["timingNotice"] = json!(
             "Showing answers after speech. Offline pack unavailable. Using local text search."
         );
-        self.pending.take().and_then(|(_, row)| row)
+        self.outstanding_since = None;
+        match self.pending.take() {
+            Some(Pending::Final(row)) => row,
+            _ => None,
+        }
     }
 
     fn expired(&self) -> bool {
-        self.pending
-            .as_ref()
-            .is_some_and(|(at, _)| at.elapsed() >= Duration::from_secs(2))
+        self.outstanding_since
+            .is_some_and(|at| at.elapsed() >= Duration::from_secs(2))
     }
 
     pub fn needs_poll(&self) -> bool {
@@ -298,15 +308,20 @@ impl Live {
     }
 
     fn offer(&mut self, req: Request, state: &mut Value) -> Option<Value> {
+        let serial = req.serial;
         match self.send.as_ref()?.try_send(req) {
-            Ok(()) => (),
+            Ok(()) => {
+                self.last_sent = serial;
+                self.outstanding_since.get_or_insert_with(Instant::now);
+            }
             Err(mpsc::TrySendError::Full(req)) => {
                 if req.prefix {
                     self.pending = None;
+                    state["earlyWarning"] = json!("Search busy. Skipped one preview.");
                 } else {
                     self.waiting = Some(req);
+                    state["earlyWarning"] = json!("Search busy. Waiting for capacity.");
                 }
-                state["earlyWarning"] = json!("Search busy. Waiting for capacity.");
             }
             Err(mpsc::TrySendError::Disconnected(_)) => return self.retire(state),
         }
@@ -373,7 +388,11 @@ impl Live {
             prefix,
             segment,
         };
-        self.pending = Some((req.at, (!prefix && query).then(|| req.row.clone())));
+        self.pending = Some(if prefix {
+            Pending::Prefix
+        } else {
+            Pending::Final(query.then(|| req.row.clone()))
+        });
         self.offer(req, state)
     }
     pub fn apply(
@@ -383,18 +402,18 @@ impl Live {
         state: &mut Value,
     ) -> Option<Value> {
         let Decision(req, choice) = decision;
-        if !self.semantic()
-            || self.pending.is_none()
-            || req.serial != self.serial
-            || self.held == Some(req.segment)
-        {
+        if !self.semantic() {
+            return None;
+        }
+        self.outstanding_since = (req.serial < self.last_sent).then(Instant::now);
+        state["earlyWarning"] = Value::Null;
+        if self.pending.is_none() || req.serial != self.serial || self.held == Some(req.segment) {
             return None;
         }
         if req.at.elapsed() >= Duration::from_secs(2) || choice.is_err() {
             return self.retire(state);
         }
         self.pending = None;
-        state["earlyWarning"] = Value::Null;
         let i = choice.ok().flatten()?;
         // Every publication is immutable, including corrections to the same turn.
         let id = format!("early-{}", req.serial);
@@ -466,6 +485,47 @@ mod tests {
     fn row(segment: u64, rev: u64) -> Value {
         json!({"segmentMs":segment,"revision":rev,"endMs":segment+rev*100,"text":"Could you please describe cache stores?"})
     }
+    #[test]
+    fn continuous_submissions_cannot_extend_a_stalled_ranker_deadline() {
+        for final_last in [false, true] {
+            let (mut live, _no_drain) = Live::controlled();
+            let mut s = json!({"turns":[],"liveId":null});
+            live.submit(row(10, 1), true, true, &mut s);
+            let start = Instant::now() - Duration::from_secs(3);
+            live.outstanding_since = Some(start);
+            for n in 2..80 {
+                live.submit(row(n * 10, 1), true, n % 2 == 0, &mut s);
+                assert_eq!(live.outstanding_since, Some(start));
+            }
+            let newest = row(800, 1);
+            live.submit(newest.clone(), true, !final_last, &mut s);
+            assert!(live.needs_poll());
+            assert_eq!(live.poll(&mut s), final_last.then_some(newest));
+            assert!(!live.semantic() && s.get("liveId").is_none());
+            assert!(live.poll(&mut s).is_none());
+        }
+    }
+
+    #[test]
+    fn superseded_completion_is_progress_but_cannot_publish() {
+        let (mut live, rank) = Live::controlled();
+        let mut s = json!({"turns":[],"liveId":null});
+        live.submit(row(10, 1), true, true, &mut s);
+        let stale = rank(Some(0));
+        live.submit(row(20, 1), true, true, &mut s);
+        live.submit(row(30, 1), true, false, &mut s);
+        assert!(s["earlyWarning"].is_string());
+        live.outstanding_since = Some(Instant::now() - Duration::from_secs(3));
+        live.apply(stale, &fixture().cards, &mut s);
+        assert!(!live.expired() && live.outstanding_since.is_some());
+        assert!(s["earlyWarning"].is_null() && s["liveId"].is_null());
+        live.apply(rank(None), &fixture().cards, &mut s);
+        assert!(live.outstanding_since.is_none());
+        live.poll(&mut s);
+        live.apply(rank(Some(0)), &fixture().cards, &mut s);
+        assert_eq!(s["liveId"], "early-3");
+    }
+
     #[test]
     fn d4_contractions_follow_word_boundaries() {
         for apostrophe in ["'", "’"] {

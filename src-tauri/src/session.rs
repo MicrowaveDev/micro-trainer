@@ -1939,6 +1939,57 @@ mod tests {
 
     #[cfg(early_live)]
     #[test]
+    fn stop_waits_for_finite_worker_release_before_restart() {
+        let (mut job, _rank) = early_job();
+        let (release, wait_release) = mpsc::channel();
+        let (started, waiting) = mpsc::channel();
+        let early = job.early.as_mut().unwrap();
+        let enabled = early.prefixes.clone();
+        early.track(thread::spawn(move || {
+            started.send(()).unwrap();
+            wait_release.recv_timeout(Duration::from_secs(3)).unwrap();
+        }));
+        let done = Arc::new(AtomicBool::new(false));
+        let mut hub = Hub {
+            library: None,
+            active: Some(Handle {
+                id: "delayed".into(),
+                snapshot: job.state.clone(),
+                stop: job.stop.clone(),
+                commands: job.tx.clone(),
+                done: done.clone(),
+                runtime: Default::default(),
+            }),
+        };
+        waiting.recv_timeout(Duration::from_secs(2)).unwrap();
+        hub.stop();
+        let (finished, wait_finish) = mpsc::channel();
+        thread::spawn(move || {
+            drop(job);
+            done.store(true, SeqCst);
+            finished.send(()).unwrap();
+        });
+        let start = Instant::now();
+        while enabled.load(SeqCst) {
+            assert!(start.elapsed() < Duration::from_secs(2));
+            thread::yield_now();
+        }
+        let opts = Options {
+            mode: "typed".into(),
+            provider: "fixture".into(),
+            ..Default::default()
+        };
+        assert_eq!(hub.start(opts.clone()).unwrap_err(), "Already running");
+        release.send(()).unwrap();
+        wait_finish.recv_timeout(Duration::from_secs(2)).unwrap();
+        hub.start(opts).unwrap();
+        wait(&hub, "Typing");
+        hub.stop();
+        wait(&hub, "Idle");
+    }
+
+    #[cfg(early_live)]
+    #[test]
     fn late_prefix_failure_does_not_mask_final_asr_at_stop() {
         for (live, stopped) in [(true, true), (false, false), (true, false)] {
             let (tx, rx) = mpsc::channel();

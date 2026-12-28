@@ -24,13 +24,13 @@ Only the current prefix must contain a question or request. A neutral opening ca
 
 A second Whisper context handles Call prefixes without a backlog. E5 allows one active search and one queued search. While busy, the scheduler can skip snapshots and defer the newest final until space opens. New text cancels the pending decision. A final utterance closes the segment to late prefixes.
 
-If the current search fails, disconnects or times out after two seconds, the app clears the automatic selection and uses local text search for completed questions. It retries only the current eligible final once. The change never enables a service or sends a question elsewhere. A failed prefix recognizer alone leaves E5 available for finals. Neither optional failure makes a complete recording partial.
+If the current search fails, disconnects, times out or makes no progress for two seconds, the app clears the automatic selection and uses local text search for completed questions. It retries only the current eligible final once. New input cannot extend the stall deadline. Completion of a superseded request counts as progress without publishing it. The change never enables a service or sends a question elsewhere. A failed prefix recognizer alone leaves E5 available for finals. Neither optional failure makes a complete recording partial.
 
 A newer revision can correct the automatic answer until the app acknowledges its display. After acknowledgement the app skips searches for that segment. The WebView checks the first line, follow mode, revision and card identity after two frames. This does not establish that the user read the answer.
 
 The first submitted prefix or final from a later Call segment clears the automatic selection, even for a neutral opening or a continuation with no replacement. Older segments and prefixes from a closed segment are ignored. An independent request can also clear the selection. Typed questions do not advance the Call timeline. Manual selection or scrolling preserves the text and reading position. **Follow live** returns to the current automatic answer or an empty Live view.
 
-Stop completes the archive independently of search. After the archive closes or preparation is canceled, the process waits for auxiliary models to release resources before another Start. Native calls run to completion. A hung library can delay a restart or exit. See [settings and transitions](ui.md#answer-timing).
+Stop completes the archive independently of search. After the archive closes or preparation is canceled, the process waits for auxiliary models to release resources before another Start. Native calls run to completion. A non-returning foreign call can still block shutdown and restart indefinitely. See [settings and transitions](ui.md#answer-timing).
 
 ## Whisper and CPU fallback
 
