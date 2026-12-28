@@ -84,6 +84,36 @@ fn devices() -> Result<Vec<String>, String> {
 fn pin(window: tauri::Window, on: bool) -> Result<(), String> {
     window.set_always_on_top(on).map_err(|e| e.to_string())
 }
+fn local_library(data: &str) -> Result<Library, String> {
+    let cards: Vec<Card> = serde_json::from_str(data).map_err(|_| "Invalid card JSON")?;
+    if cards.is_empty() {
+        return Err("Add at least one card".into());
+    }
+    let mut seen = std::collections::HashSet::new();
+    if cards.iter().any(|c| {
+        c.document_key.is_empty()
+            || c.block_key.is_empty()
+            || c.question.trim().is_empty()
+            || !seen.insert((&c.document_key, &c.block_key))
+    }) {
+        return Err("Missing or duplicate card keys".into());
+    }
+    Ok(Library {
+        cards: Arc::new(cards),
+        client: None,
+    })
+}
+
+#[test]
+fn validate_local_cards_before_replacing() {
+    let card = r#"{"documentKey":"guide","blockKey":"1","question":"Why?","answer":"Because","tags":["practice"]}"#;
+    let valid = format!("[{card}]");
+    assert_eq!(local_library(&valid).unwrap().cards[0].tags[0], "practice");
+    for invalid in ["[]", "bad", &format!("[{card},{card}]")] {
+        assert!(local_library(invalid).is_err());
+    }
+}
+
 #[tauri::command]
 async fn load(
     store: State<'_, Store>,
@@ -92,22 +122,16 @@ async fn load(
     token: String,
     import: Option<String>,
 ) -> Result<Vec<Card>, String> {
+    if import.is_none() {
+        let mut hub = store.lock().unwrap();
+        if hub.busy() {
+            return Err("Session active".into());
+        }
+        hub.library = None;
+    }
     let lib = tauri::async_runtime::spawn_blocking(move || -> Result<Library, String> {
         if let Some(data) = import {
-            let cards: Vec<Card> = serde_json::from_str(&data).map_err(|_| "Invalid card JSON")?;
-            let mut seen = std::collections::HashSet::new();
-            if cards.iter().any(|c| {
-                c.document_key.is_empty()
-                    || c.block_key.is_empty()
-                    || c.question.trim().is_empty()
-                    || !seen.insert((&c.document_key, &c.block_key))
-            }) {
-                return Err("Missing or duplicate card keys".into());
-            }
-            return Ok(Library {
-                cards: Arc::new(cards),
-                client: None,
-            });
+            return local_library(&data);
         }
         let client = Client::login(&origin, &password, &token).map_err(|e| e.to_string())?;
         let cards = client.library().map_err(|e| e.to_string())?;

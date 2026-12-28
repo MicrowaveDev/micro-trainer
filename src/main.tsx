@@ -622,6 +622,7 @@ function App() {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
+        busy ||
         e.defaultPrevented ||
         e.isComposing ||
         document.querySelector("dialog[open]")
@@ -741,10 +742,15 @@ function App() {
     }
   }
   async function load(file: File | null) {
+    if (busy || active || !!file !== (cfg.provider === "import")) return;
     const values = new FormData(auth.current ?? undefined);
     wait(true);
     fail("");
-    loaded(undefined);
+    if (!file) {
+      loaded(undefined);
+      set((c) => ({ ...c, tag: "" }));
+      search("");
+    }
     setLibraryState("loading");
     try {
       const library = await invoke<Card[]>("load", {
@@ -758,7 +764,16 @@ function App() {
       set((c) => ({ ...c, tag: restoredTag(library) }));
     } catch (e) {
       setLibraryState("error");
-      report(e);
+      if (file)
+        fail(
+          (cards
+            ? "Replacement failed. Current cards kept. "
+            : "Import failed. ") +
+            (e instanceof DOMException
+              ? "Could not read the file."
+              : String(e)),
+        );
+      else report(e);
     } finally {
       wait(false);
       auth.current?.reset();
@@ -830,7 +845,8 @@ function App() {
     changeKey("");
   }
   function changeProvider(provider: string) {
-    if (provider === cfg.provider) return;
+    if (busy || provider === cfg.provider) return;
+    fail("");
     set({ ...cfg, provider, tag: "" });
     loaded(undefined);
     setLibraryState("idle");
@@ -863,19 +879,22 @@ function App() {
         : cfg.provider === "browse"
           ? "Browse"
           : "Memora";
-  const librarySummary = direct
-    ? "Direct GPT"
-    : cfg.provider === "off"
-      ? providers.off
-      : librarySource +
-        " · " +
-        (cards
-          ? cards.length
-          : libraryState === "loading"
-            ? "Loading…"
-            : libraryState === "error"
-              ? "Error"
-              : "Not loaded");
+  const librarySummary =
+    cfg.provider === "import" && !cards && libraryState === "idle"
+      ? "Local JSON"
+      : direct
+        ? "Direct GPT"
+        : cfg.provider === "off"
+          ? providers.off
+          : librarySource +
+            " · " +
+            (cards
+              ? cards.length
+              : libraryState === "loading"
+                ? "Loading…"
+                : libraryState === "error"
+                  ? "Error"
+                  : "Not loaded");
   const incomplete =
     (translation && !cfg.translator) ||
     (styleEnabled && !styleModel) ||
@@ -885,7 +904,7 @@ function App() {
     : [(translation || styleEnabled) && "Local", gpt && "GPT"]
         .filter(Boolean)
         .join(" + ") || "Off";
-  const groupProps = { open, expand, locked: speech.downloading };
+  const groupProps = { open, expand, locked: busy || speech.downloading };
   function configure(group: Group, selector: string) {
     expand(group);
     toggle(true);
@@ -966,7 +985,7 @@ function App() {
     { message: string; group: Group; target: string } | undefined {
     if (!cards)
       return {
-        message: "Load a library",
+        message: cfg.provider === "import" ? "Import cards" : "Load a library",
         group: "library",
         target:
           cfg.provider === "import" ? "#import-cards" : 'input[name="origin"]',
@@ -1424,7 +1443,7 @@ function App() {
                           disabled={busy}
                           onClick={() => cardFile.current?.click()}
                         >
-                          {cards ? "Replace your cards" : "Import your cards"}
+                          {cards ? "Replace" : "Import cards"}
                         </button>
                         <input
                           type="file"
@@ -1439,7 +1458,7 @@ function App() {
                             e.target.value = "";
                           }}
                         />
-                        {libraryStatus}
+                        {(cards || libraryState === "loading") && libraryStatus}
                       </div>
                       <details className="models">
                         <summary>
@@ -1457,7 +1476,7 @@ function App() {
                           ])}
                         </code>
                       </details>
-                      {localSpeech && (
+                      {cards && localSpeech && (
                         <>
                           {info?.earlyAvailable && (
                             <>

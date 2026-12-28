@@ -69,7 +69,8 @@ try {
           }
           if (cmd === "devices") return ["Synthetic microphone"];
           if (cmd === "load") {
-            if (args.import === "bad") throw new Error("Invalid card JSON");
+            if (args.import === "[]" || args.import === "bad")
+              throw new Error("Invalid card JSON");
             return cards.map((c, i) =>
               i ? c : { ...c, senior: "Partial details.", example: undefined },
             );
@@ -1165,7 +1166,7 @@ try {
   assert.match(await section("assistance").innerText(), /Set up/);
   await choose("Library source", "Local JSON");
   await expand("audio");
-  assert.match(await section("library").innerText(), /JSON · Not loaded/);
+  assert.match(await section("library").innerText(), /Local JSON/);
   await expand("library");
   const upload = (data) =>
     page.locator('input[type="file"]').setInputFiles({
@@ -1173,11 +1174,11 @@ try {
       mimeType: "application/json",
       buffer: Buffer.from(data),
     });
-  await button("Import your cards").focus();
+  await button("Import cards").focus();
   const chooser = page.waitForEvent("filechooser");
   await page.keyboard.press("Enter");
   await (await chooser).setFiles([]);
-  await button("Import your cards").waitFor();
+  await button("Import cards").waitFor();
   await page.getByText("JSON format example").click();
   await page.locator("#library code").waitFor();
   await page.getByText("JSON format example").click();
@@ -1186,7 +1187,7 @@ try {
   await expand("appearance");
   assert.match(await section("library").innerText(), /JSON · Error/);
   await expand("library");
-  await upload("[]");
+  await upload(readFileSync("contracts/cards.json"));
   await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
   await expand("assistance");
   assert.match(await section("library").innerText(), /JSON · [0-9]+/);
@@ -1866,17 +1867,21 @@ try {
   await choose("Library source", "Local JSON");
   await page.mouse.move(0, 0);
   await matrix("import-empty");
-  await upload("[]");
+  assert.doesNotMatch(
+    await page.locator("#library").innerText(),
+    /not loaded|timing/i,
+  );
+  await upload(readFileSync("contracts/cards.json"));
   await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
   assert.match(await button("Answer timing").innerText(), /Automatic/);
-  await button("Replace your cards").waitFor();
+  await button("Replace").waitFor();
   await button("Answer timing").focus();
   await page.keyboard.press("Enter");
   await page.getByRole("dialog").waitFor();
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   const replacement = page.waitForEvent("filechooser");
-  await button("Replace your cards").click();
+  await button("Replace").click();
   await (await replacement).setFiles([]);
   await page.getByText("52 cards", { exact: true }).waitFor();
   await page.mouse.move(0, 0);
@@ -1943,7 +1948,7 @@ try {
   await expand("library");
   await choose("Library source", "Sample library");
   await choose("Library source", "Local JSON");
-  await upload("[]");
+  await upload(readFileSync("contracts/cards.json"));
   await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
   assert.match(await button("Answer timing").innerText(), /after speech/i);
   await choose("Answer timing", "Automatic");
@@ -2157,8 +2162,8 @@ try {
   await button("Settings").click();
   await expand("library");
   await choose("Library source", "Local JSON");
-  await upload("[]");
-  await button("Replace your cards").waitFor();
+  await upload(readFileSync("contracts/cards.json"));
+  await button("Replace").waitFor();
   assert.equal(await button("Answer timing").count(), 0);
   assert.equal(await button("Choose offline E5 pack").count(), 0);
   await button("Done").click();
