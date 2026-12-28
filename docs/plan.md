@@ -346,3 +346,5 @@ Implemented U1–U4. [Verification results and remaining checks](automatic-live.
 ### [#55](https://github.com/MicrowaveDev/micro-trainer/issues/55) · Interview setup
 
 [Reviewed plan](interview-setup.md) for the first import, replacement, optional suggestions and managed installation.
+
+Implemented S1–S4. [Results and verification limits](interview-setup.md#results) cover first use, recovery, managed files and synthetic replay.

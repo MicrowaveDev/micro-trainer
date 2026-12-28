@@ -19,3 +19,15 @@ One implementation session owns S1–S4 on feature/simplify-interview-setup. Com
 - No negative collapsed status before import. Distinguish manual entry, after speech and conditional during-speech readiness. Keep cleanup reachable if eligibility changes and prevent a late restore overriding newer choices.
 - Gate managed install to early_live in both layers. Disclose sources and transfer size before click. Serialize install, removal and Start. Keep cancel available. Verify the raw package before unpacking only the single expected regular library, bound expansion and reject nested links on reuse and removal. Test with sentinel files. No native execution on install. Keep Start possible without installation.
 - Verified cached npm onnxruntime-node 1.21.0 package against the existing semantic-search lockfile SHA-512. Archive size 80,019,455 bytes. Its package/bin/napi-v3/darwin/arm64/libonnxruntime.1.21.0.dylib is 31,847,304 bytes. Xenova/multilingual-e5-small revision 761b726dd34fb83930e26aab4e9ac3899aa1fa78 provides tokenizer.json and onnx/model_quantized.onnx (17,082,730 and 118,308,185 bytes). All installed file digests match e5.rs. Total transfer 215,410,370 bytes.
+
+## Results
+
+Completed S1–S4 at a854816. See the [interface guide](ui.md#answer-timing) and [optional pack instructions](early-live.md#offline-pack).
+
+- The empty local source shows import and example help. A failed replacement retains the previous cards, count, topic and search. Native validation rejects empty arrays. An independent review caught a misleading failed-library status on replacement.
+- Live suggestions appears separately for local spoken input after import. A user can still remove a managed pack from Speech recognition before importing. A second review led to retryable cleanup, a separate action to forget an unverifiable reference, and explicit removal labels.
+- Chromium with mocked IPC passed the production frontend flow, including cancellation, keyboard focus, language and assistance changes, deferred restore, Stop and recovery. Reviewed 360 × 460 and 440 × 540 in light and dark. The coordinator independently repeated the build and UI suite on a854816.
+- Locked desktop tests passed 25 default, 48 Whisper and 48 CPU-only cases on Apple silicon. Transcription passed 5 default and 14 Whisper cases. The Memora client passed 12. Separate synthetic WAV, fallback and ranking tests passed with both speech feature sets.
+- Five offline installer tests passed twice, including the actual cached npm archive, trusted model files, a modified archive, failed activation, interrupted removal, damaged references and nested links. Reopening and removal used temporary stores. No application was installed.
+
+The cached check bypassed HTTP. Verify real transfers and redirects separately. Native picker behavior, permissions, live capture and release builds remain untested. Abrupt termination or unknown ownership can leave unreferenced files. No recognition or answer-quality claim follows from these checks.
