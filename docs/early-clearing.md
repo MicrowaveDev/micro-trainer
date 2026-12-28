@@ -1,6 +1,6 @@
 # Clearing automatic Early suggestions
 
-[Issue #43](https://github.com/MicrowaveDev/micro-trainer/issues/43) · [Earlier experiment A](experiment-history.md#7-follow-up-experiments-on-the-frozen-run) · [Reader behavior](ui.md#early-answers)
+[Issue #43](https://github.com/MicrowaveDev/micro-trainer/issues/43) · [Earlier experiment A](experiment-history.md#7-follow-up-experiments-on-the-frozen-run) · [Reader behavior](ui.md#answer-timing)
 
 ## Decision and scope
 
