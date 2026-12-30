@@ -43,13 +43,31 @@ try {
             saved: false,
             stale: false,
           });
+          const catalog = () => ({
+            entries: folder.keys.map((key) => ({
+              key,
+              token: key + (window.changed && key === a ? "-edited" : "-grant"),
+              tags: [
+                "company:" +
+                  (key === a || key.includes("example") ? "example" : "second"),
+                "role:test",
+                "interview:" + key,
+                "topic:cache",
+                ...(window.changed && key === a ? ["topic:edited"] : []),
+                ...(key === bad ? ["company:foo", "role:foo", "foo"] : []),
+              ],
+            })),
+            skipped: 0,
+            limited: false,
+          });
           window.starts = [];
+          window.loads = 0;
           let revision = 0;
           const read = () => {
             if (folder.selected) {
               const company = folder.selected === a ? "example" : "second";
               folder.cards = Array.from(
-                { length: window.single ? 1 : 2 },
+                { length: sessionStorage.first ? 29 : window.single ? 1 : 2 },
                 (_, i) => ({
                   question: "Question " + company + " " + i,
                   answer: "Answer " + i,
@@ -69,7 +87,7 @@ try {
               ? "Unsupported interview format. Check questions."
               : null;
             folder.revision = String(++revision);
-            return structuredClone(folder);
+            return { ...structuredClone(folder), catalog: catalog() };
           };
           window.__TAURI_INTERNALS__ = {
             invoke: async (cmd, args) => {
@@ -80,7 +98,16 @@ try {
                       (resolve) => (window.releaseRestore = resolve),
                     );
                   return {
-                    cards: [],
+                    cards: [
+                      {
+                        question: "Sample",
+                        answer: "Practice",
+                        documentKey: "guide",
+                        blockKey: "1",
+                        tags: ["practice"],
+                      },
+                    ],
+                    folderSupported: true,
                     root: "/mock/archive",
                     speech: true,
                     earlyAvailable: true,
@@ -91,11 +118,23 @@ try {
                     throw Error("Wrong archive");
                   return [];
                 case "speech_files":
+                  if (sessionStorage.first) return null;
                   return { model: "/mock/model", silero: "/mock/vad" };
                 case "suggestion_files":
                   return "/mock/pack";
                 case "interview_folder": {
                   const r = args.request;
+                  if (r.action === "catalog") {
+                    if (window.holdCatalog)
+                      await new Promise(
+                        (resolve) =>
+                          (window.releaseCatalog = () => {
+                            window.holdCatalog = false;
+                            resolve();
+                          }),
+                      );
+                    return catalog();
+                  }
                   if (
                     (r.action === "open" && !folder.connected) ||
                     r.action === "leave"
@@ -106,6 +145,7 @@ try {
                     folder.connected = true;
                   }
                   if (r.action === "select") {
+                    if (r.token !== r.key + "-grant") throw "Invalid selection";
                     if (r.key === bad) throw "Unsupported interview format.";
                     folder.selected = r.key;
                   }
@@ -161,15 +201,20 @@ try {
                   }
                   return;
                 case "load":
-                  return [
-                    {
-                      question: "Other",
-                      answer: "Other",
-                      tags: ["company:example"],
-                      documentKey: "other",
-                      blockKey: "1",
-                    },
-                  ];
+                  window.loads++;
+                  return {
+                    id: args.import ? "json-id" : "memora-id",
+                    search: !!args.token,
+                    cards: [
+                      {
+                        question: "Other",
+                        answer: "Other",
+                        tags: ["company:example"],
+                        documentKey: "other",
+                        blockKey: "1",
+                      },
+                    ],
+                  };
                 default:
                   throw Error("Unexpected IPC " + cmd);
               }
@@ -183,6 +228,7 @@ try {
         await page.mouse.move(1, 1);
         await page.evaluate(() => document.fonts.ready);
         await page.screenshot({
+          animations: "disabled",
           path:
             ".local/interview-" +
             width +
@@ -209,6 +255,118 @@ try {
       const source = () => page.getByTestId("source-summary").click();
       const toggle = page.getByTestId("toggle");
       await page.goto(url);
+      // First launch without models. Connect while browsing Sample.
+      await page.evaluate(() => {
+        sessionStorage.first = "yes";
+      });
+      await page.reload();
+      await button("All Q&A").click();
+      const topic = button("Company, role or topic");
+      const find = page.getByLabel("Find topic");
+      await topic.click();
+      await shot("connect");
+      const grant = button("Connect interview folder");
+      await grant.click();
+      await grant.waitFor();
+      assert.equal(
+        await page.evaluate(() => window.folder.connected),
+        undefined,
+      );
+      await page.evaluate(() => (window.confirmFolder = true));
+      await grant.click();
+      await find.fill("example");
+      const available = page.getByTestId("available-topic");
+      await available.first().waitFor();
+      assert.equal(await available.count(), 1);
+      await find.fill("foo");
+      for (const kind of ["Company", "Role", "Topic"]) {
+        const row = page.getByRole("button", {
+          name: "Foo · Interview · " + bad + " · " + kind,
+          exact: true,
+        });
+        assert.match(await row.innerText(), new RegExp(kind));
+      }
+      await find.fill("test");
+      assert.equal(await available.count(), 3);
+      await find.fill("cache");
+      assert.equal(await available.count(), 3);
+      await page.keyboard.press("Escape");
+      assert(await topic.evaluate((el) => el === document.activeElement));
+      const extra = "2026-03-04-example-" + "platform".repeat(12);
+      await page.evaluate((key) => {
+        window.folder.keys.unshift(key);
+        window.holdCatalog = true;
+      }, extra);
+      await topic.click();
+      await find.fill("example");
+      await page.keyboard.press("ArrowDown");
+      await page.evaluate(() => window.releaseCatalog());
+      await available.nth(1).waitFor();
+      assert.equal(await available.count(), 3);
+      assert.equal(await find.inputValue(), "example");
+      assert.match(
+        await page.locator(":focus").getAttribute("aria-label"),
+        new RegExp(a),
+      );
+      await shot("collisions");
+      assert(
+        await page
+          .locator("dialog[open] .options")
+          .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      );
+      await page.keyboard.press("Enter");
+      const library = page.getByTestId("library");
+      await library.getByText("Question example 28", { exact: true }).waitFor();
+      assert.equal(await library.locator("details").count(), 29);
+      await shot("all-29");
+      await button("Live").click();
+      await topic.click();
+      await find.fill("example");
+      await page
+        .getByTestId("active-topic")
+        .filter({ hasText: "Example" })
+        .waitFor();
+      assert.equal(await page.getByTestId("active-topic").count(), 1);
+      await shot("verified");
+      assert.match(await page.getByTestId("active-topic").innerText(), /29/);
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => (window.changed = true));
+      await topic.click();
+      await page.getByText(/Interview metadata changed/).waitFor();
+      await page.keyboard.press("Escape");
+      assert.match(await topic.innerText(), /Example/);
+      await page.evaluate(() => (window.changed = false));
+      await page.getByLabel("Accept Terms of Use").click();
+      await toggle.click();
+      await button("Stop").waitFor();
+      assert.equal(await topic.count(), 0);
+      assert.equal(
+        await page.evaluate(() => window.starts[0].tag),
+        "company:example",
+      );
+      await toggle.click();
+      await topic.waitFor();
+      await pick("Company, role or topic", "Use Sample");
+      await page
+        .getByTestId("source-summary")
+        .filter({ hasText: "Sample library" })
+        .waitFor();
+      await topic.click();
+      await find.fill("role:test");
+      await available.filter({ hasText: bad }).click();
+      await page.getByText("Unsupported interview format.").waitFor();
+      assert.match(
+        await page.getByTestId("source-summary").innerText(),
+        /Sample/,
+      );
+      assert.equal(await page.evaluate(() => window.loads), 0);
+      assert.equal(await page.evaluate(() => localStorage.topic), undefined);
+      await page.evaluate(() => {
+        delete sessionStorage.first;
+        localStorage.clear();
+      });
+      await page.reload();
+
       await source();
       await pick("Library source", "Interview folder");
       await shot("first");
@@ -229,7 +387,7 @@ try {
       await done();
       const tag = button("Company, role or topic");
       assert.match(await tag.innerText(), /Example/);
-      await pick("Company, role or topic", "Cache");
+      await pick("Company, role or topic", "Cache · Interview · " + a);
       assert.equal(await page.evaluate(() => localStorage.topic), undefined);
       await source();
       await button("Reload").click();
@@ -244,7 +402,7 @@ try {
         delete sessionStorage.holdRestore;
         window.releaseRestore();
       });
-      await page.getByText(a, { exact: true }).waitFor();
+      await page.locator(".interview-summary").filter({ hasText: a }).waitFor();
       assert.match(await tag.innerText(), /Example/);
       assert(await toggle.isDisabled());
       await page.getByLabel("Accept Terms of Use").click();
@@ -314,6 +472,24 @@ try {
       await toggle.click();
       await button("Start session").waitFor();
       await source();
+      // Retain distinct native identities through JSON → Memora → interview → JSON.
+      await pick("Library source", "Local JSON");
+      await page.getByLabel("Import JSON").setInputFiles({
+        name: "local.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(
+          JSON.stringify([
+            {
+              documentKey: "guide",
+              blockKey: "1",
+              question: "Other",
+              answer: "Other",
+              tags: ["company:example"],
+            },
+          ]),
+        ),
+      });
+      await button("Replace").waitFor();
       await pick("Library source", "Memora · search");
       await page.locator("[name=origin]").fill("https://mock.invalid");
       await page.locator("[name=password]").fill("mock");
@@ -332,14 +508,76 @@ try {
       );
       await toggle.click();
       await button("Start session").waitFor();
+      await pick("Company, role or topic", "Example · Interview · " + a);
+      await page.locator(".interview-summary").filter({ hasText: a }).waitFor();
+      await pick("Company, role or topic", "Use Local JSON");
+      await page
+        .getByTestId("source-summary")
+        .filter({ hasText: "Local JSON" })
+        .waitFor();
+      await toggle.click();
+      await button("Stop").waitFor();
+      assert.equal(
+        await page.evaluate(() => window.starts.at(-1).libraryId),
+        "json-id",
+      );
+      await toggle.click();
+      await topic.waitFor();
+      await pick("Company, role or topic", "Use Memora");
+      await page
+        .getByTestId("source-summary")
+        .filter({ hasText: "browse only" })
+        .waitFor();
+      assert.equal(await page.evaluate(() => window.loads), 2);
+      await toggle.click();
+      await button("Stop").waitFor();
+      const browse = await page.evaluate(() => window.starts.at(-1));
+      assert(
+        browse.libraryId === "memora-id" &&
+          !browse.allow &&
+          browse.provider === "browse" &&
+          !browse.tag,
+      );
+      await toggle.click();
+      await topic.waitFor();
+      // A replacement browse login lacks a bearer. Search must leave Browse reachable.
+      await source();
+      await page.locator("[name=origin]").fill("https://browse.invalid");
+      await page.locator("[name=password]").fill("mock");
+      await button("Load library").click();
+      await pick("Library source", "Memora · search");
+      await done();
+      assert(await toggle.isDisabled());
+      await pick("Company, role or topic", "Use Memora");
+      assert.equal(await page.evaluate(() => window.loads), 3);
+      await toggle.click();
+      await button("Stop").waitFor();
+      const noBearer = await page.evaluate(() => window.starts.at(-1));
+      assert(noBearer.provider === "browse" && !noBearer.allow);
+      await toggle.click();
+      await topic.waitFor();
+      // Deliver a delayed catalog after revocation. No old rows may reappear.
+      await page.evaluate(() => (window.holdCatalog = true));
+      await topic.click();
+      await page.waitForFunction(() => !!window.releaseCatalog);
+      await page.keyboard.press("Escape");
       await source();
       await pick("Library source", "Interview folder");
       await button("Disconnect").click();
       await connect.waitFor();
       await done();
       assert(await toggle.isDisabled());
+      await page.evaluate(() => window.releaseCatalog());
+      await topic.click();
+      await find.fill("role:test");
+      await grant.waitFor();
+      assert.equal(await available.count(), 0);
+      await page.keyboard.press("Escape");
       await page.reload();
-      await page.getByText("Sample library", { exact: true }).waitFor();
+      await page
+        .getByTestId("source-summary")
+        .filter({ hasText: "Sample library" })
+        .waitFor();
       assert.deepEqual(errors, []);
       await page.close();
       console.log("Interview mock IPC passed", width, height, colorScheme);

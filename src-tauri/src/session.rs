@@ -56,6 +56,7 @@ pub struct Options {
     replay: PathBuf,
     provider: String,
     revision: String,
+    library_id: String,
     stale: bool,
     allow: bool,
     #[serde(skip)]
@@ -78,7 +79,11 @@ pub fn fixture() -> Library {
 #[derive(Default)]
 pub struct Hub {
     pub folder: crate::connection::Connection,
-    pub library: Option<Library>,
+    pub imported: Option<Library>,
+    pub import_id: String,
+    pub memora: Option<Library>,
+    pub memora_id: String,
+    pub search_enabled: bool,
     pub active: Option<Handle>,
 }
 pub struct Handle {
@@ -198,7 +203,16 @@ impl Hub {
                 client: None,
                 cards: Arc::new(vec![]),
             },
-            "connected" | "browse" | "import" => self.library.clone().ok_or("Load Memora first")?,
+            "import" if self.import_id == opts.library_id => {
+                self.imported.clone().ok_or("Import cards first")?
+            }
+            "connected" | "browse"
+                if self.memora_id == opts.library_id
+                    && (opts.provider == "browse" || self.search_enabled) =>
+            {
+                self.memora.clone().ok_or("Reload the selected provider")?
+            }
+            "import" | "connected" | "browse" => return Err("Reload the selected provider".into()),
             _ => return Err("Choose a library".into()),
         };
         if (opts.provider == "import" && lib.client.is_some())
@@ -1580,8 +1594,8 @@ mod tests {
         Arc::make_mut(&mut lib.cards).truncate(6);
         let mut hub = Hub {
             folder: Default::default(),
-            library: Some(lib),
-            active: None,
+            imported: Some(lib),
+            ..Default::default()
         };
         hub.start(opts.clone()).unwrap();
         let h = hub.active.as_ref().unwrap();
@@ -1682,8 +1696,8 @@ mod tests {
             .is_err());
         let mut hub = Hub {
             folder: Default::default(),
-            library: Some(fixture()),
-            active: None,
+            imported: Some(fixture()),
+            ..Default::default()
         };
         let mut opts = parse(base);
         opts.root = dir.path().into();
@@ -1713,8 +1727,8 @@ mod tests {
         cards.pop();
         let mut hub = Hub {
             folder: Default::default(),
-            library: Some(lib),
-            active: None,
+            imported: Some(lib),
+            ..Default::default()
         };
         let opts = Options {
             early: true,
@@ -1729,7 +1743,7 @@ mod tests {
             ..Default::default()
         };
         assert!(hub.start(opts.clone()).is_err());
-        hub.library = Some(fixture());
+        hub.imported = Some(fixture());
         let opts = Options {
             tag: String::new(),
             ..opts
@@ -1996,8 +2010,8 @@ mod tests {
         Arc::make_mut(&mut lib.cards)[0].question = "Could you please explain what is a cache, how a cache stores reusable results close to readers and how an expiry policy can control stale reads?".into();
         let mut hub = Hub {
             folder: Default::default(),
-            library: Some(lib),
-            active: None,
+            imported: Some(lib),
+            ..Default::default()
         };
         let bad = Options {
             model: "missing".into(),
@@ -2066,7 +2080,7 @@ mod tests {
         let done = Arc::new(AtomicBool::new(false));
         let mut hub = Hub {
             folder: Default::default(),
-            library: None,
+            imported: None,
             active: Some(Handle {
                 id: "delayed".into(),
                 snapshot: job.state.clone(),
@@ -2075,6 +2089,7 @@ mod tests {
                 done: done.clone(),
                 runtime: Default::default(),
             }),
+            ..Default::default()
         };
         waiting.recv_timeout(Duration::from_secs(2)).unwrap();
         hub.stop();

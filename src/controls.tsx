@@ -66,7 +66,15 @@ export function Tool({
   );
 }
 
-type Choice = { value: string; label: string; group?: string; count?: number };
+export type Choice = {
+  detail?: string;
+  origin?: string;
+  search?: string;
+  value: string;
+  label: string;
+  group?: string;
+  count?: number;
+};
 export function choices(items: Record<string, string>): Choice[] {
   return Object.entries(items).map(([value, label]) => ({ value, label }));
 }
@@ -102,6 +110,7 @@ export function Picker({
   label,
   value,
   items,
+  onOpen,
   icon,
   onChange,
   hint,
@@ -111,6 +120,7 @@ export function Picker({
   label: string;
   value: string;
   items: Choice[];
+  onOpen?: () => void;
   icon: IconName;
   onChange: (v: string) => void;
   hint?: string;
@@ -120,15 +130,29 @@ export function Picker({
   const ref = useRef<HTMLDialogElement>(null);
   const [query, filter] = useState("");
   const selected = items.find((i) => i.value === value)?.label ?? value;
-  const visible = items.filter((i) =>
-    (i.label + " " + i.value)
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
-  );
+  const [expanded, expand] = useState(false);
+  const visible =
+    icon === "tag" && !expanded
+      ? []
+      : items.filter((i) =>
+          (i.label + " " + (i.search ?? i.value))
+            .toLowerCase()
+            .includes(query.trim().toLowerCase()),
+        );
+  React.useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!dialog?.open || icon !== "tag") return;
+    if (!dialog.contains(document.activeElement))
+      dialog.querySelector("input")?.focus();
+    else if (document.activeElement?.matches("button"))
+      document.activeElement.scrollIntoView({ block: "nearest" });
+  }, [items, icon]);
   function open(e: React.MouseEvent) {
     const dialog = ref.current!,
       rect = e.currentTarget.getBoundingClientRect();
+    expand(true);
     dialog.showModal();
+    onOpen?.();
     function position() {
       dialog.style.left =
         Math.max(8, Math.min(rect.left, innerWidth - dialog.offsetWidth - 8)) +
@@ -166,9 +190,13 @@ export function Picker({
         <Icon name="down" />
       </button>
       <dialog
+        className={icon === "tag" ? "topic-menu" : undefined}
         ref={ref}
         aria-label={label}
-        onClose={() => filter("")}
+        onClose={() => {
+          filter("");
+          expand(false);
+        }}
         onClick={(e) => {
           if (e.target !== e.currentTarget) return;
           const r = e.currentTarget.getBoundingClientRect();
@@ -181,10 +209,17 @@ export function Picker({
             e.currentTarget.close();
         }}
         onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.currentTarget.close();
+            return;
+          }
           if (!["ArrowUp", "ArrowDown"].includes(e.key)) return;
           e.preventDefault();
           const buttons = Array.from(
-            e.currentTarget.querySelectorAll("button"),
+            e.currentTarget.querySelectorAll<HTMLButtonElement>(
+              "button:not(:disabled)",
+            ),
           );
           const i = buttons.indexOf(
             document.activeElement as HTMLButtonElement,
@@ -208,26 +243,50 @@ export function Picker({
           />
         )}
         <div className="options">
-          {visible.map(({ value: v, label: title, count, group }, i) => (
-            <React.Fragment key={v}>
-              {group && group !== visible[i - 1]?.group && (
-                <small>{group}</small>
-              )}
-              <button
-                type="button"
-                aria-pressed={v === value}
-                title={v}
-                onClick={() => {
-                  onChange(v);
-                  ref.current?.close();
-                }}
-              >
-                <span>{title}</span>
-                {count != null && <small>{count}</small>}
-                {v === value && <Icon name="check" />}
-              </button>
-            </React.Fragment>
-          ))}
+          {visible.map(
+            ({ value: v, label: title, count, group, detail, origin }, i) => (
+              <React.Fragment key={v}>
+                {group && group !== visible[i - 1]?.group && (
+                  <small>{group}</small>
+                )}
+                <button
+                  type="button"
+                  aria-pressed={v === value}
+                  title={visible[i].search ?? v}
+                  aria-label={
+                    origin
+                      ? [
+                          title,
+                          origin,
+                          detail,
+                          count === undefined ? "" : count + " cards",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : undefined
+                  }
+                  data-testid={
+                    origin
+                      ? count === undefined
+                        ? "available-topic"
+                        : "active-topic"
+                      : undefined
+                  }
+                  onClick={() => {
+                    onChange(v);
+                    ref.current?.close();
+                  }}
+                >
+                  <span>
+                    {title}
+                    {detail && <small className="preparation">{detail}</small>}
+                  </span>
+                  {count != null && <small>{count}</small>}
+                  {v === value && <Icon name="check" />}
+                </button>
+              </React.Fragment>
+            ),
+          )}
           {!visible.length && <p>No matching topics.</p>}
         </div>
         {children}

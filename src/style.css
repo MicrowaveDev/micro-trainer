@@ -1039,3 +1039,21 @@ input::placeholder {
   color: var(--muted);
   font-size: 13px;
 }
+
+dialog.topic-menu {
+  width: min(334px, 94vw);
+  max-height: 78vh;
+}
+dialog .options > small {
+  flex: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+dialog .preparation {
+  margin-top: 2px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+dialog .connect {
+  color: var(--accent);
+}
