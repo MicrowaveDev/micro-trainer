@@ -91,7 +91,38 @@ type Snapshot = {
   path: string;
   error?: string;
 };
+type Interview = {
+  label: string;
+  keys: string[];
+  selected?: string;
+  saved: boolean;
+  stale: boolean;
+  error?: string;
+  revision: string;
+  cards?: Card[];
+};
+type FolderRequest =
+  | { action: "open" | "choose" | "refresh" | "disconnect" | "leave" }
+  | { action: "select"; key: string }
+  | { action: "remember"; enabled: boolean };
+function folderRequest(request: FolderRequest) {
+  return invoke<Interview | null | { cancelled: true }>("interview_folder", {
+    request,
+  });
+}
+function cardCount(count: number) {
+  return count === 1 ? "1 card" : count + " cards";
+}
+function defaultTag(folder?: Interview | null) {
+  return (
+    folder?.cards?.[0]?.tags.find((t) => t.startsWith("company:")) ??
+    folder?.cards?.[0]?.tags.find((t) => t.startsWith("interview:")) ??
+    ""
+  );
+}
 type Init = {
+  folderSupported?: boolean;
+  folder?: Interview;
   earlyAvailable?: boolean;
   demo?: boolean;
   probe?: string;
@@ -119,6 +150,7 @@ const modes = {
 const providers = {
   fixture: "Sample library",
   import: "Local JSON",
+  folder: "Interview folder",
   browse: "Memora · browse only",
   connected: "Memora · search",
   direct: "Ask GPT directly",
@@ -131,6 +163,10 @@ function App() {
   const [libraryState, setLibraryState] = useState<
     "idle" | "loading" | "error"
   >("idle");
+  const [folder, setFolder] = useState<Interview | null>(null);
+  const [useStale, allowStale] = useState(false);
+  const changing = useRef(false);
+  const explicitTopic = useRef(false);
   const [refreshing, refresh] = useState(false);
   const [sessionGpt, setSessionGpt] = useState(false);
   const [gpt, enableGpt] = useState(false),
@@ -175,7 +211,8 @@ function App() {
       }
     : preferences;
   const typed = cfg.mode === "typed",
-    direct = cfg.provider === "direct";
+    direct = cfg.provider === "direct",
+    localFolder = cfg.provider === "folder";
   useEffect(() => {
     if (
       s.status === "Failed" &&
@@ -250,12 +287,14 @@ function App() {
       ? info?.cards
       : direct || cfg.provider === "off"
         ? []
-        : remote;
+        : localFolder
+          ? folder?.cards
+          : remote;
   const suggestions = useSuggestions(
     !!info?.earlyAvailable &&
       !active &&
       ((settings && open === "speech") ||
-        (cfg.provider === "import" && !!cards)),
+        ((cfg.provider === "import" || localFolder) && !!cards)),
   );
   const busy = waiting || suggestions.busy;
   const turns = s.turns.filter((t) => t.result !== "Skipped"),
@@ -429,7 +468,8 @@ function App() {
   useEffect(() => {
     invoke<Init>("init")
       .then((v) => {
-        setInfo(v);
+        const { folder: restored, ...init } = v;
+        setInfo(init);
         if (v.probe) {
           loaded(v.cards);
           set((c) => ({
@@ -447,8 +487,10 @@ function App() {
           ...c,
           root,
           mode: v.demo ? "demo" : "device",
-          tag: restoredTag(v.cards),
+          provider: restored ? "folder" : "fixture",
+          tag: restored ? defaultTag(restored) : restoredTag(v.cards),
         }));
+        if (restored) setFolder(restored);
         if (v.speech) void speech.restore();
         return recovery(root);
       })
@@ -691,16 +733,44 @@ function App() {
     return () => window.removeEventListener("keydown", key);
   });
   async function start(trial = false) {
-    if (!accepted || busy || active) return;
+    if (!accepted || busy || active || changing.current) return;
+    changing.current = true;
     const textOnly = trial || typed;
     const useKey = !trial && gpt;
     const mode = trial ? "typed" : cfg.mode;
     wait(true);
     fail("");
     try {
+      let reviewed = folder;
+      if (localFolder) {
+        const next = await folderRequest({ action: "refresh" });
+        if (!next || "cancelled" in next)
+          throw new Error("Reload your interview.");
+        const changed =
+          next.selected !== folder?.selected ||
+          JSON.stringify(next.cards) !== JSON.stringify(cards);
+        reviewed = next;
+        applyFolder(next);
+        if (
+          (next.stale && !useStale) ||
+          !next.cards ||
+          changed ||
+          next.stale !== folder?.stale
+        ) {
+          if (!next.error)
+            fail(
+              "Interview updated. Review the topic and timing, then start again.",
+            );
+          configure("library", "#library .pick");
+          return;
+        }
+      }
       const sessionId = await invoke<string>("start", {
         options: {
           ...cfg,
+          ...(localFolder
+            ? { revision: reviewed?.revision, stale: useStale }
+            : {}),
           timing: trial ? "afterSpeech" : cfg.timing,
           assistance: !trial && (translation || styleEnabled),
           earlyPack: !trial && canSuggest ? suggestions.path : "",
@@ -745,6 +815,7 @@ function App() {
       enableGpt(false);
       changeKey("");
     } finally {
+      changing.current = false;
       wait(false);
     }
   }
@@ -851,15 +922,74 @@ function App() {
     enableGpt(false);
     changeKey("");
   }
-  function changeProvider(provider: string) {
-    if (busy || provider === cfg.provider) return;
+  function applyFolder(next: Interview | null) {
+    const same = next?.selected && next.selected === folder?.selected;
+    const valid =
+      same &&
+      explicitTopic.current &&
+      (!cfg.tag || next?.cards?.some((card) => card.tags.includes(cfg.tag)));
+    const tag = valid ? cfg.tag : defaultTag(next);
+    if (!valid) explicitTopic.current = false;
+    setFolder(next);
+    allowStale(false);
+    set((c) => ({ ...c, tag }));
+    if (!same || tag !== cfg.tag) search("");
+  }
+  async function changeFolder(request: FolderRequest) {
+    if (busy || active || changing.current) return;
+    changing.current = true;
+    wait(true);
     fail("");
-    set({ ...cfg, provider, tag: "" });
-    loaded(undefined);
-    setLibraryState("idle");
-    enableGpt(false);
-    changeKey("");
-    search("");
+    try {
+      const next = await folderRequest(request);
+      if (next && "cancelled" in next) return;
+      applyFolder(next);
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>("#interview .pick, #interview button")
+          ?.focus(),
+      );
+    } catch (e) {
+      report(e);
+    } finally {
+      changing.current = false;
+      wait(false);
+    }
+  }
+  async function changeProvider(provider: string) {
+    if (busy || active || changing.current || provider === cfg.provider) return;
+    changing.current = true;
+    fail("");
+    try {
+      if (localFolder || provider === "folder") {
+        wait(true);
+        const next = await folderRequest({
+          action: localFolder ? "leave" : "open",
+        });
+        if (next && "cancelled" in next) return;
+        applyFolder(next);
+        translate(false);
+        enableStyle(false);
+        setStyleModel("");
+        type("");
+        update(empty);
+      }
+      set((c) => ({
+        ...c,
+        provider,
+        ...(provider === "folder" ? { translator: "" } : { tag: "" }),
+      }));
+      loaded(undefined);
+      setLibraryState("idle");
+      enableGpt(false);
+      changeKey("");
+      search("");
+    } catch (e) {
+      report(e);
+    } finally {
+      changing.current = false;
+      wait(false);
+    }
   }
   async function choosePath(
     key: "model" | "silero" | "root" | "replay" | "earlyPack",
@@ -879,8 +1009,9 @@ function App() {
       wait(false);
     }
   }
-  const librarySource =
-    cfg.provider === "fixture"
+  const librarySource = localFolder
+    ? "Interview"
+    : cfg.provider === "fixture"
       ? "Sample"
       : cfg.provider === "import"
         ? "JSON"
@@ -957,13 +1088,15 @@ function App() {
         : libraryState === "error" && !cards
           ? "Could not load library"
           : cards
-            ? cards.length + " cards"
+            ? cardCount(cards.length)
             : "Library not loaded"}
     </small>
   );
-  const source = providers[cfg.provider as keyof typeof providers];
+  const source = localFolder
+    ? "Interview"
+    : providers[cfg.provider as keyof typeof providers];
   const spoken = ["device", "replay"].includes(cfg.mode);
-  const localSpeech = spoken && cfg.provider === "import";
+  const localSpeech = spoken && (localFolder || cfg.provider === "import");
   const manualInput = noSpeech || !cfg.silero.trim();
   const timingReason = manualInput
     ? "Set up speech recognition to detect questions."
@@ -991,6 +1124,16 @@ function App() {
     !typed && !noSpeech && cfg.mode !== "demo" && !cfg.silero.trim();
   function pendingSetup():
     { message: string; group: Group; target: string } | undefined {
+    if (localFolder && (!cards || (folder?.stale && !useStale)))
+      return {
+        message: folder?.error
+          ? "Review interview"
+          : folder
+            ? "Select interview"
+            : "Choose interview folder",
+        group: "library",
+        target: "#interview button",
+      };
     if (!cards)
       return {
         message: cfg.provider === "import" ? "Import cards" : "Load a library",
@@ -1058,7 +1201,8 @@ function App() {
   );
   function selectTag(tag: string) {
     set({ ...cfg, tag });
-    save("topic", tag);
+    if (localFolder) explicitTopic.current = true;
+    else save("topic", tag);
     search("");
   }
   function stop() {
@@ -1419,7 +1563,10 @@ function App() {
                     disabled={busy}
                     value={cfg.provider}
                     items={choices(providers).filter(
-                      (i) => !typed || i.value !== "off",
+                      (i) =>
+                        (!typed || i.value !== "off") &&
+                        (info?.folderSupported !== false ||
+                          i.value !== "folder"),
                     )}
                     onChange={changeProvider}
                   />
@@ -1443,6 +1590,107 @@ function App() {
                       />
                       {keyField}
                     </>
+                  )}
+                  {localFolder && (
+                    <div id="interview" inert={busy}>
+                      {!folder?.label ? (
+                        <>
+                          <small>
+                            Read dated Markdown with matching metadata in one
+                            folder. Only the selected interview opens. Search
+                            stays on this device.
+                          </small>
+                          <button
+                            className="primary"
+                            onClick={() => changeFolder({ action: "choose" })}
+                          >
+                            Choose interview folder
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          {!folder.keys.length && folder.selected && (
+                            <small>{folder.selected}</small>
+                          )}
+                          {!!folder.keys.length && (
+                            <Picker
+                              label="Interview"
+                              icon="book"
+                              value={folder.selected || "Select interview"}
+                              items={folder.keys.map((value) => ({
+                                value,
+                                label: value,
+                              }))}
+                              onChange={(key) =>
+                                changeFolder({ action: "select", key })
+                              }
+                            />
+                          )}
+                          <small role="status">
+                            {folder.label} ·{" "}
+                            {cards
+                              ? cardCount(cards.length)
+                              : folder.keys.length
+                                ? "Select an interview"
+                                : "No available interviews"}{" "}
+                            · Local only
+                          </small>
+                          {!folder.keys.length && !folder.error && (
+                            <small>
+                              Look for YYYY-MM-DD-name.md with a matching
+                              .memora.json file.
+                            </small>
+                          )}
+                          <Switch
+                            label="Reopen on launch"
+                            on={folder.saved}
+                            change={(enabled) =>
+                              changeFolder({ action: "remember", enabled })
+                            }
+                          />
+                        </>
+                      )}
+                      {folder?.error && (
+                        <small role="alert">{folder.error}</small>
+                      )}
+                      {folder?.stale && (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={useStale}
+                            onChange={(e) => allowStale(e.target.checked)}
+                          />{" "}
+                          Use previous cards once
+                        </label>
+                      )}
+                      {folder && (
+                        <div className="card-import">
+                          {folder.label && (
+                            <button
+                              onClick={() =>
+                                changeFolder({ action: "refresh" })
+                              }
+                            >
+                              Reload
+                            </button>
+                          )}
+                          <button
+                            onClick={() =>
+                              changeFolder({ action: "disconnect" })
+                            }
+                          >
+                            Disconnect
+                          </button>
+                        </div>
+                      )}
+                      {folder?.label && (
+                        <small>
+                          Reopen saves the folder and selection. Disconnect
+                          keeps recordings, which may sync with tags and card
+                          IDs.
+                        </small>
+                      )}
+                    </div>
                   )}
                   {cfg.provider === "fixture" && (
                     <small>
@@ -1539,6 +1787,7 @@ function App() {
 
                   {!direct &&
                     cfg.provider !== "off" &&
+                    !localFolder &&
                     cfg.provider !== "import" &&
                     libraryStatus}
                 </Section>
@@ -1582,7 +1831,7 @@ function App() {
                       )}
                   </Section>
                 )}
-                {!direct && (
+                {!direct && !localFolder && (
                   <Section
                     {...groupProps}
                     name="assistance"
@@ -1761,6 +2010,16 @@ function App() {
             />
           </div>
         </nav>
+        {localFolder && folder?.selected && (
+          <small
+            className="interview-summary"
+            title={folder.selected + " · " + cfg.tag}
+          >
+            {folder.stale ? "Previous cards · " : ""}
+            {folder.selected}
+            {active && !!tab ? " · " + selectedTopic : ""}
+          </small>
+        )}
         {!active && (!welcome || !!tab) && (
           <div className="bar">
             {!direct && cfg.provider !== "off" && (
