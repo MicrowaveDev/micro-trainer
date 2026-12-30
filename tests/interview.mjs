@@ -281,7 +281,7 @@ try {
       await find.fill("foo");
       for (const kind of ["Company", "Role", "Topic"]) {
         const row = page.getByRole("button", {
-          name: "Foo · Interview · " + bad + " · " + kind,
+          name: "Foo · Interview · " + "2026-03-01 · Test · " + kind,
           exact: true,
         });
         assert.match(await row.innerText(), new RegExp(kind));
@@ -306,7 +306,7 @@ try {
       assert.equal(await find.inputValue(), "example");
       assert.match(
         await page.locator(":focus").getAttribute("aria-label"),
-        new RegExp(a),
+        /2026-03-03 · Test/,
       );
       await shot("collisions");
       assert(
@@ -318,6 +318,7 @@ try {
       const library = page.getByTestId("library");
       await library.getByText("Question example 28", { exact: true }).waitFor();
       assert.equal(await library.locator("details").count(), 29);
+      assert(!(await page.locator("main").innerText()).includes(a));
       await shot("all-29");
       await button("Live").click();
       await topic.click();
@@ -353,7 +354,7 @@ try {
         .waitFor();
       await topic.click();
       await find.fill("role:test");
-      await available.filter({ hasText: bad }).click();
+      await available.filter({ hasText: "2026-03-01" }).click();
       await page.getByText("Unsupported interview format.").waitFor();
       assert.match(
         await page.getByTestId("source-summary").innerText(),
@@ -387,7 +388,10 @@ try {
       await done();
       const tag = button("Company, role or topic");
       assert.match(await tag.innerText(), /Example/);
-      await pick("Company, role or topic", "Cache · Interview · " + a);
+      await pick(
+        "Company, role or topic",
+        "Cache · Interview · 2026-03-03 · Test",
+      );
       assert.equal(await page.evaluate(() => localStorage.topic), undefined);
       await source();
       await button("Reload").click();
@@ -402,7 +406,8 @@ try {
         delete sessionStorage.holdRestore;
         window.releaseRestore();
       });
-      await page.locator(".interview-summary").filter({ hasText: a }).waitFor();
+      await topic.filter({ hasText: "Example" }).waitFor();
+      assert.equal(await page.getByText(a, { exact: true }).count(), 0);
       assert.match(await tag.innerText(), /Example/);
       assert(await toggle.isDisabled());
       await page.getByLabel("Accept Terms of Use").click();
@@ -434,6 +439,7 @@ try {
       await source();
       await page.getByLabel("Use previous cards once").check();
       await done();
+      await page.getByText("Previous cards", { exact: true }).waitFor();
       await toggle.click();
       await button("Stop").waitFor();
       assert(
@@ -508,8 +514,12 @@ try {
       );
       await toggle.click();
       await button("Start session").waitFor();
-      await pick("Company, role or topic", "Example · Interview · " + a);
-      await page.locator(".interview-summary").filter({ hasText: a }).waitFor();
+      await pick(
+        "Company, role or topic",
+        "Example · Interview · 2026-03-03 · Test",
+      );
+      await topic.filter({ hasText: "Example" }).waitFor();
+      assert.equal(await page.getByText(a, { exact: true }).count(), 0);
       await pick("Company, role or topic", "Use Local JSON");
       await page
         .getByTestId("source-summary")

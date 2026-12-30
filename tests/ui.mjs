@@ -916,13 +916,19 @@ try {
   assert.equal(await library.locator("details[open]").count(), 1);
   assert.equal(await library.evaluate((el) => el.scrollTop), 180);
   await toggle.click();
-  const savedFolder = page.getByRole("link", {
-    name: "/temporary/Interviews/example",
-    exact: true,
-  });
+  const savedFolder = button("Open recording folder");
   await savedFolder.waitFor();
-  assert(!(await page.evaluate(() => window.commands.includes("open"))));
+  await page.getByText("Recording saved", { exact: true }).waitFor();
+  await page.getByText("1:01:01", { exact: true }).waitFor();
+  const path = page.getByText("/temporary/Interviews/example", { exact: true });
+  assert(!(await path.isVisible()));
   await shot("saved");
+  const disclosure = page.getByText("Folder path", { exact: true });
+  await disclosure.focus();
+  await page.keyboard.press("Enter");
+  await path.waitFor();
+  assert(!(await page.evaluate(() => window.commands.includes("open"))));
+  await disclosure.click();
   await savedFolder.click();
   assert(await page.evaluate(() => window.commands.includes("open")));
   await button("New session").click();
@@ -1147,6 +1153,8 @@ try {
   });
   await toggle.click();
   await page.getByText(/Disk full/).waitFor();
+  await page.getByText("Recording incomplete", { exact: true }).waitFor();
+  await shot("partial");
   await savedFolder.waitFor();
   // Simulate an interrupted capture with mock IPC only.
   await page.evaluate(() => (location.hash = ""));
