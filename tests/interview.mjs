@@ -62,6 +62,7 @@ try {
           });
           window.starts = [];
           window.loads = 0;
+          window.refreshes = 0;
           let revision = 0;
           const read = () => {
             if (folder.selected) {
@@ -80,6 +81,16 @@ try {
                     "topic:cache",
                   ],
                 }),
+              );
+            }
+            if (window.insert && folder.cards) {
+              folder.cards.unshift({
+                ...folder.cards[0],
+                question: "Question inserted",
+                answer: "Unrelated",
+              });
+              folder.cards.forEach(
+                (card, i) => (card.blockKey = "q0" + (i + 1)),
               );
             }
             folder.stale = !!window.invalid;
@@ -164,6 +175,7 @@ try {
                       connected: true,
                     });
                   else delete sessionStorage.saved;
+                  if (r.action === "refresh") window.refreshes++;
                   if (window.delay && r.action === "refresh")
                     await new Promise((resolve) => (window.release = resolve));
                   return read();
@@ -192,6 +204,7 @@ try {
                   return "mock";
                 }
                 case "snapshot":
+                  if (window.preparing) return null;
                   return structuredClone(window.frame);
                 case "control":
                   if (args.action === "stop") {
@@ -254,6 +267,30 @@ try {
       const done = () => button("Done").click();
       const source = () => page.getByTestId("source-summary").click();
       const toggle = page.getByTestId("toggle");
+      const refreshes = () => page.evaluate(() => window.refreshes);
+      const refocus = () =>
+        page.evaluate(() => {
+          window.dispatchEvent(new Event("blur"));
+          window.dispatchEvent(new Event("focus"));
+        });
+      const expectNoRefresh = async () => {
+        const before = await refreshes();
+        await refocus();
+        assert.equal(await refreshes(), before);
+      };
+      const holdRefresh = async () => {
+        await page.evaluate(() => {
+          window.delay = true;
+          delete window.release;
+        });
+        await refocus();
+        await page.waitForFunction(() => !!window.release);
+      };
+      const releaseRefresh = () =>
+        page.evaluate(() => {
+          window.delay = false;
+          window.release();
+        });
       await page.goto(url);
       // First launch without models. Connect while browsing Sample.
       await page.evaluate(() => {
@@ -320,6 +357,38 @@ try {
       assert.equal(await library.locator("details").count(), 29);
       assert(!(await page.locator("main").innerText()).includes(a));
       await shot("all-29");
+      const search = page.getByLabel("Search questions and answers");
+      await search.fill("Question");
+      const reading = library.getByText("Question example 15", { exact: true });
+      await reading.click();
+      await search.focus();
+      const top = () =>
+        reading.evaluate((el) => el.getBoundingClientRect().top);
+      const before = await top();
+      await holdRefresh();
+      await refocus();
+      await refocus();
+      assert.equal(await refreshes(), 1);
+      await page.evaluate(() => (window.insert = true));
+      await releaseRefresh();
+      await library.getByText("Question inserted").waitFor();
+      assert.equal(await refreshes(), 2);
+      assert.equal(await search.inputValue(), "Question");
+      assert(await search.evaluate((el) => el === document.activeElement));
+      assert.match(
+        await library.locator("details[open]").innerText(),
+        /Answer 15/,
+      );
+      assert(Math.abs((await top()) - before) <= 1);
+      await page.evaluate(() => (window.insert = false));
+      await refocus();
+      await library
+        .getByText("Question inserted")
+        .waitFor({ state: "detached" });
+      assert.match(
+        await library.locator("details[open]").innerText(),
+        /Answer 15/,
+      );
       await button("Live").click();
       await topic.click();
       await find.fill("example");
@@ -347,11 +416,14 @@ try {
       );
       await toggle.click();
       await topic.waitFor();
+      await holdRefresh();
       await pick("Company, role or topic", "Use Sample");
+      await releaseRefresh();
       await page
         .getByTestId("source-summary")
         .filter({ hasText: "Sample library" })
         .waitFor();
+      await expectNoRefresh();
       await topic.click();
       await find.fill("role:test");
       await available.filter({ hasText: "2026-03-01" }).click();
@@ -376,6 +448,9 @@ try {
       await connect.waitFor();
       await page.evaluate(() => (window.confirmFolder = true));
       await connect.click();
+      await done();
+      await expectNoRefresh();
+      await source();
       await button("Interview").focus();
       await page.keyboard.press("Enter");
       await page.keyboard.press("Escape");
@@ -394,8 +469,26 @@ try {
       );
       assert.equal(await page.evaluate(() => localStorage.topic), undefined);
       await source();
+      await expectNoRefresh();
       await button("Reload").click();
       await done();
+      assert.match(await tag.innerText(), /Cache/);
+      await page.evaluate(() => (window.invalid = true));
+      await refocus();
+      await page.getByText("Previous cards", { exact: true }).waitFor();
+      await source();
+      assert(!(await page.getByLabel("Use previous cards once").isChecked()));
+      await page.getByLabel("Use previous cards once").check();
+      await done();
+      await refocus();
+      await source();
+      assert(!(await page.getByLabel("Use previous cards once").isChecked()));
+      await done();
+      await page.evaluate(() => (window.invalid = false));
+      await refocus();
+      await page
+        .getByText("Previous cards", { exact: true })
+        .waitFor({ state: "hidden" });
       assert.match(await tag.innerText(), /Cache/);
       await page.evaluate(() => (sessionStorage.holdRestore = "yes"));
       await page.reload();
@@ -413,6 +506,15 @@ try {
       await page.getByLabel("Accept Terms of Use").click();
       await page.getByText(/during English speech/).waitFor();
       await shot("restart");
+      assert.equal(await refreshes(), 0);
+      await page.evaluate(() => (window.single = true));
+      await refocus();
+      await page.getByText("Answers appear after speech.").waitFor();
+      assert(await toggle.isEnabled());
+      assert.equal(await page.evaluate(() => window.starts.length), 0);
+      await page.evaluate(() => (window.single = false));
+      await refocus();
+      await page.getByText(/during English speech/).waitFor();
       await source();
       await pick("Interview", bad);
       await page.getByText("Unsupported interview format.").waitFor();
@@ -424,8 +526,10 @@ try {
       await page.getByText("Question second 0").waitFor();
       await shot("library");
       await button("Live").click();
+      await holdRefresh();
       await page.evaluate(() => (window.single = true));
       await toggle.click();
+      await releaseRefresh();
       await page.getByText(/Interview updated/).waitFor();
       assert.equal(await page.evaluate(() => window.starts.length), 0);
       await done();
@@ -457,12 +561,20 @@ try {
       });
       await button("Reload").click();
       await done();
-      await page.evaluate(() => (window.delay = true));
+      const count = await refreshes();
+      await holdRefresh();
+      assert(await toggle.isEnabled());
       await toggle.click();
-      await page.waitForFunction(() => window.release !== undefined);
       assert(await toggle.isDisabled());
-      await page.evaluate(() => window.release());
+      await expectNoRefresh();
+      await page.evaluate(() => (window.preparing = true));
+      await releaseRefresh();
+      await page.getByText("Preparing…").waitFor();
+      await expectNoRefresh();
+      await page.evaluate(() => (window.preparing = false));
       await page.getByRole("article").filter({ hasText: "Answer 0" }).waitFor();
+      assert.equal(await refreshes(), count + 2);
+      await expectNoRefresh();
       const start = await page.evaluate(() => window.starts[1]);
       assert(
         start.provider === "folder" &&
@@ -475,7 +587,20 @@ try {
           !start.assistance,
       );
       await shot("recording");
-      await toggle.click();
+      await page.evaluate(() => {
+        window.frame.status = "Finalizing";
+        window.frame.sequence++;
+      });
+      await page.getByText("Finalizing…").waitFor();
+      await expectNoRefresh();
+      await page.evaluate(() => {
+        window.frame.status = "Saved";
+        window.frame.path = "/mock/archive/example";
+        window.frame.sequence++;
+      });
+      await button("New session").waitFor();
+      await expectNoRefresh();
+      await button("New session").click();
       await button("Start session").waitFor();
       await source();
       // Retain distinct native identities through JSON → Memora → interview → JSON.

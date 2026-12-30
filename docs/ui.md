@@ -62,7 +62,11 @@ Use consecutive numbered level-three headings starting at 1. Match each title ex
 
 An optional `company` in the metadata sets the company tag. A local `2026-03-03-practice.trainer.json` containing only `{"company":"example"}` overrides it. Each card uses the full stem as document key and a block key such as `q01`. Tags are company if known, role, interview and then the original topics.
 
-**Reload** discovers new files and rereads the selection. Start also checks the selection. If cards change, review the updated topic and timing and start again. A valid manual topic remains selected. During recording the cards stay fixed. If a reload fails, repair the files and reload or explicitly choose **Use previous cards once**. On a fresh launch there is no cached copy. A missing interview never selects a different document.
+Before Start, save your edits and switch back to the Micro Trainer window in **Live** or **All Q&A**. With Interview folder active, the app rereads the selected preparation on return. It keeps your search and any topic that still applies. An expanded question stays open if its title is unchanged and it still matches. Check the topic and answer timing after editing. In Settings, use **Reload** to discover new files and reread the selection.
+
+Start checks the selection again. If cards changed since review, check the updated topic and timing and start again. Cards stay fixed throughout the session. A missing interview never selects a different document.
+
+If you see **Previous cards**, repair the files and switch back or use **Reload**. To use the last good copy instead, choose **Use previous cards once** in Settings. Returning to the window for another automatic refresh clears that choice. On a fresh launch there is no cached copy.
 
 **Reopen on launch** saves the directory path, filesystem identity, indexing grant and selected stem in local app data. It refreshes metadata and reloads the selection on launch even after switching sources. Turn it off to remove the saved choice. **Change folder** replaces the grant and turns off reopening until you enable it again. **Disconnect** also releases the folder in memory. Neither action modifies source documents or deletes recordings. Keep the recording folder separate. Recording archives may retain the tag, document and block keys and hashes. The OS may sync these files. Search stays on device. Memora, GPT and Ollama assistance are disabled for this source.
 
