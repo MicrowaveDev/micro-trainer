@@ -10,6 +10,7 @@ mod e5;
 mod early;
 mod fallback;
 mod models;
+mod preparation;
 #[cfg(early_live)]
 mod prefix;
 #[cfg(early_live)]

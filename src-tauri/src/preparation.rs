@@ -1,0 +1,271 @@
+use crate::Card;
+use serde::{Deserialize, Deserializer};
+use std::collections::BTreeMap;
+
+pub const FORMAT: &str =
+    "Unsupported interview format. Check numbered ### questions, answers and matching metadata.";
+type Result<T> = std::result::Result<T, &'static str>;
+
+#[derive(Deserialize)]
+struct Metadata {
+    role: String,
+    #[serde(default)]
+    company: Option<String>,
+    #[serde(deserialize_with = "unique_titles")]
+    topics: BTreeMap<String, Vec<String>>,
+}
+
+fn unique_titles<'de, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<BTreeMap<String, Vec<String>>, D::Error> {
+    struct Titles;
+    impl<'de> serde::de::Visitor<'de> for Titles {
+        type Value = BTreeMap<String, Vec<String>>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("topics by question")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            let mut out = BTreeMap::new();
+            while let Some((title, tags)) = map.next_entry()? {
+                if out.insert(title, tags).is_some() {
+                    return Err(serde::de::Error::custom(FORMAT));
+                }
+            }
+            Ok(out)
+        }
+    }
+    d.deserialize_map(Titles)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Override {
+    company: String,
+}
+
+fn slug(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 160
+        && s.as_bytes()[0].is_ascii_alphanumeric()
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+}
+
+pub fn dated(s: &str) -> bool {
+    let Some((date, name)) = s.split_at_checked(11) else {
+        return false;
+    };
+    if !slug(name)
+        || !date.bytes().enumerate().all(|(i, b)| {
+            if matches!(i, 4 | 7 | 10) {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        })
+    {
+        return false;
+    }
+    let year = date[..4].parse::<usize>().unwrap();
+    let month = date[5..7].parse::<usize>().unwrap();
+    let day = date[8..10].parse::<usize>().unwrap();
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    year > 0
+        && day > 0
+        && day
+            <= match month {
+                2 if leap => 29,
+                2 => 28,
+                4 | 6 | 9 | 11 => 30,
+                1..=12 => 31,
+                _ => 0,
+            }
+}
+
+fn variant(line: &str) -> Option<(usize, &str)> {
+    for (i, label) in ["Simple", "Senior", "Example"].iter().enumerate() {
+        for marker in [
+            format!("{label}:"),
+            format!("**{label}:**"),
+            format!("**{label}**:"),
+        ] {
+            if let Some(rest) = line.strip_prefix(&marker) {
+                return Some((i, rest.trim_start()));
+            }
+        }
+    }
+    None
+}
+
+fn answers(body: &str) -> Result<(String, Option<String>, Option<String>)> {
+    let mut parts = [String::new(), String::new(), String::new()];
+    let mut next = 0;
+    for line in body.trim().lines() {
+        let line = if let Some((index, text)) = variant(line) {
+            if index != next || (next == 0 && !parts[0].is_empty()) {
+                return Err(FORMAT);
+            }
+            next += 1;
+            text
+        } else {
+            line
+        };
+        let part = &mut parts[next.saturating_sub(1)];
+        if !part.is_empty() {
+            part.push('\n')
+        }
+        part.push_str(line);
+    }
+    let [simple, senior, example] = parts.map(|s| s.trim().to_owned());
+    match next {
+        0 if !simple.is_empty() => Ok((simple, None, None)),
+        3 if !simple.is_empty()
+            && !senior.is_empty()
+            && !example.is_empty()
+            && simple != senior
+            && simple != example
+            && example != senior =>
+        {
+            Ok((simple, Some(senior), Some(example)))
+        }
+        _ => Err(FORMAT),
+    }
+}
+
+pub fn parse(stem: &str, md: &str, meta: &str, extra: Option<&str>) -> Result<Vec<Card>> {
+    let mut data: Metadata = serde_json::from_str(meta).map_err(|_| FORMAT)?;
+    if let Some(raw) = extra {
+        data.company = Some(
+            serde_json::from_str::<Override>(raw)
+                .map_err(|_| FORMAT)?
+                .company,
+        );
+    }
+    if !dated(stem) || !slug(&data.role) || data.company.as_deref().is_some_and(|s| !slug(s)) {
+        return Err(FORMAT);
+    }
+    let mut cards = Vec::new();
+    let mut lines = md.lines().peekable();
+    while let Some(line) = lines.next() {
+        let Some(heading) = line.trim().strip_prefix("### ") else {
+            continue;
+        };
+        let heading = heading.trim();
+        if !heading.starts_with(|c: char| c.is_ascii_digit()) {
+            continue;
+        }
+        let (number, title) = heading.split_once(". ").ok_or(FORMAT)?;
+        let n = cards.len() + 1;
+        if number != n.to_string() || title.is_empty() || title.trim() != title {
+            return Err(FORMAT);
+        }
+        let raw = data.topics.remove(title).ok_or(FORMAT)?;
+        let mut tags = Vec::new();
+        if let Some(company) = &data.company {
+            tags.push(format!("company:{company}"))
+        }
+        tags.push(format!("role:{}", data.role));
+        tags.push(format!("interview:{stem}"));
+        for tag in raw {
+            if tag.is_empty()
+                || tag.trim() != tag
+                || tag.chars().any(char::is_control)
+                || matches!(
+                    tag.split_once(':')
+                        .map(|(s, _)| s.trim().to_ascii_lowercase())
+                        .as_deref(),
+                    Some("company" | "role" | "interview")
+                )
+            {
+                return Err(FORMAT);
+            }
+            tags.push(tag);
+        }
+        let mut body = String::new();
+        while let Some(line) = lines.next_if(|s| !s.trim_start().starts_with('#')) {
+            body.push_str(line);
+            body.push('\n');
+        }
+        let (answer, senior, example) = answers(&body)?;
+        cards.push(Card {
+            document_key: stem.into(),
+            block_key: format!("q{n:02}"),
+            question: title.into(),
+            answer,
+            senior,
+            example,
+            tags,
+        });
+    }
+    if !data.topics.is_empty() || cards.is_empty() {
+        return Err(FORMAT);
+    }
+    Ok(cards)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const KEY: &str = "2024-02-29-practice";
+    #[test]
+    fn full_document() {
+        let mut md = String::from("# Title\n## Introduction\n### Notes\nSkip this\n");
+        let mut topics = serde_json::Map::new();
+        for n in 1..=29 {
+            if n == 29 {
+                md.push_str("## Questions to the interviewer\n- One?\n- Two?\n## Close\n")
+            }
+            md.push_str(&format!("### {n}. Why {n}?\n\nCafé — {n}.\n\nMore.\n"));
+            topics.insert(format!("Why {n}?"), serde_json::json!(["one", "topic:two"]));
+        }
+        let meta =
+            serde_json::json!({"role":"dev_ops","company":"old","topics":topics}).to_string();
+        let cards = parse(KEY, &md, &meta, Some(r#"{"company":"example"}"#)).unwrap();
+        assert_eq!(cards.len(), 29);
+        assert_eq!(cards[0].block_key, "q01");
+        assert_eq!(cards[27].answer, "Café — 28.\n\nMore.");
+        assert_eq!(cards[28].block_key, "q29");
+        assert_eq!(
+            cards[28].tags,
+            [
+                "company:example",
+                "role:dev_ops",
+                "interview:2024-02-29-practice",
+                "one",
+                "topic:two"
+            ]
+        );
+        assert!(parse(KEY, &md[..md.find("### 29").unwrap()], &meta, None).is_err());
+    }
+    #[test]
+    fn variants_and_invalid_data() {
+        let meta = r#"{"role":"test","topics":{"Why?":["work"]}}"#;
+        let md = "### 1. Why?\n\n**Simple:** A\nSenior: B\nExample: C";
+        let c = &parse(KEY, md, meta, None).unwrap()[0];
+        assert_eq!(c.tags[0], "role:test");
+        assert_eq!(c.senior.as_deref(), Some("B"));
+        for bad in [
+            "### 1. Why?\n## Next",
+            "### 2. Why?\nA",
+            "### 1. Why?\nSimple: A",
+            "### 1. Why?\nA\n### 2. Why?\nB",
+        ] {
+            assert!(parse(KEY, bad, meta, None).is_err());
+        }
+        for bad in ["company:other", "Role:x", "interview:x", ""] {
+            assert!(parse(KEY, md, &meta.replace("work", bad), None).is_err());
+        }
+        assert!(parse(
+            KEY,
+            md,
+            &meta.replace("\"Why?\":", "\"Why?\":[],\"Why?\":"),
+            None
+        )
+        .is_err());
+        assert!(parse(KEY, md, meta, Some(r#"{"company":"test","role":"x"}"#)).is_err());
+        assert!(!dated("2025-02-29-invalid"));
+    }
+}
