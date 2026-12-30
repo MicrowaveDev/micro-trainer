@@ -1,5 +1,6 @@
 # Micro Trainer development plan
 
+[Unified topic menu and automatic interview discovery](unified-topics.md) · #59
 Micro Trainer is an experimental open-source project. The first release should take a user from selecting a company to saving a complete interview on macOS. Check the architecture and builds on Windows and Linux from day one. This is the main plan for issue #1.
 
 This document incorporates the [initial review](plan-review.md) and defines the requirements. The original Stage 0 targets below are hypotheses to test. The [decision log](#decision-log) records work in progress, measurements and later changes.
