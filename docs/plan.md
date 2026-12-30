@@ -352,3 +352,5 @@ Implemented S1–S4. [Results and verification limits](interview-setup.md#result
 ### [#57](https://github.com/MicrowaveDev/micro-trainer/issues/57) · Interview folder
 
 [Integration plan](interview-folder.md) for private local preparation and automatic reload.
+
+Completed I1–I4. [Verification and limits](interview-folder.md#results) describe source isolation, automatic reload, local lookup and synthetic replay.

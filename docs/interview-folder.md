@@ -23,3 +23,13 @@ One Astra Medium session owns I1–I4 and commits locally in order on feature/in
 - Detect edits before Start even in an open window. Refresh safely and recheck timing and selection. Serialize changes with Start, disconnect and late restores in both layers. Do not display A under B on failed switch. Do not silently use stale content. Keep scope explicit after restart, never auto-start.
 - Limit listing to eligible dated preparations with a metadata sidecar. Unrelated Markdown and private notes must not appear. Show a clear unsupported-format message for invalid selections. Expose a generic offline test entry point to verify the native parser against a user-supplied path and expected JSON privately, or tell the coordinator how to call the parser from a disposable test. No private paths or cases in source.
 - Require exact title coverage in topics for the supported format. Prevent accidental truncation and reserved company or role tags in raw topics. Test the final question after unnumbered content. Explain that existing recording archives may retain the tag and document key and may be synced by the OS. Disconnect never removes those archives.
+
+## Results
+
+Implemented I1–I4 through 5ece526. See the [user guide](ui.md#interview-folder). The user chooses a preparation and may enable Reopen on launch. A changed preparation at Start requires review. The reader keeps its own library and selection, and a session freezes its current cards. Disconnect clears the grant and leaves source files and previous archives in place.
+
+Review led to checks for heading-like prose, private sections, ambiguous Markdown, reserved tag aliases, missing files, crowded directories, unsafe preference files and overlapping archive paths. Explicit styles can omit Senior or Example. The reader cannot identify sensitive information embedded in ordinary answer prose.
+
+On macOS arm64, locked desktop suites passed 31 default, 54 Whisper and 54 CPU-only tests. Both synthetic WAV feature runs loaded a folder preparation, retained the running selection after source removal and saved the expected outcome. The coordinator repeated the build and mocked Chromium suite at both sizes in light and dark. Independent offline verification matched all 29 cards with a reference JSON, including answers, identifiers and tags. Restoring a temporary grant and searching each exact question returned its own card first in all 29 cases. This checks data delivery and exact text lookup only.
+
+No actual interview, physical capture, native file picker or release installation was tested. The folder reader is Unix-only. Windows retains Local JSON.
