@@ -126,6 +126,58 @@ fn answers(body: &str) -> Result<(String, Option<String>, Option<String>)> {
     Ok((simple.ok_or(FORMAT)?, senior, example))
 }
 
+// Accept an intentionally small Markdown subset. A malformed heading or
+// fenced example must never silently become part of the preceding answer.
+fn heading(line: &str) -> Result<Option<(usize, &str)>> {
+    let text = line.trim_start();
+    let rest = text.trim_start_matches('#');
+    let level = text.len() - rest.len();
+    if level == 0 || (level == 1 && !rest.is_empty() && !rest.starts_with(char::is_whitespace)) {
+        return Ok(None);
+    }
+    if level > 6
+        || text != line
+        || !rest.starts_with(' ')
+        || rest[1..].trim() != &rest[1..]
+        || rest.len() == 1
+    {
+        return Err(FORMAT);
+    }
+    Ok(Some((level, &rest[1..])))
+}
+
+fn excluded(section: &str) -> bool {
+    let lower = section.to_ascii_lowercase();
+    let words = lower
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .collect::<Vec<_>>();
+    words.iter().any(|w| {
+        matches!(
+            *w,
+            "notes" | "note" | "private" | "interviewer" | "interviewers"
+        )
+    }) || lower.contains("questions to ask")
+        || lower.contains("questions for them")
+}
+
+fn ambiguous(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    let clean = lower.replace(['*', '_'], "");
+    [
+        "note:",
+        "notes:",
+        "private:",
+        "private note",
+        "personal note",
+        "interviewer:",
+        "questions to ask",
+        "questions for the interviewer",
+        "questions to the interviewer",
+    ]
+    .iter()
+    .any(|marker| clean.contains(marker))
+}
+
 pub fn parse(stem: &str, md: &str, meta: &str, extra: Option<&str>) -> Result<Vec<Card>> {
     let mut data: Metadata = serde_json::from_str(meta).map_err(|_| FORMAT)?;
     if let Some(raw) = extra {
@@ -138,17 +190,30 @@ pub fn parse(stem: &str, md: &str, meta: &str, extra: Option<&str>) -> Result<Ve
     if !dated(stem) || !slug(&data.role) || data.company.as_deref().is_some_and(|s| !slug(s)) {
         return Err(FORMAT);
     }
+    if md.contains("<!--") || md.contains("-->") || md.contains("```") || md.contains("~~~") {
+        return Err(FORMAT);
+    }
     let mut cards = Vec::new();
+    let mut skip_level = None;
     let mut lines = md.lines().peekable();
     while let Some(line) = lines.next() {
-        let Some(heading) = line.trim().strip_prefix("### ") else {
+        let Some((level, title)) = heading(line)? else {
             continue;
         };
-        let heading = heading.trim();
-        if !heading.starts_with(|c: char| c.is_ascii_digit()) {
+        if let Some(parent) = skip_level {
+            if level > parent {
+                continue;
+            }
+            skip_level = None;
+        }
+        if level != 3 || !title.starts_with(|c: char| c.is_ascii_digit()) {
+            if excluded(title) {
+                skip_level = Some(level)
+            }
             continue;
         }
-        let (number, title) = heading.split_once(". ").ok_or(FORMAT)?;
+
+        let (number, title) = title.split_once(". ").ok_or(FORMAT)?;
         let n = cards.len() + 1;
         if n > 1024 || number != n.to_string() || title.is_empty() || title.trim() != title {
             return Err(FORMAT);
@@ -177,12 +242,14 @@ pub fn parse(stem: &str, md: &str, meta: &str, extra: Option<&str>) -> Result<Ve
             tags.push(tag);
         }
         let mut body = String::new();
-        while let Some(line) = lines.next_if(|s| {
-            let text = s.trim_start();
-            let rest = text.trim_start_matches('#');
-            !((1..=6).contains(&(text.len() - rest.len()))
-                && (rest.is_empty() || rest.starts_with(char::is_whitespace)))
-        }) {
+        while let Some(&line) = lines.peek() {
+            if heading(line)?.is_some() {
+                break;
+            }
+            if ambiguous(line) {
+                return Err(FORMAT);
+            }
+            lines.next();
             body.push_str(line);
             body.push('\n');
         }
@@ -237,6 +304,28 @@ mod tests {
         );
         assert!(parse(KEY, &md[..md.find("### 29").unwrap()], &meta, None).is_err());
     }
+    #[test]
+    fn private_and_ambiguous_sections() {
+        let meta = r#"{"role":"test","topics":{"Why?":[],"Closing?":[]}}"#;
+        let md="### 1. Why?\n#include <header>\n## Private notes\n### 2. Hidden?\nSecret\n## Questions for the interviewer\n### 2. Ask?\nAlso secret\n## Wrap up\n### 2. Closing?\nDone";
+        let cards = parse(KEY, md, meta, None).unwrap();
+        assert_eq!(cards.len(), 2);
+        assert_eq!(cards[0].answer, "#include <header>");
+        assert_eq!(cards[1].answer, "Done");
+        for bad in [
+            "Note: secret",
+            "**Private notes:** secret",
+            "Answer. <!-- hidden -->",
+            "~~~\n### 2. Example?\n~~~",
+            "```md\n### 2. Example?\n```",
+            " ### 2. Faux?",
+            "###2. Invalid",
+            "###  2. Invalid",
+        ] {
+            assert!(parse(KEY, &md.replace("#include <header>", bad), meta, None).is_err());
+        }
+    }
+
     #[test]
     fn variants_and_invalid_data() {
         let meta = r#"{"role":"test","topics":{"Why?":["work"]}}"#;

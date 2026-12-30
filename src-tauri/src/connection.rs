@@ -52,7 +52,17 @@ impl Connection {
             return Err("Review the interview before starting.".into());
         }
         let grant = self.grant.as_ref().ok_or(UNAVAILABLE)?;
-        match grant.cards() {
+        let current = grant.list().and_then(|keys| {
+            if !grant
+                .selected
+                .as_ref()
+                .is_some_and(|key| keys.contains(key))
+            {
+                return Err(UNAVAILABLE);
+            }
+            grant.cards()
+        });
+        match current {
             Ok(cards) if !stale && cards == *lib.cards => Ok(()),
             Err(_) if stale => Ok(()),
             _ => Err("Interview changed. Reload and review before starting.".into()),
@@ -279,6 +289,21 @@ mod tests {
         let edited = change(&mut hub, Action::Refresh).unwrap();
         assert_eq!(edited["cards"][0]["answer"], "Edited.");
         assert!(start(&mut hub, opts.clone()).is_err());
+        // A listing limit can fail while the old selected file remains readable.
+        for n in 0..256 {
+            for ext in ["md", "memora.json"] {
+                fs::write(data.join(format!("2026-01-01-sample{n}.{ext}")), "").unwrap();
+            }
+        }
+        let crowded = change(&mut hub, Action::Refresh).unwrap();
+        assert_eq!(crowded["stale"], true);
+        assert!(hub
+            .folder
+            .validate(hub.folder.library.as_ref().unwrap(), true)
+            .is_ok());
+        for n in 0..256 {
+            fs::remove_file(data.join(format!("2026-01-01-sample{n}.md"))).unwrap();
+        }
         fs::remove_file(&md).unwrap();
         let stale = change(&mut hub, Action::Refresh).unwrap();
         assert_eq!(stale["stale"], true);

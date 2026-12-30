@@ -188,8 +188,29 @@ impl Grant {
     }
 
     pub fn overlaps(&self, path: &Path) -> bool {
-        let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
-        path.starts_with(&self.root) || self.root.starts_with(path)
+        // The archive may not exist yet. Resolve aliases above its missing
+        // suffix and reject ambiguous paths instead of relying on string prefixes.
+        if !path.is_absolute()
+            || path
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return true;
+        }
+        for ancestor in path.ancestors() {
+            match ancestor.symlink_metadata() {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return true,
+                Ok(_) => {
+                    let Ok(base) = ancestor.canonicalize() else {
+                        return true;
+                    };
+                    let resolved = base.join(path.strip_prefix(ancestor).unwrap());
+                    return resolved.starts_with(&self.root) || self.root.starts_with(&resolved);
+                }
+            }
+        }
+        true
     }
     pub fn label(&self) -> &str {
         self.root
@@ -198,9 +219,30 @@ impl Grant {
             .unwrap_or("Folder")
     }
     pub fn restore(store: &Path) -> Result<Option<Self>> {
-        let file = match fs::File::open(store) {
+        match store.symlink_metadata() {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            other => other.map_err(|_| STORAGE)?,
+            Ok(m) if m.is_file() => {}
+            _ => return Err(STORAGE),
+        }
+        #[cfg(not(unix))]
+        let file = fs::File::open(store).map_err(|_| STORAGE)?;
+        #[cfg(unix)]
+        let file = {
+            use rustix::fs::{open, Mode, OFlags};
+            use std::os::unix::fs::MetadataExt;
+            let file = fs::File::from(
+                open(
+                    store,
+                    OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+                    Mode::empty(),
+                )
+                .map_err(|_| STORAGE)?,
+            );
+            let meta = file.metadata().map_err(|_| STORAGE)?;
+            if !meta.is_file() || meta.nlink() != 1 {
+                return Err(STORAGE);
+            }
+            file
         };
         let grant: Self = serde_json::from_str(&bounded(file, 16384)?).map_err(|_| STORAGE)?;
         if !grant.root.is_absolute() || grant.selected.as_ref().is_some_and(|s| !dated(s)) {
@@ -230,6 +272,27 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
     const STEM: &str = "2026-01-02-practice";
+    #[test]
+    fn recording_aliases_and_unsafe_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("prep");
+        fs::create_dir(&data).unwrap();
+        let grant = Grant::new(data.clone()).unwrap();
+        let alias = dir.path().join("alias");
+        symlink(&data, &alias).unwrap();
+        assert!(grant.overlaps(&alias.join("missing/new")));
+        assert!(grant.overlaps(&dir.path().join("other/../prep")));
+        assert!(!grant.overlaps(&dir.path().join("other/new")));
+        let file = dir.path().join("prefs");
+        grant.save(&file).unwrap();
+        let link = dir.path().join("link");
+        symlink(&file, &link).unwrap();
+        assert!(Grant::restore(&link).is_err());
+        assert!(Grant::restore(&data).is_err());
+        let fifo = dir.path().join("fifo");
+        rustix::fs::mkfifoat(rustix::fs::CWD, &fifo, rustix::fs::Mode::RUSR).unwrap();
+        assert!(Grant::restore(&fifo).is_err());
+    }
     #[test]
     fn confinement_and_opt_in() {
         let dir = tempfile::tempdir().unwrap();
