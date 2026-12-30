@@ -85,54 +85,45 @@ pub fn dated(s: &str) -> bool {
             }
 }
 
-fn variant(line: &str) -> Option<(usize, &str)> {
-    for (i, label) in ["Simple", "Senior", "Example"].iter().enumerate() {
-        for marker in [
-            format!("{label}:"),
-            format!("**{label}:**"),
-            format!("**{label}**:"),
-        ] {
-            if let Some(rest) = line.strip_prefix(&marker) {
-                return Some((i, rest.trim_start()));
+fn answers(body: &str) -> Result<(String, Option<String>, Option<String>)> {
+    let body = body.trim();
+    if body.is_empty() {
+        return Err(FORMAT);
+    }
+    if !body.starts_with("**Simple:**") {
+        return Ok((body.to_owned(), None, None));
+    }
+    let mut parts: [Option<String>; 3] = Default::default();
+    let mut current = 0;
+    for line in body.lines() {
+        let mut content = line;
+        for (index, marker) in ["**Simple:**", "**Senior:**", "**Example:**"]
+            .iter()
+            .enumerate()
+        {
+            if let Some(text) = line.strip_prefix(marker) {
+                if index < current || parts[index].is_some() {
+                    return Err(FORMAT);
+                }
+                current = index;
+                content = text.trim_start();
+                break;
             }
         }
-    }
-    None
-}
-
-fn answers(body: &str) -> Result<(String, Option<String>, Option<String>)> {
-    let mut parts = [String::new(), String::new(), String::new()];
-    let mut next = 0;
-    for line in body.trim().lines() {
-        let line = if let Some((index, text)) = variant(line) {
-            if index != next || (next == 0 && !parts[0].is_empty()) {
-                return Err(FORMAT);
-            }
-            next += 1;
-            text
-        } else {
-            line
-        };
-        let part = &mut parts[next.saturating_sub(1)];
+        let part = parts[current].get_or_insert_with(String::new);
         if !part.is_empty() {
             part.push('\n')
         }
-        part.push_str(line);
+        part.push_str(content);
     }
-    let [simple, senior, example] = parts.map(|s| s.trim().to_owned());
-    match next {
-        0 if !simple.is_empty() => Ok((simple, None, None)),
-        3 if !simple.is_empty()
-            && !senior.is_empty()
-            && !example.is_empty()
-            && simple != senior
-            && simple != example
-            && example != senior =>
-        {
-            Ok((simple, Some(senior), Some(example)))
-        }
-        _ => Err(FORMAT),
+    let [simple, senior, example] = parts.map(|part| part.map(|s| s.trim().to_owned()));
+    if [&simple, &senior, &example]
+        .iter()
+        .any(|s| s.as_deref() == Some(""))
+    {
+        return Err(FORMAT);
     }
+    Ok((simple.ok_or(FORMAT)?, senior, example))
 }
 
 pub fn parse(stem: &str, md: &str, meta: &str, extra: Option<&str>) -> Result<Vec<Card>> {
@@ -174,7 +165,8 @@ pub fn parse(stem: &str, md: &str, meta: &str, extra: Option<&str>) -> Result<Ve
                 || tag.trim() != tag
                 || tag.chars().any(char::is_control)
                 || matches!(
-                    tag.split_once(':')
+                    tag.trim_start_matches('#')
+                        .split_once([':', '/', '.', '_', '-'])
                         .map(|(s, _)| s.trim().to_ascii_lowercase())
                         .as_deref(),
                     Some("company" | "role" | "interview")
@@ -243,19 +235,45 @@ mod tests {
     #[test]
     fn variants_and_invalid_data() {
         let meta = r#"{"role":"test","topics":{"Why?":["work"]}}"#;
-        let md = "### 1. Why?\n\n**Simple:** A\nSenior: B\nExample: C";
+        let md = "### 1. Why?\n\n**Simple:** A\n**Senior:** B\n**Example:** C";
         let c = &parse(KEY, md, meta, None).unwrap()[0];
         assert_eq!(c.tags[0], "role:test");
         assert_eq!(c.senior.as_deref(), Some("B"));
+        let plain = "A.\n\nExample: B";
+        assert_eq!(answers(plain).unwrap().0, plain);
+        assert!(answers("**Simple:** One").unwrap().1.is_none());
+        assert_eq!(
+            answers("**Simple:** One\n**Example:** Two")
+                .unwrap()
+                .2
+                .as_deref(),
+            Some("Two")
+        );
+        assert_eq!(
+            answers("**Simple:** One\n**Senior:** Two")
+                .unwrap()
+                .1
+                .as_deref(),
+            Some("Two")
+        );
         for bad in [
             "### 1. Why?\n## Next",
             "### 2. Why?\nA",
-            "### 1. Why?\nSimple: A",
+            "### 1. Why?\n**Simple:**",
             "### 1. Why?\nA\n### 2. Why?\nB",
         ] {
             assert!(parse(KEY, bad, meta, None).is_err());
         }
-        for bad in ["company:other", "Role:x", "interview:x", ""] {
+        for bad in [
+            "company:other",
+            "Role:x",
+            "#company/x",
+            "COMPANY.x",
+            "role_x",
+            "role-x",
+            "interview:x",
+            "",
+        ] {
             assert!(parse(KEY, md, &meta.replace("work", bad), None).is_err());
         }
         assert!(parse(
