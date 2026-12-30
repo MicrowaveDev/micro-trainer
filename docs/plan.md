@@ -1,5 +1,6 @@
 # Micro Trainer development plan
 
+[Final answer retrieval with paraphrases and abstention](retrieval-ad.md) · #66
 [Unified topic menu and automatic interview discovery](unified-topics.md) · #59 · Implemented and verified locally. See the [verification results](unified-topics.md#implementation-and-verification).
 Micro Trainer is an experimental open-source project. The first release should take a user from selecting a company to saving a complete interview on macOS. Check the architecture and builds on Windows and Linux from day one. This is the main plan for issue #1.
 
