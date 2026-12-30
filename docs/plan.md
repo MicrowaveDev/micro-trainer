@@ -355,3 +355,9 @@ Implemented S1–S4. [Results and verification limits](interview-setup.md#result
 [Integration plan](interview-folder.md) for private local preparation and automatic reload.
 
 Completed I1–I4. [Verification and limits](interview-folder.md#results) describe source isolation, automatic reload, local lookup and synthetic replay.
+
+### Refresh the selected interview on focus (#64)
+
+Returning to idle Live or All Q&A rereads the active local preparation. No polling, network requests or automatic source changes. Keep valid filters, the search query and expanded questions by title. Manual operations and Start wait for an outstanding read and retain their own validation. Keep active and completed sessions fixed. See [Interview folder](ui.md#interview-folder) for recovery.
+
+Implemented in bb65b85 from 8becac5. Build, formatting and full mocked IPC tests passed. The coordinator repeated the interview suite in light and dark at 360 × 460 and 440 × 540. Tests cover quick returns, invalid edits, retries, delayed reads during Start and source changes, stale consent and session boundaries. In an isolated macOS build during development two synthetic edits appeared on refocusing the window by click with the answer still expanded. Bringing a window forward without keyboard focus did not demonstrate a refresh. The final installed macOS build restored the selection and question list. No live capture or other operating systems tested.
