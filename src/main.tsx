@@ -6,7 +6,9 @@ import { useSpeech } from "./speech";
 import "./style.css";
 import "./settings.css";
 import { Section, Switch, Location, Shortcuts, type Group } from "./settings";
-import { Icon, Picker, Tool, choices, topics, elapsed } from "./controls";
+import { Icon, Picker, Tool, choices, elapsed } from "./controls";
+import { topicMenu, type Catalog, type Entry } from "./topics";
+type Loaded = { id: string; cards: Card[]; search: boolean };
 const termsVersion = "1";
 const themes = { system: "System", light: "Light", dark: "Dark" };
 const languages = { auto: "Auto language", en: "English", ru: "Русский" };
@@ -93,7 +95,7 @@ type Snapshot = {
 };
 type Interview = {
   label: string;
-  keys: string[];
+  catalog?: Catalog;
   selected?: string;
   saved: boolean;
   stale: boolean;
@@ -103,7 +105,7 @@ type Interview = {
 };
 type FolderRequest =
   | { action: "open" | "choose" | "refresh" | "disconnect" | "leave" }
-  | { action: "select"; key: string }
+  | { action: "select"; key: string; tag: string; token: string }
   | { action: "remember"; enabled: boolean };
 function folderRequest(request: FolderRequest) {
   return invoke<Interview | null | { cancelled: true }>("interview_folder", {
@@ -242,7 +244,11 @@ function App() {
       );
     }
   }
-  const [remote, loaded] = useState<Card[]>(),
+  const [remote, setRemote] = useState<Loaded>(),
+    [imported, setImported] = useState<Loaded>(),
+    [catalog, setCatalog] = useState<Catalog>(),
+    [catalogError, setCatalogError] = useState(""),
+    catalogEpoch = useRef(0),
     [devices, list] = useState<string[]>([]),
     [tab, show] = useState(0),
     [filter, search] = useState(""),
@@ -282,6 +288,13 @@ function App() {
       s.status,
     ),
     recording = s.status === "Recording" || s.status === "Typing";
+  const loadedSource =
+    cfg.provider === "import"
+      ? imported
+      : cfg.provider === "browse" ||
+          (cfg.provider === "connected" && remote?.search)
+        ? remote
+        : undefined;
   const cards =
     cfg.provider === "fixture"
       ? info?.cards
@@ -289,7 +302,7 @@ function App() {
         ? []
         : localFolder
           ? folder?.cards
-          : remote;
+          : loadedSource?.cards;
   const suggestions = useSuggestions(
     !!info?.earlyAvailable &&
       !active &&
@@ -471,7 +484,11 @@ function App() {
         const { folder: restored, ...init } = v;
         setInfo(init);
         if (v.probe) {
-          loaded(v.cards);
+          (v.provider === "import" ? setImported : setRemote)({
+            cards: v.cards,
+            id: "",
+            search: true,
+          });
           set((c) => ({
             ...c,
             root: v.root,
@@ -490,7 +507,10 @@ function App() {
           provider: restored ? "folder" : "fixture",
           tag: restored ? defaultTag(restored) : restoredTag(v.cards),
         }));
-        if (restored) setFolder(restored);
+        if (restored) {
+          setFolder(restored);
+          setCatalog(restored.catalog ?? undefined);
+        }
         if (v.speech) void speech.restore();
         return recovery(root);
       })
@@ -734,6 +754,7 @@ function App() {
   });
   async function start(trial = false) {
     if (!accepted || busy || active || changing.current) return;
+    catalogEpoch.current++;
     changing.current = true;
     const textOnly = trial || typed;
     const useKey = !trial && gpt;
@@ -768,6 +789,7 @@ function App() {
       const sessionId = await invoke<string>("start", {
         options: {
           ...cfg,
+          libraryId: loadedSource?.id,
           ...(localFolder
             ? { revision: reviewed?.revision, stale: useStale }
             : {}),
@@ -820,26 +842,35 @@ function App() {
     }
   }
   async function load(file: File | null) {
-    if (busy || active || !!file !== (cfg.provider === "import")) return;
-    const values = new FormData(auth.current ?? undefined);
+    if (
+      changing.current ||
+      busy ||
+      active ||
+      !!file !== (cfg.provider === "import")
+    )
+      return;
+    changing.current = true;
+    catalogEpoch.current++;
+    const values = new FormData(file ? undefined : (auth.current ?? undefined));
     wait(true);
     fail("");
     if (!file) {
-      loaded(undefined);
+      setRemote(undefined);
+      resetSource();
       set((c) => ({ ...c, tag: "" }));
       search("");
     }
     setLibraryState("loading");
     try {
-      const library = await invoke<Card[]>("load", {
+      const library = await invoke<Loaded>("load", {
         origin: values.get("origin") || "",
         password: values.get("password") || "",
         token: values.get("token") || "",
         import: file ? await file.text() : null,
       });
-      loaded(library);
-      setLibraryState("idle");
-      set((c) => ({ ...c, tag: restoredTag(library) }));
+      (file ? setImported : setRemote)(library);
+      resetSource();
+      set((c) => ({ ...c, tag: "" }));
     } catch (e) {
       setLibraryState("error");
       if (file)
@@ -854,11 +885,56 @@ function App() {
       else report(e);
     } finally {
       wait(false);
+      changing.current = false;
       auth.current?.reset();
     }
   }
-  const tags = React.useMemo(() => topics(cards ?? []), [cards]);
-  const selectedTopic = tags.find((t) => t.value === cfg.tag)?.label;
+  const source = localFolder
+    ? "Interview"
+    : providers[cfg.provider as keyof typeof providers];
+  const memora = cfg.provider === "connected" || cfg.provider === "browse";
+  const menu = React.useMemo(() => {
+    const sources = [
+      {
+        provider: "fixture",
+        name: "Sample",
+        id: "sample",
+        cards: info?.cards ?? [],
+      },
+    ];
+    if (imported)
+      sources.push({ provider: "import", name: "Local JSON", ...imported });
+    if (remote && (!memora || !loadedSource))
+      sources.push({
+        provider: "browse",
+        name: "Memora · browse only",
+        ...remote,
+      });
+    const id = localFolder
+      ? (folder?.revision ?? "")
+      : (loadedSource?.id ?? "sample");
+    return topicMenu(
+      { provider: cfg.provider, name: source, id, cards: cards ?? [] },
+      sources,
+      catalog,
+      folder?.selected,
+    );
+  }, [
+    info,
+    imported,
+    remote,
+    memora,
+    localFolder,
+    folder,
+    loadedSource,
+    cfg.provider,
+    source,
+    cards,
+    catalog,
+  ]);
+  const selectedTopic = menu.rows.find(
+    (t) => t.value === menu.selectedKey(cfg.tag),
+  )?.label;
   const matches = React.useMemo(
     () =>
       cards?.filter(
@@ -900,7 +976,6 @@ function App() {
         </button>
       </main>
     );
-  const memora = cfg.provider === "connected" || cfg.provider === "browse";
   const warning = error || s.error || s.timingNotice || s.earlyWarning;
   const mode = typed
     ? "Text"
@@ -922,6 +997,55 @@ function App() {
     enableGpt(false);
     changeKey("");
   }
+  function resetSource() {
+    generation.current++;
+    setLocal({});
+    type("");
+    search("");
+    hold("");
+    read("");
+    pick({});
+    selectStyle({});
+    update(empty);
+    enableGpt(false);
+    changeKey("");
+    setSessionGpt(false);
+    translate(false);
+    enableStyle(false);
+    setStyleModel("");
+    set((c) => ({ ...c, translator: "" }));
+    allowStale(false);
+    explicitTopic.current = false;
+    setLibraryState("idle");
+  }
+  function rememberFolder(next: Interview | null) {
+    catalogEpoch.current++;
+    setFolder(next);
+    setCatalog(next?.catalog ?? undefined);
+    setCatalogError(
+      next?.label && !next.catalog
+        ? "Cannot index interviews. Check the folder in Settings."
+        : "",
+    );
+  }
+  async function discover() {
+    if (!folder?.label || active || changing.current) return;
+    const epoch = ++catalogEpoch.current;
+    try {
+      const data = await invoke<Catalog | null>("interview_folder", {
+        request: { action: "catalog" },
+      });
+      if (epoch !== catalogEpoch.current) return;
+      setCatalog(data ?? undefined);
+      setCatalogError(
+        data ? "" : "Reconnect the interview folder in Settings.",
+      );
+    } catch {
+      if (epoch !== catalogEpoch.current) return;
+      setCatalog(undefined);
+      setCatalogError("Cannot index interviews. Check the folder in Settings.");
+    }
+  }
   function applyFolder(next: Interview | null) {
     const same = next?.selected && next.selected === folder?.selected;
     const valid =
@@ -930,60 +1054,79 @@ function App() {
       (!cfg.tag || next?.cards?.some((card) => card.tags.includes(cfg.tag)));
     const tag = valid ? cfg.tag : defaultTag(next);
     if (!valid) explicitTopic.current = false;
-    setFolder(next);
+    rememberFolder(next);
     allowStale(false);
     set((c) => ({ ...c, tag }));
     if (!same || tag !== cfg.tag) search("");
   }
-  async function changeFolder(request: FolderRequest) {
+  async function changeFolder(request: FolderRequest, fromMenu = false) {
     if (busy || active || changing.current) return;
     changing.current = true;
+    catalogEpoch.current++;
     wait(true);
     fail("");
     try {
       const next = await folderRequest(request);
       if (next && "cancelled" in next) return;
-      applyFolder(next);
-      requestAnimationFrame(() =>
-        document
-          .querySelector<HTMLElement>("#interview .pick, #interview button")
-          ?.focus(),
-      );
+      if (request.action === "select") {
+        if (!next?.cards)
+          throw Error("Reopen topics and choose the interview again.");
+        resetSource();
+        rememberFolder(next);
+        explicitTopic.current = fromMenu;
+        set((c) => ({
+          ...c,
+          provider: "folder",
+          tag: fromMenu ? request.tag : defaultTag(next),
+        }));
+      } else if (!localFolder) rememberFolder(next);
+      else {
+        if (request.action === "choose" || request.action === "disconnect")
+          resetSource();
+        applyFolder(next);
+      }
     } catch (e) {
-      report(e);
+      if (fromMenu && request.action === "choose") setCatalogError(String(e));
+      else report(e);
     } finally {
       changing.current = false;
       wait(false);
+      requestAnimationFrame(() => {
+        const target = fromMenu
+          ? document.querySelector("dialog.topic-menu[open]")
+            ? "dialog.topic-menu input"
+            : ".pick.tag"
+          : "#interview .pick, #interview button";
+        document.querySelector<HTMLElement>(target)?.focus();
+      });
     }
   }
-  async function changeProvider(provider: string) {
+  function selectInterview(entry: Entry, tag = "", fromMenu = false) {
+    return changeFolder(
+      { action: "select", key: entry.key, token: entry.token, tag },
+      fromMenu,
+    );
+  }
+  async function changeProvider(provider: string, tag = "") {
     if (busy || active || changing.current || provider === cfg.provider) return;
     changing.current = true;
+    catalogEpoch.current++;
     fail("");
     try {
       if (localFolder || provider === "folder") {
         wait(true);
-        const next = await folderRequest({
+        const response = await folderRequest({
           action: localFolder ? "leave" : "open",
         });
-        if (next && "cancelled" in next) return;
-        applyFolder(next);
-        translate(false);
-        enableStyle(false);
-        setStyleModel("");
-        type("");
-        update(empty);
+        if (response && "cancelled" in response) return;
+        if (provider === "folder") {
+          rememberFolder(response);
+          tag = defaultTag(response);
+        } else if (folder)
+          setFolder({ ...folder, cards: undefined, revision: "" });
       }
-      set((c) => ({
-        ...c,
-        provider,
-        ...(provider === "folder" ? { translator: "" } : { tag: "" }),
-      }));
-      loaded(undefined);
-      setLibraryState("idle");
-      enableGpt(false);
-      changeKey("");
-      search("");
+      resetSource();
+      set((c) => ({ ...c, provider, tag }));
     } catch (e) {
       report(e);
     } finally {
@@ -1092,9 +1235,6 @@ function App() {
             : "Library not loaded"}
     </small>
   );
-  const source = localFolder
-    ? "Interview"
-    : providers[cfg.provider as keyof typeof providers];
   const spoken = ["device", "replay"].includes(cfg.mode);
   const localSpeech = spoken && (localFolder || cfg.provider === "import");
   const manualInput = noSpeech || !cfg.silero.trim();
@@ -1200,10 +1340,45 @@ function App() {
     </>
   );
   function selectTag(tag: string) {
+    if (active || busy || changing.current) return;
     set({ ...cfg, tag });
     if (localFolder) explicitTopic.current = true;
-    else save("topic", tag);
+    else if (cfg.provider === "fixture") save("topic", tag);
     search("");
+  }
+  const entries = catalog?.entries ?? [];
+  const catalogNote =
+    catalogError ||
+    (catalog?.limited
+      ? "Index limit reached. Choose a smaller folder."
+      : catalog?.skipped
+        ? "Some metadata is invalid. Check the folder and reopen topics."
+        : catalog && !entries.length
+          ? "No preparations found. Check the folder in Settings."
+          : "");
+  function chooseTopic(key: string) {
+    const row = menu.rows.find((r) => r.value === key);
+    if (!row || busy || active || changing.current) return;
+    if (row.entry) return void selectInterview(row.entry, row.tag, true);
+    if (row.provider === cfg.provider) {
+      // Validate the reviewed metadata, even if a refresh replaced the same stem.
+      if (localFolder && !folder?.stale && folder?.cards) {
+        const reviewed = folder.catalog?.entries.find(
+          (entry) => entry.key === folder.selected,
+        );
+        if (!reviewed)
+          return fail(
+            "Reload the interview in Settings before changing topics.",
+          );
+        return void selectInterview(reviewed, row.tag, true);
+      }
+      return selectTag(row.tag);
+    }
+    void changeProvider(row.provider, row.tag).then(() =>
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>(".pick.tag")?.focus(),
+      ),
+    );
   }
   function stop() {
     setStopping(true);
@@ -1596,9 +1771,8 @@ function App() {
                       {!folder?.label ? (
                         <>
                           <small>
-                            Read dated Markdown with matching metadata in one
-                            folder. Only the selected interview opens. Search
-                            stays on this device.
+                            Index dated interview metadata locally. Only the
+                            selected Markdown opens.
                           </small>
                           <button
                             className="primary"
@@ -1609,20 +1783,22 @@ function App() {
                         </>
                       ) : (
                         <>
-                          {!folder.keys.length && folder.selected && (
+                          {!entries.length && folder.selected && (
                             <small>{folder.selected}</small>
                           )}
-                          {!!folder.keys.length && (
+                          {!!entries.length && (
                             <Picker
                               label="Interview"
                               icon="book"
                               value={folder.selected || "Select interview"}
-                              items={folder.keys.map((value) => ({
-                                value,
-                                label: value,
+                              items={entries.map(({ key }) => ({
+                                value: key,
+                                label: key,
                               }))}
                               onChange={(key) =>
-                                changeFolder({ action: "select", key })
+                                selectInterview(
+                                  entries.find((e) => e.key === key)!,
+                                )
                               }
                             />
                           )}
@@ -1630,12 +1806,12 @@ function App() {
                             {folder.label} ·{" "}
                             {cards
                               ? cardCount(cards.length)
-                              : folder.keys.length
+                              : entries.length
                                 ? "Select an interview"
                                 : "No available interviews"}{" "}
                             · Local only
                           </small>
-                          {!folder.keys.length && !folder.error && (
+                          {!entries.length && !folder.error && (
                             <small>
                               Look for YYYY-MM-DD-name.md with a matching
                               .memora.json file.
@@ -1650,6 +1826,7 @@ function App() {
                           />
                         </>
                       )}
+                      {catalogNote && <small>{catalogNote}</small>}
                       {folder?.error && (
                         <small role="alert">{folder.error}</small>
                       )}
@@ -1672,6 +1849,13 @@ function App() {
                               }
                             >
                               Reload
+                            </button>
+                          )}
+                          {folder.label && (
+                            <button
+                              onClick={() => changeFolder({ action: "choose" })}
+                            >
+                              Change folder
                             </button>
                           )}
                           <button
@@ -2020,17 +2204,35 @@ function App() {
             {active && !!tab ? " · " + selectedTopic : ""}
           </small>
         )}
-        {!active && (!welcome || !!tab) && (
+        {!active && (
           <div className="bar">
             {!direct && cfg.provider !== "off" && (
               <Picker
                 label="Company, role or topic"
                 icon="tag"
-                value={cfg.tag}
-                items={tags}
-                onChange={selectTag}
-                disabled={busy}
-              />
+                value={menu.selectedKey(cfg.tag)}
+                items={menu.rows}
+                onOpen={discover}
+                onChange={chooseTopic}
+                disabled={busy || !info}
+              >
+                {catalogNote && <small role="status">{catalogNote}</small>}
+                {info?.folderSupported && !folder?.label && (
+                  <>
+                    <small>
+                      Index metadata locally. Only selected Markdown opens.
+                    </small>
+                    <button
+                      type="button"
+                      className="connect"
+                      disabled={busy}
+                      onClick={() => changeFolder({ action: "choose" }, true)}
+                    >
+                      Connect interview folder
+                    </button>
+                  </>
+                )}
+              </Picker>
             )}
             <Picker
               label="Interview language"
@@ -2296,7 +2498,16 @@ function App() {
               <kbd>{navigator.platform.includes("Mac") ? "⌘" : "Ctrl+"}F</kbd>
             )}
           </div>
-          <div className="library" data-testid="library">
+          <div
+            className="library"
+            data-testid="library"
+            key={JSON.stringify([
+              cfg.provider,
+              loadedSource?.id,
+              folder?.selected,
+              cfg.tag,
+            ])}
+          >
             {matches.length ? (
               <div className="tile">
                 {matches.map((c) => (

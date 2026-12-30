@@ -122,11 +122,22 @@ fn validate_local_cards_before_replacing() {
     let card = r#"{"documentKey":"guide","blockKey":"1","question":"Why?","answer":"Because","tags":["practice"]}"#;
     let valid = format!("[{card}]");
     let store = Store::default();
-    commit_library(&store, local_library(&valid), 0).unwrap();
+    commit_library(&store, local_library(&valid), 0, false).unwrap();
+    let old_id = store.lock().unwrap().import_id.clone();
+    commit_library(&store, local_library(&valid), 0, false).unwrap();
+    let mut hub = store.lock().unwrap();
+    assert_ne!(old_id, hub.import_id);
+    assert!(hub
+        .start(
+            serde_json::from_value(json!({"mode":"typed","provider":"import","libraryId":old_id}))
+                .unwrap()
+        )
+        .is_err());
+    drop(hub);
     for invalid in ["[]", "bad", &format!("[{card},{card}]")] {
-        assert!(commit_library(&store, local_library(invalid), 0).is_err());
+        assert!(commit_library(&store, local_library(invalid), 0, false).is_err());
         let hub = store.lock().unwrap();
-        let cards = &hub.library.as_ref().unwrap().cards;
+        let cards = &hub.imported.as_ref().unwrap().cards;
         assert_eq!(cards[0].tags[0], "practice");
         assert_eq!(
             mt_memora_client::local_search("Why?", "practice", cards)[0].answer,
@@ -142,7 +153,8 @@ async fn load(
     password: String,
     token: String,
     import: Option<String>,
-) -> Result<Vec<Card>, String> {
+) -> Result<serde_json::Value, String> {
+    let search = import.is_none() && !token.trim().is_empty();
     let generation = {
         let mut hub = store.lock().unwrap();
         if hub.busy() {
@@ -153,7 +165,9 @@ async fn load(
         }
         hub.folder.generation += 1;
         if import.is_none() {
-            hub.library = None
+            hub.memora = None;
+            hub.memora_id.clear();
+            hub.search_enabled = false;
         }
         hub.folder.generation
     };
@@ -170,14 +184,15 @@ async fn load(
     })
     .await
     .map_err(|_| "Loading failed")?;
-    commit_library(&store, lib, generation)
+    commit_library(&store, lib, generation, search)
 }
 
 fn commit_library(
     store: &Store,
     result: Result<Library, String>,
     generation: u64,
-) -> Result<Vec<Card>, String> {
+    search: bool,
+) -> Result<serde_json::Value, String> {
     let lib = result?;
     let cards = (*lib.cards).clone();
     let mut hub = store.lock().unwrap();
@@ -187,8 +202,16 @@ fn commit_library(
     if hub.folder.active || generation != hub.folder.generation {
         return Err("Library changed".into());
     }
-    hub.library = Some(lib);
-    Ok(cards)
+    let id = uuid::Uuid::new_v4().to_string();
+    if lib.client.is_some() {
+        hub.memora = Some(lib);
+        hub.memora_id = id.clone();
+        hub.search_enabled = search;
+    } else {
+        hub.imported = Some(lib);
+        hub.import_id = id.clone();
+    }
+    Ok(json!({"cards":cards,"id":id,"search":search}))
 }
 #[tauri::command]
 async fn local_styles(
@@ -437,7 +460,12 @@ fn probe(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let store = app.state::<Store>();
     let mut hub = store.lock().unwrap();
     let cards = lib.cards.clone();
-    hub.library = Some(lib);
+    if lib.client.is_some() {
+        hub.memora = Some(lib);
+        hub.search_enabled = true;
+    } else {
+        hub.imported = Some(lib);
+    }
     let mut opts: Options = serde_json::from_value(
         json!({"mode":"replay","replay":dir.join("replay"),"root":root,"provider":provider,"allow":true,"model":model,"silero":dir.join("silero.bin")}),
     )?;

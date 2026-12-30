@@ -409,7 +409,7 @@ mod tests {
         let restored = hub.restore_folder(&store).unwrap();
         assert_eq!(restored["selected"], key);
         assert!(hub.folder.separate(&data).is_err());
-        assert!(hub.library.is_none());
+        assert!(hub.imported.is_none());
         let mut opts = json!({"provider":"folder","revision":restored["revision"],"mode":"typed","tag":"role:test"});
         let start = |hub: &mut Hub, v: Value| hub.start(serde_json::from_value(v).unwrap());
         for patch in [
@@ -475,7 +475,7 @@ mod tests {
         }
         assert!(start(&mut hub, opts.clone()).is_err());
         change(&mut hub, Action::Leave).unwrap();
-        assert!(hub.library.is_none());
+        assert!(hub.imported.is_none());
         assert!(start(&mut hub, opts).is_err());
         let missing = change(&mut hub, Action::Open).unwrap();
         assert_eq!(missing["selected"], key);

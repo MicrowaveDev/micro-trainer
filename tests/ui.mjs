@@ -100,9 +100,15 @@ try {
             }
             if (args.import === "[]" || args.import === "bad")
               throw new Error("Invalid card JSON");
-            return cards.map((c, i) =>
-              i ? c : { ...c, senior: "Partial details.", example: undefined },
-            );
+            return {
+              id: crypto.randomUUID(),
+              search: !!args.token,
+              cards: cards.map((c, i) =>
+                i
+                  ? c
+                  : { ...c, senior: "Partial details.", example: undefined },
+              ),
+            };
           }
           if (cmd === "recover") {
             window.recoveryRoot = args.root;
@@ -250,7 +256,7 @@ try {
   const prepareCall = async () =>
     button("Record without transcription").click();
   assert.equal(await toggle.count(), 0);
-  assert.equal(await page.locator(".workspace .pick").count(), 0);
+  assert.equal(await page.locator(".workspace .pick").count(), 2);
   await shot("setup");
   await page.emulateMedia({ colorScheme: "dark" });
   await page.locator("html[data-theme=dark]").waitFor();
@@ -320,7 +326,14 @@ try {
       );
       await shot(label === "Audio input" ? "mode" : "library-source");
     }
-    await page.getByRole("dialog").getByRole("button", { name: value }).click();
+    const option = page
+      .getByRole("dialog")
+      .getByRole("button", { name: value });
+    await (
+      label === "Company, role or topic"
+        ? option.and(page.getByTestId("active-topic"))
+        : option
+    ).click();
     if (label === "Audio input") await button("Done").click();
   };
   const fits = async () =>
