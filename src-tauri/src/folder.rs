@@ -1,0 +1,374 @@
+//! A picker grant is an exact directory identity. All child lookups use a
+//! pinned directory descriptor and a single validated component.
+use crate::{
+    preparation::{dated, parse, FORMAT},
+    Card,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+};
+
+pub const UNAVAILABLE: &str = "Interview unavailable. Check the folder and reload.";
+const LIMIT: &str = "Interview folder too large. Choose a smaller folder.";
+const STORAGE: &str = "Could not update the saved folder. Check app storage.";
+type Result<T> = std::result::Result<T, &'static str>;
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grant {
+    root: PathBuf,
+    identity: (u64, u64),
+    pub selected: Option<String>,
+}
+
+#[cfg(unix)]
+mod scoped {
+    use super::*;
+    use rustix::fs::{openat, Dir, Mode, OFlags};
+    use std::os::unix::fs::MetadataExt;
+    pub struct Directory(pub fs::File);
+    impl Directory {
+        pub fn open(path: &Path) -> Result<Self> {
+            if !path.is_absolute() {
+                return Err(UNAVAILABLE);
+            }
+            let mut fd = fs::File::open("/").map_err(|_| UNAVAILABLE)?;
+            for component in path.components().skip(1) {
+                let std::path::Component::Normal(name) = component else {
+                    return Err(UNAVAILABLE);
+                };
+                fd = openat(
+                    fd,
+                    name,
+                    OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::DIRECTORY | OFlags::CLOEXEC,
+                    Mode::empty(),
+                )
+                .map_err(|_| UNAVAILABLE)?
+                .into();
+            }
+            Ok(Self(fd))
+        }
+        pub fn identity(&self) -> Result<(u64, u64)> {
+            let m = self.0.metadata().map_err(|_| UNAVAILABLE)?;
+            Ok((m.dev(), m.ino()))
+        }
+        pub fn list(&self) -> Result<Vec<String>> {
+            let mut files = std::collections::BTreeSet::new();
+            for (i, item) in Dir::read_from(&self.0)
+                .map_err(|_| UNAVAILABLE)?
+                .enumerate()
+            {
+                if i >= 4098 {
+                    return Err(LIMIT);
+                }
+                let item = item.map_err(|_| UNAVAILABLE)?;
+                let Ok(name) = item.file_name().to_str() else {
+                    continue;
+                };
+                if ![".md", ".memora.json"]
+                    .iter()
+                    .any(|ext| name.strip_suffix(ext).is_some_and(dated))
+                {
+                    continue;
+                }
+                let Ok(s) =
+                    rustix::fs::statat(&self.0, name, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)
+                else {
+                    continue;
+                };
+                if rustix::fs::FileType::from_raw_mode(s.st_mode)
+                    == rustix::fs::FileType::RegularFile
+                    && s.st_nlink == 1
+                {
+                    files.insert(name.to_owned());
+                }
+            }
+            let keys: Vec<_> = files
+                .iter()
+                .rev()
+                .filter_map(|s| s.strip_suffix(".md"))
+                .filter(|s| files.contains(&format!("{s}.memora.json")))
+                .map(str::to_owned)
+                .collect();
+            if keys.len() > 256 {
+                return Err(LIMIT);
+            }
+            Ok(keys)
+        }
+        pub fn read(&self, name: &str) -> Result<Option<String>> {
+            let fd = match openat(
+                &self.0,
+                name,
+                OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
+                Mode::empty(),
+            ) {
+                Err(rustix::io::Errno::NOENT) => return Ok(None),
+                other => other.map_err(|_| UNAVAILABLE)?,
+            };
+            let file = fs::File::from(fd);
+            let meta = file.metadata().map_err(|_| UNAVAILABLE)?;
+            if !meta.is_file() || meta.nlink() != 1 {
+                return Err(UNAVAILABLE);
+            }
+            bounded(file, 1024 * 1024).map(Some)
+        }
+    }
+}
+
+fn bounded(file: fs::File, limit: u64) -> Result<String> {
+    let mut text = String::new();
+    file.take(limit + 1)
+        .read_to_string(&mut text)
+        .map_err(|_| FORMAT)?;
+    if text.len() as u64 > limit {
+        return Err(FORMAT);
+    }
+    Ok(text)
+}
+
+impl Grant {
+    #[cfg(unix)]
+    pub fn new(path: PathBuf) -> Result<Self> {
+        if path
+            .symlink_metadata()
+            .map_err(|_| UNAVAILABLE)?
+            .is_symlink()
+        {
+            return Err(UNAVAILABLE);
+        }
+        // Native dialogs may use /tmp or /var aliases on macOS.
+        let root = path.canonicalize().map_err(|_| UNAVAILABLE)?;
+        let identity = scoped::Directory::open(&root)?.identity()?;
+        Ok(Self {
+            root,
+            identity,
+            selected: None,
+        })
+    }
+    #[cfg(unix)]
+    fn open(&self) -> Result<scoped::Directory> {
+        let dir = scoped::Directory::open(&self.root)?;
+        if dir.identity()? != self.identity {
+            return Err(UNAVAILABLE);
+        }
+        Ok(dir)
+    }
+    #[cfg(unix)]
+    pub fn list(&self) -> Result<Vec<String>> {
+        self.open()?.list()
+    }
+    #[cfg(unix)]
+    pub fn cards(&self) -> Result<Vec<Card>> {
+        let stem = self
+            .selected
+            .as_deref()
+            .filter(|s| dated(s))
+            .ok_or(UNAVAILABLE)?;
+        let dir = self.open()?;
+        let read = |suffix: &str| dir.read(&format!("{stem}.{suffix}"));
+        let meta = read("memora.json")?.ok_or(UNAVAILABLE)?;
+        let extra = read("trainer.json")?;
+        let md = read("md")?.ok_or(UNAVAILABLE)?;
+        parse(stem, &md, &meta, extra.as_deref())
+    }
+    #[cfg(not(unix))]
+    pub fn new(_: PathBuf) -> Result<Self> {
+        Err(UNAVAILABLE)
+    }
+    #[cfg(not(unix))]
+    pub fn list(&self) -> Result<Vec<String>> {
+        Err(UNAVAILABLE)
+    }
+    #[cfg(not(unix))]
+    pub fn cards(&self) -> Result<Vec<Card>> {
+        Err(UNAVAILABLE)
+    }
+
+    pub fn overlaps(&self, path: &Path) -> bool {
+        // The archive may not exist yet. Resolve aliases above its missing
+        // suffix and reject ambiguous paths instead of relying on string prefixes.
+        if !path.is_absolute()
+            || path
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return true;
+        }
+        for ancestor in path.ancestors() {
+            match ancestor.symlink_metadata() {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return true,
+                Ok(_) => {
+                    let Ok(base) = ancestor.canonicalize() else {
+                        return true;
+                    };
+                    let resolved = base.join(path.strip_prefix(ancestor).unwrap());
+                    return resolved.starts_with(&self.root) || self.root.starts_with(&resolved);
+                }
+            }
+        }
+        true
+    }
+    pub fn label(&self) -> &str {
+        self.root
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Folder")
+    }
+    pub fn restore(store: &Path) -> Result<Option<Self>> {
+        match store.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Ok(m) if m.is_file() => {}
+            _ => return Err(STORAGE),
+        }
+        #[cfg(not(unix))]
+        let file = fs::File::open(store).map_err(|_| STORAGE)?;
+        #[cfg(unix)]
+        let file = {
+            use rustix::fs::{open, Mode, OFlags};
+            use std::os::unix::fs::MetadataExt;
+            let file = fs::File::from(
+                open(
+                    store,
+                    OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+                    Mode::empty(),
+                )
+                .map_err(|_| STORAGE)?,
+            );
+            let meta = file.metadata().map_err(|_| STORAGE)?;
+            if !meta.is_file() || meta.nlink() != 1 {
+                return Err(STORAGE);
+            }
+            file
+        };
+        let grant: Self = serde_json::from_str(&bounded(file, 16384)?).map_err(|_| STORAGE)?;
+        if !grant.root.is_absolute() || grant.selected.as_ref().is_some_and(|s| !dated(s)) {
+            return Err(STORAGE);
+        }
+        Ok(Some(grant))
+    }
+    pub fn save(&self, store: &Path) -> Result<()> {
+        let dir = store.parent().ok_or(STORAGE)?;
+        fs::create_dir_all(dir).map_err(|_| STORAGE)?;
+        let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|_| STORAGE)?;
+        let bytes = serde_json::to_vec(self).map_err(|_| STORAGE)?;
+        file.write_all(&bytes).map_err(|_| STORAGE)?;
+        file.persist(store).map_err(|_| STORAGE)?;
+        Ok(())
+    }
+    pub fn forget(store: &Path) -> Result<()> {
+        match fs::remove_file(store) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            other => other.map_err(|_| STORAGE),
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+    const STEM: &str = "2026-01-02-practice";
+    #[test]
+    fn recording_aliases_and_unsafe_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("prep");
+        fs::create_dir(&data).unwrap();
+        let grant = Grant::new(data.clone()).unwrap();
+        let alias = dir.path().join("alias");
+        symlink(&data, &alias).unwrap();
+        assert!(grant.overlaps(&alias.join("missing/new")));
+        assert!(grant.overlaps(&dir.path().join("other/../prep")));
+        assert!(!grant.overlaps(&dir.path().join("other/new")));
+        let file = dir.path().join("prefs");
+        grant.save(&file).unwrap();
+        let link = dir.path().join("link");
+        symlink(&file, &link).unwrap();
+        assert!(Grant::restore(&link).is_err());
+        assert!(Grant::restore(&data).is_err());
+        let fifo = dir.path().join("fifo");
+        rustix::fs::mkfifoat(rustix::fs::CWD, &fifo, rustix::fs::Mode::RUSR).unwrap();
+        assert!(Grant::restore(&fifo).is_err());
+    }
+    #[test]
+    fn confinement_and_opt_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let store = dir.path().join("prefs");
+        fs::create_dir(&data).unwrap();
+        let md = data.join(format!("{STEM}.md"));
+        let meta = data.join(format!("{STEM}.memora.json"));
+        fs::write(&md, "### 1. Why?\nPrivate answer").unwrap();
+        fs::write(data.join("2026-01-03-notes.md"), "").unwrap();
+        fs::write(data.join("unrelated.md"), "").unwrap();
+        let mut grant = Grant::new(data.clone()).unwrap();
+        assert!(grant.list().unwrap().is_empty());
+        fs::write(&meta, r#"{"role":"test","topics":{"Why?":[]}}"#).unwrap();
+        assert_eq!(grant.list().unwrap(), [STEM]);
+        grant.selected = Some("../secret".into());
+        assert!(grant.cards().is_err());
+        grant.selected = Some(STEM.into());
+        assert!(!store.exists());
+        grant.save(&store).unwrap();
+        assert!(!fs::read_to_string(&store).unwrap().contains("Private"));
+        assert_eq!(
+            Grant::restore(&store)
+                .unwrap()
+                .unwrap()
+                .cards()
+                .unwrap()
+                .len(),
+            1
+        );
+        Grant::forget(&store).unwrap();
+        assert!(Grant::restore(&store).unwrap().is_none());
+        assert!(grant.cards().is_ok());
+        fs::write(&md, vec![b'a'; 1024 * 1024 + 1]).unwrap();
+        assert!(grant.cards().is_err());
+        fs::remove_file(&md).unwrap();
+        symlink(&meta, &md).unwrap();
+        assert!(grant.list().unwrap().is_empty());
+        assert!(grant.cards().is_err());
+        fs::remove_file(&md).unwrap();
+        fs::hard_link(&meta, &md).unwrap();
+        assert!(grant.cards().is_err());
+        fs::rename(&data, dir.path().join("moved")).unwrap();
+        fs::create_dir(&data).unwrap();
+        assert!(grant.list().is_err());
+    }
+
+    #[test]
+    #[ignore = "explicit offline comparison only"]
+    fn compare_snapshot() {
+        let source =
+            PathBuf::from(std::env::var_os("MT_INTERVIEW_MD").expect("Set MT_INTERVIEW_MD"));
+        let expected = std::env::var_os("MT_INTERVIEW_JSON").expect("Set MT_INTERVIEW_JSON");
+        let isolated = tempfile::tempdir().unwrap();
+        let mut grant = Grant::new(source.parent().unwrap().into()).expect("Cannot open folder");
+        grant.selected = Some(
+            source
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .strip_suffix(".md")
+                .expect("Expected Markdown")
+                .to_owned(),
+        );
+        let store = isolated.path().join("prefs");
+        grant.save(&store).unwrap();
+        let actual = Grant::restore(&store)
+            .unwrap()
+            .unwrap()
+            .cards()
+            .expect("Invalid preparation");
+        let snapshot: Vec<Card> =
+            serde_json::from_reader(fs::File::open(expected).expect("Cannot open snapshot"))
+                .ok()
+                .expect("Invalid snapshot");
+        assert!(actual == snapshot, "Snapshot mismatch");
+    }
+}

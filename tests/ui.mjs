@@ -312,7 +312,7 @@ try {
     }
     await button(label).click();
     if (label === "Audio input" || label === "Library source") {
-      const count = label === "Audio input" ? 4 : 6;
+      const count = label === "Audio input" ? 4 : 7;
       const options = page.locator("dialog[open] .options");
       assert.equal(await options.getByRole("button").count(), count);
       assert(

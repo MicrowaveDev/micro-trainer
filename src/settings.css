@@ -324,3 +324,25 @@
 .speech-controls {
   display: contents;
 }
+#interview {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+#interview .pick {
+  max-width: 100%;
+}
+#interview .primary {
+  width: 100%;
+  min-height: 36px;
+  font-size: 13px;
+}
+.interview-summary {
+  margin-inline: var(--space);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: none;
+  font-size: 12px;
+}

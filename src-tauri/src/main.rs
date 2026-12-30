@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #[cfg(any(early_live, test))]
 mod call_feed;
+mod connection;
 #[cfg(debug_assertions)]
 mod context;
 mod display;
@@ -9,9 +10,11 @@ mod e5;
 #[cfg(early_live)]
 mod early;
 mod fallback;
+mod folder;
 mod models;
 #[cfg(early_live)]
 mod prefix;
+mod preparation;
 #[cfg(early_live)]
 mod suggestions;
 use models::*;
@@ -39,11 +42,16 @@ fn demo_requires_an_exact_argument() {
 }
 
 #[tauri::command]
-fn init(app: tauri::AppHandle) -> Value {
+fn init(app: tauri::AppHandle, store: State<Store>) -> Value {
     #[cfg(debug_assertions)]
     if let Some(probe) = app.try_state::<ReplayProbe>() {
         return probe.0.clone();
     }
+    let folder = connection::location(&app)
+        .and_then(|file| store.lock().unwrap().restore_folder(&file))
+        .unwrap_or_else(
+            |_| json!({"error":"Cannot reopen interview folder. Disconnect or choose a folder."}),
+        );
     let root = app
         .path()
         .document_dir()
@@ -51,6 +59,7 @@ fn init(app: tauri::AppHandle) -> Value {
         .map(|p| p.join("Micro Trainer/Interviews"));
     json!({
         "root":root,
+        "folder":folder,"folderSupported":cfg!(unix),
         "cards":*fixture().cards,
         "speech":cfg!(feature="whisper-cpu"),
         "earlyAvailable":cfg!(early_live),
@@ -58,7 +67,9 @@ fn init(app: tauri::AppHandle) -> Value {
     })
 }
 #[tauri::command]
-fn recover(root: PathBuf) -> Result<Vec<(PathBuf, String)>, String> {
+fn recover(store: State<Store>, root: PathBuf) -> Result<Vec<(PathBuf, String)>, String> {
+    let hub = store.lock().unwrap();
+    hub.folder.separate(&root)?;
     mt_archive::recover(&root).map_err(|e| e.to_string())
 }
 #[tauri::command]
@@ -111,9 +122,9 @@ fn validate_local_cards_before_replacing() {
     let card = r#"{"documentKey":"guide","blockKey":"1","question":"Why?","answer":"Because","tags":["practice"]}"#;
     let valid = format!("[{card}]");
     let store = Store::default();
-    commit_library(&store, local_library(&valid)).unwrap();
+    commit_library(&store, local_library(&valid), 0).unwrap();
     for invalid in ["[]", "bad", &format!("[{card},{card}]")] {
-        assert!(commit_library(&store, local_library(invalid)).is_err());
+        assert!(commit_library(&store, local_library(invalid), 0).is_err());
         let hub = store.lock().unwrap();
         let cards = &hub.library.as_ref().unwrap().cards;
         assert_eq!(cards[0].tags[0], "practice");
@@ -132,13 +143,20 @@ async fn load(
     token: String,
     import: Option<String>,
 ) -> Result<Vec<Card>, String> {
-    if import.is_none() {
+    let generation = {
         let mut hub = store.lock().unwrap();
         if hub.busy() {
             return Err("Session active".into());
         }
-        hub.library = None;
-    }
+        if hub.folder.active {
+            return Err("Leave Interview folder first".into());
+        }
+        hub.folder.generation += 1;
+        if import.is_none() {
+            hub.library = None
+        }
+        hub.folder.generation
+    };
     let lib = tauri::async_runtime::spawn_blocking(move || -> Result<Library, String> {
         if let Some(data) = import {
             return local_library(&data);
@@ -152,21 +170,36 @@ async fn load(
     })
     .await
     .map_err(|_| "Loading failed")?;
-    commit_library(&store, lib)
+    commit_library(&store, lib, generation)
 }
 
-fn commit_library(store: &Store, result: Result<Library, String>) -> Result<Vec<Card>, String> {
+fn commit_library(
+    store: &Store,
+    result: Result<Library, String>,
+    generation: u64,
+) -> Result<Vec<Card>, String> {
     let lib = result?;
     let cards = (*lib.cards).clone();
     let mut hub = store.lock().unwrap();
     if hub.busy() {
         return Err("Session active".into());
     }
+    if hub.folder.active || generation != hub.folder.generation {
+        return Err("Library changed".into());
+    }
     hub.library = Some(lib);
     Ok(cards)
 }
 #[tauri::command]
-async fn local_styles(model: String, text: String, language: String) -> Result<Value, String> {
+async fn local_styles(
+    store: State<'_, Store>,
+    model: String,
+    text: String,
+    language: String,
+) -> Result<Value, String> {
+    if store.lock().unwrap().folder.active {
+        return Err("AI assistance is off for local interviews".into());
+    }
     tauri::async_runtime::spawn_blocking(move || mt_translation::styles(&model, &text, &language))
         .await
         .map_err(|_| "Local generation failed")?
@@ -285,6 +318,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             init,
+            connection::interview_folder,
             speech_files,
             install_speech,
             #[cfg(early_live)]

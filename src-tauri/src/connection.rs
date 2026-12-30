@@ -1,0 +1,394 @@
+use crate::{
+    folder::{Grant, UNAVAILABLE},
+    session::{Hub, Library},
+    Store,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use tauri::{Manager, State};
+
+#[derive(Default)]
+pub struct Connection {
+    grant: Option<Grant>,
+    // Never expose preparation cards through the JSON/Memora library slot.
+    pub library: Option<Library>,
+    saved: bool,
+    pub active: bool,
+    pub stale: bool,
+    pub revision: String,
+    pub generation: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, tag = "action")]
+pub enum Action {
+    Open,
+    Choose,
+    Select { key: String },
+    Refresh,
+    Remember { enabled: bool },
+    Disconnect,
+    Leave,
+}
+
+pub fn location(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| "App storage unavailable")?
+        .join("interview-folder.json"))
+}
+
+impl Connection {
+    pub fn separate(&self, path: &Path) -> Result<(), String> {
+        if self.grant.as_ref().is_some_and(|g| g.overlaps(path)) {
+            return Err("Choose separate interview and recording folders.".into());
+        }
+        Ok(())
+    }
+    pub fn validate(&self, lib: &Library, stale: bool) -> Result<(), String> {
+        if !self.active || self.stale != stale || lib.client.is_some() {
+            return Err("Review the interview before starting.".into());
+        }
+        let grant = self.grant.as_ref().ok_or(UNAVAILABLE)?;
+        let current = grant.list().and_then(|keys| {
+            if !grant
+                .selected
+                .as_ref()
+                .is_some_and(|key| keys.contains(key))
+            {
+                return Err(UNAVAILABLE);
+            }
+            grant.cards()
+        });
+        match current {
+            Ok(cards) if !stale && cards == *lib.cards => Ok(()),
+            Err(_) if stale => Ok(()),
+            _ => Err("Interview changed. Reload and review before starting.".into()),
+        }
+    }
+}
+
+impl Hub {
+    pub fn restore_folder(&mut self, store: &Path) -> Result<Value, String> {
+        if self.busy() || self.folder.generation != 0 {
+            return Err("Library already in use".into());
+        }
+        self.folder.generation += 1;
+        let restored = Grant::restore(store).inspect_err(|_| {
+            self.folder.active = true;
+            self.folder.saved = true;
+        })?;
+        if let Some(grant) = restored {
+            self.folder.grant = Some(grant);
+            self.folder.saved = true;
+            return self.change_folder(store, Action::Open, None);
+        }
+        Ok(Value::Null)
+    }
+
+    fn change_folder(
+        &mut self,
+        store: &Path,
+        request: Action,
+        chosen: Option<PathBuf>,
+    ) -> Result<Value, String> {
+        if self.busy() {
+            return Err("Session active".into());
+        }
+        let state = &mut self.folder;
+        state.generation += 1;
+        if !state.active && !matches!(request, Action::Open) {
+            return Err("Open Interview folder first".into());
+        }
+        match request {
+            Action::Leave | Action::Disconnect => {
+                if matches!(request, Action::Disconnect) {
+                    Grant::forget(store)?;
+                    state.saved = false;
+                    state.grant = None;
+                }
+                state.active = matches!(request, Action::Disconnect);
+                state.stale = false;
+                state.library = None;
+                state.revision.clear();
+                return Ok(Value::Null);
+            }
+            Action::Open => {
+                if !state.active {
+                    self.library = None
+                }
+                state.active = true;
+            }
+            Action::Choose => {
+                let grant = Grant::new(chosen.ok_or(UNAVAILABLE)?)?;
+                grant.list()?;
+                if state.saved {
+                    Grant::forget(store)?
+                }
+                state.saved = false;
+                state.grant = Some(grant);
+                state.library = None;
+            }
+            Action::Remember { enabled } => {
+                let grant = state.grant.as_ref().ok_or(UNAVAILABLE)?;
+                if enabled {
+                    grant.save(store)?
+                } else {
+                    Grant::forget(store)?
+                }
+                state.saved = enabled;
+            }
+            Action::Select { .. } | Action::Refresh => {}
+        }
+        let Some(grant) = &state.grant else {
+            return Ok(Value::Null);
+        };
+        let mut next = grant.clone();
+        let switching = matches!(request, Action::Select { .. });
+        if let Action::Select { key } = request {
+            next.selected = Some(key);
+        }
+        let mut keys = vec![];
+        let result = next.list().and_then(|list| {
+            keys = list;
+            if let Some(key) = &next.selected {
+                if !keys.contains(key) {
+                    return Err(UNAVAILABLE);
+                }
+                let cards = next.cards()?;
+                if switching && state.saved {
+                    next.save(store)?
+                }
+                state.library = Some(Library {
+                    client: None,
+                    cards: cards.into(),
+                });
+            }
+            Ok(())
+        });
+        if switching {
+            // Failed switches leave both the selected name and the cards intact.
+            result?;
+            state.grant = Some(next);
+        }
+        let grant = state.grant.as_ref().unwrap();
+        state.stale = result.is_err() && state.library.is_some();
+        state.revision = uuid::Uuid::new_v4().to_string();
+        Ok(
+            json!({"label":grant.label(),"keys":keys,"selected":grant.selected,
+            "saved":state.saved,"error":result.err(),"stale":state.stale,
+            "revision":state.revision,"cards":state.library.as_ref().map(|lib|&*lib.cards)}),
+        )
+    }
+}
+
+#[tauri::command]
+pub async fn interview_folder(
+    app: tauri::AppHandle,
+    store: State<'_, Store>,
+    request: Action,
+) -> Result<Value, String> {
+    let file = location(&app)?;
+    let generation = {
+        let hub = store.lock().unwrap();
+        if hub.busy() {
+            return Err("Session active".into());
+        }
+        hub.folder.generation
+    };
+    let mut chosen = None;
+    if matches!(request, Action::Choose) {
+        let Some(dir) = rfd::AsyncFileDialog::new().pick_folder().await else {
+            return Ok(json!({"cancelled":true}));
+        };
+        chosen = Some(dir.path().to_owned());
+    }
+    let mut hub = store.lock().unwrap();
+    if generation != hub.folder.generation {
+        return Err("Library changed".into());
+    }
+    hub.change_folder(&file, request, chosen)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        time::{Duration, Instant},
+    };
+    #[test]
+    fn local_session_is_bound_to_the_reviewed_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("preparations");
+        fs::create_dir(&data).unwrap();
+        let store = dir.path().join("saved");
+        let key = "2025-01-01-one";
+        let other = "2025-01-02-two";
+        for id in [key, other] {
+            fs::write(
+                data.join(format!("{id}.memora.json")),
+                r#"{"role":"test","topics":{"What is a cache?":[]}}"#,
+            )
+            .unwrap();
+            fs::write(data.join(format!("{id}.md")), "").unwrap();
+        }
+        let md = data.join(format!("{key}.md"));
+        fs::write(&md, "### 1. What is a cache?\nA fast store.").unwrap();
+        let mut hub = Hub::default();
+        let change = |hub: &mut Hub, action| hub.change_folder(&store, action, None);
+        change(&mut hub, Action::Open).unwrap();
+        let initial = hub
+            .change_folder(&store, Action::Choose, Some(data.clone()))
+            .unwrap();
+        assert!(initial["cards"].is_null());
+        assert!(change(
+            &mut hub,
+            Action::Select {
+                key: "../secret".into()
+            }
+        )
+        .is_err());
+        assert!(
+            serde_json::from_value::<Action>(json!({"action":"select","key":key,"path":"/"}))
+                .is_err()
+        );
+        change(&mut hub, Action::Select { key: key.into() }).unwrap();
+        assert!(!store.exists());
+        change(&mut hub, Action::Remember { enabled: true }).unwrap();
+        assert!(change(&mut hub, Action::Select { key: other.into() }).is_err());
+        let mut hub = Hub::default();
+        let restored = hub.restore_folder(&store).unwrap();
+        assert_eq!(restored["selected"], key);
+        assert!(hub.folder.separate(&data).is_err());
+        assert!(hub.library.is_none());
+        let mut opts = json!({"provider":"folder","revision":restored["revision"],"mode":"typed","tag":"role:test"});
+        let start = |hub: &mut Hub, v: Value| hub.start(serde_json::from_value(v).unwrap());
+        for patch in [
+            json!({"provider":"browse"}),
+            json!({"provider":"import"}),
+            json!({"provider":"connected","allow":true}),
+            json!({"provider":"direct","directConsent":true,"key":"fake"}),
+            json!({"gpt":true,"key":"fake"}),
+            json!({"translator":"local"}),
+            json!({"allow":true}),
+            json!({"revision":"wrong"}),
+            json!({"tag":"missing"}),
+            json!({"stale":true}),
+        ] {
+            let mut bad = opts.clone();
+            bad.as_object_mut()
+                .unwrap()
+                .extend(patch.as_object().unwrap().clone());
+            assert!(start(&mut hub, bad).is_err());
+        }
+        fs::write(&md, "### 1. What is a cache?\nEdited.").unwrap();
+        assert!(start(&mut hub, opts.clone()).is_err());
+        let edited = change(&mut hub, Action::Refresh).unwrap();
+        assert_eq!(edited["cards"][0]["answer"], "Edited.");
+        assert!(start(&mut hub, opts.clone()).is_err());
+        // A listing limit can fail while the old selected file remains readable.
+        for n in 0..256 {
+            for ext in ["md", "memora.json"] {
+                fs::write(data.join(format!("2026-01-01-sample{n}.{ext}")), "").unwrap();
+            }
+        }
+        let crowded = change(&mut hub, Action::Refresh).unwrap();
+        assert_eq!(crowded["stale"], true);
+        assert!(hub
+            .folder
+            .validate(hub.folder.library.as_ref().unwrap(), true)
+            .is_ok());
+        for n in 0..256 {
+            fs::remove_file(data.join(format!("2026-01-01-sample{n}.md"))).unwrap();
+        }
+        fs::remove_file(&md).unwrap();
+        let stale = change(&mut hub, Action::Refresh).unwrap();
+        assert_eq!(stale["stale"], true);
+        opts["revision"] = stale["revision"].clone();
+        assert!(start(&mut hub, opts.clone()).is_err());
+        opts["stale"] = json!(true);
+        start(&mut hub, opts.clone()).unwrap();
+        assert!(change(&mut hub, Action::Disconnect).is_err());
+        let handle = hub.active.as_ref().unwrap();
+        handle
+            .commands
+            .send(crate::session::Command::Ask("What is a cache?".into()))
+            .unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        while handle.snapshot.lock().unwrap()["turns"][0]["cards"][0]["answer"] != "Edited." {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        hub.stop();
+        while hub.busy() {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(10))
+        }
+        assert!(start(&mut hub, opts.clone()).is_err());
+        change(&mut hub, Action::Leave).unwrap();
+        assert!(hub.library.is_none());
+        assert!(start(&mut hub, opts).is_err());
+        let missing = change(&mut hub, Action::Open).unwrap();
+        assert_eq!(missing["selected"], key);
+        assert!(missing["cards"].is_null());
+        change(&mut hub, Action::Disconnect).unwrap();
+        assert!(!store.exists());
+        assert!(data.exists());
+    }
+
+    #[cfg(early_live)]
+    #[test]
+    #[ignore = "requires trusted local speech and E5 packs and documented synthetic WAV"]
+    fn folder_wav() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("preparations");
+        fs::create_dir(&data).unwrap();
+        let store = dir.path().join("prefs");
+        let key = "2025-01-01-practice";
+        let question="Could you please explain what is a cache, how a cache stores reusable results close to readers and how an expiry policy can control stale reads?";
+        let cards = crate::session::fixture().cards;
+        let mut md = String::new();
+        let mut topics = serde_json::Map::new();
+        for (i, c) in cards.iter().take(6).enumerate() {
+            let title = if i == 0 { question } else { &c.question };
+            md.push_str(&format!("### {}. {title}\n\n{}\n", i + 1, c.answer));
+            topics.insert(title.into(), json!(["cache"]));
+        }
+        let source = data.join(format!("{key}.md"));
+        fs::write(&source, md).unwrap();
+        fs::write(
+            data.join(format!("{key}.memora.json")),
+            json!({"role":"test","company":"example","topics":topics}).to_string(),
+        )
+        .unwrap();
+        let mut hub = Hub::default();
+        hub.change_folder(&store, Action::Open, None).unwrap();
+        hub.change_folder(&store, Action::Choose, Some(data))
+            .unwrap();
+        let result = hub
+            .change_folder(&store, Action::Select { key: key.into() }, None)
+            .unwrap();
+        let speech = PathBuf::from(std::env::var("MT_SPEECH_PACK").unwrap());
+        let opts = json!({"provider":"folder","revision":result["revision"],"mode":"replay","language":"en","timing":"automatic","tag":"company:example","earlyPack":std::env::var("MT_E5_PACK").unwrap(),"model":speech.join("ggml-base.bin"),"silero":speech.join("ggml-silero-v6.2.0.bin"),"replay":std::env::var("MT_SYNTH").unwrap(),"root":dir.path().join("archive")});
+        hub.start(serde_json::from_value(opts).unwrap()).unwrap();
+        fs::remove_file(source).unwrap();
+        let start = Instant::now();
+        while hub.busy() {
+            assert!(start.elapsed() < Duration::from_secs(90));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let s = hub.active.as_ref().unwrap().snapshot.lock().unwrap();
+        assert_eq!(s["status"], "Saved", "{}", s["error"]);
+        assert!(s.get("liveId").is_some(), "Expected automatic timing");
+        assert!(s["turns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["prefix"] != true
+                && t["cards"][0]["blockKey"] == "q01"
+                && t["cards"][0]["documentKey"] == key));
+    }
+}
