@@ -55,6 +55,8 @@ pub struct Options {
     silero: String,
     replay: PathBuf,
     provider: String,
+    revision: String,
+    stale: bool,
     allow: bool,
     #[serde(skip)]
     pub measure: bool,
@@ -75,6 +77,7 @@ pub fn fixture() -> Library {
 }
 #[derive(Default)]
 pub struct Hub {
+    pub folder: crate::connection::Connection,
     pub library: Option<Library>,
     pub active: Option<Handle>,
 }
@@ -121,7 +124,7 @@ impl Options {
         let eligible = (self.early || self.timing == Timing::Automatic)
             && supported
             && matches!(self.language.as_str(), "auto" | "en")
-            && self.provider == "import"
+            && matches!(self.provider.as_str(), "import" | "folder")
             && matches!(self.mode.as_str(), "device" | "replay")
             && !self.model.trim().is_empty()
             && !self.silero.trim().is_empty()
@@ -164,7 +167,32 @@ impl Hub {
         if opts.mode == "device" && !opts.consent {
             return Err("Confirm recording consent first".into());
         }
+        if opts.mode != "typed" {
+            self.folder.separate(&opts.root)?
+        }
+        if self.folder.active != (opts.provider == "folder")
+            || (!self.folder.active && (!opts.revision.is_empty() || opts.stale))
+        {
+            return Err("Reload the selected provider".into());
+        }
         let lib = match opts.provider.as_str() {
+            "folder" => {
+                let lib = self.library.clone().ok_or("Select an interview")?;
+                if opts.revision != self.folder.revision
+                    || opts.revision.is_empty()
+                    || opts.allow
+                    || opts.gpt
+                    || opts.direct_consent
+                    || !opts.key.is_empty()
+                    || opts.assistance
+                    || !opts.translator.is_empty()
+                    || !lib.cards.iter().any(|c| usable(c, &opts.tag))
+                {
+                    return Err("Review the local interview and topic before starting.".into());
+                }
+                self.folder.validate(&lib, opts.stale)?;
+                lib
+            }
             "fixture" => fixture(),
             "off" | "direct" => Library {
                 client: None,
@@ -174,7 +202,7 @@ impl Hub {
             _ => return Err("Choose a library".into()),
         };
         if (opts.provider == "import" && lib.client.is_some())
-            || (opts.provider == "connected" && lib.client.is_none())
+            || (matches!(opts.provider.as_str(), "browse" | "connected") && lib.client.is_none())
         {
             return Err("Reload the selected provider".into());
         }
@@ -182,6 +210,7 @@ impl Hub {
             return Err("Question processing needs consent".into());
         }
         let partials = opts.partials(cfg!(early_live), &lib.cards)?;
+        self.folder.generation += 1;
         let id = Uuid::new_v4().to_string();
         let (tx, rx) = mpsc::channel();
         let state = Arc::new(Mutex::new(
@@ -1053,7 +1082,7 @@ impl Job {
             && query
             && matches!(
                 self.opts.provider.as_str(),
-                "connected" | "fixture" | "import"
+                "connected" | "fixture" | "import" | "folder"
             );
         let ask_direct = direct && live && query && eligible;
         t["result"] = json!(if ask_direct {
@@ -1541,6 +1570,7 @@ mod tests {
         let mut lib = fixture();
         Arc::make_mut(&mut lib.cards).truncate(6);
         let mut hub = Hub {
+            folder: Default::default(),
             library: Some(lib),
             active: None,
         };
@@ -1600,6 +1630,10 @@ mod tests {
         let cards = fixture().cards;
         let parse = |v| serde_json::from_value::<Options>(v).unwrap();
         assert!(parse(base.clone()).partials(true, &cards).unwrap());
+        let mut local = parse(base.clone());
+        local.provider = "folder".into();
+        assert!(local.partials(true, &cards).unwrap());
+        assert!(!local.partials(true, &cards[..1]).unwrap());
         assert!(!parse(base.clone()).partials(false, &cards).unwrap());
         assert!(!parse(base.clone()).partials(true, &cards[..1]).unwrap());
         for patch in [
@@ -1638,6 +1672,7 @@ mod tests {
             .partials(true, &cards)
             .is_err());
         let mut hub = Hub {
+            folder: Default::default(),
             library: Some(fixture()),
             active: None,
         };
@@ -1668,6 +1703,7 @@ mod tests {
         assert_eq!(ids, [1, 3]);
         cards.pop();
         let mut hub = Hub {
+            folder: Default::default(),
             library: Some(lib),
             active: None,
         };
@@ -1950,6 +1986,7 @@ mod tests {
         // "cash", so the short fixture alone is not a lexical match.
         Arc::make_mut(&mut lib.cards)[0].question = "Could you please explain what is a cache, how a cache stores reusable results close to readers and how an expiry policy can control stale reads?".into();
         let mut hub = Hub {
+            folder: Default::default(),
             library: Some(lib),
             active: None,
         };
@@ -2019,6 +2056,7 @@ mod tests {
         }));
         let done = Arc::new(AtomicBool::new(false));
         let mut hub = Hub {
+            folder: Default::default(),
             library: None,
             active: Some(Handle {
                 id: "delayed".into(),
