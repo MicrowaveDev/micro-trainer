@@ -18,6 +18,46 @@ Choose **Settings → Question input** independently of **Answer source**. Click
 
 Demo and replay leave the physical microphone off. Network options still apply to supported questions. Review the folder and any external processing before starting. After a successful stop, select the path to copy it or click to open the folder. The plus button starts a fresh setup. A partial archive also shows the failure reason.
 
+## Interview folder
+
+On macOS and Linux, open **Settings → Answer source → Interview folder**. Choose the preparation folder, then select an interview by date and name. The date identifies the preparation. It never schedules a recording. Check the count, choose **Done** and review the interview and topic in Live or All Q&A. The company is selected when present. Otherwise the interview tag selects the preparation. Folder tags stay local and never change the topic saved for other sources.
+
+Only the chosen folder is listed, without recursion. Each eligible preparation has two adjacent files with the same stem, for example `2026-03-03-practice.md` and `2026-03-03-practice.memora.json`. Only the selected preparation is read. Use regular files without links. The reader limits each file to 1 MiB, each interview to 1,024 questions and each directory to about 4,096 entries and 256 preparations. Use Local JSON on Windows.
+
+```markdown
+## Architecture
+### 1. What does a cache do?
+
+It keeps reusable results near readers.
+
+## Questions to ask
+- How is performance measured?
+
+## Closing
+### 2. How do you handle stale data?
+
+**Simple:** Expire data after a short interval.
+**Example:** For example, refresh a listing every minute.
+```
+
+```json
+{
+  "role": "backend_engineer",
+  "topics": {
+    "What does a cache do?": ["cache"],
+    "How do you handle stale data?": ["cache", "consistency"]
+  }
+}
+```
+
+Use consecutive numbered level-three headings starting at 1. Match each title exactly once in `topics`, excluding its number. Plain answers extend to the next heading. For styles, begin with **Simple:** in bold and optionally add **Senior:** and **Example:** in bold on separate lines. Unnumbered sections are skipped. Keep private notes and questions for the interviewer under separate level-two headings. Start a new level-two section before resuming the numbered questions. The reader rejects ambiguous formats such as fenced examples, HTML comments and inline note labels. Review your answers before use. It cannot recognize private information in ordinary prose. Keep company, role and interview namespaces out of topics. Use letters and digits with hyphens or underscores for slugs.
+
+An optional `company` in the metadata sets the company tag. A local `2026-03-03-practice.trainer.json` containing only `{"company":"example"}` overrides it. Each card uses the full stem as document key and a block key such as `q01`. Tags are company if known, role, interview and then the original topics.
+
+**Reload** discovers new files and rereads the selection. Start also checks the selection. If cards change, review the updated topic and timing and start again. A valid manual topic remains selected. During recording the cards stay fixed. If a reload fails, repair the files and reload or explicitly choose **Use previous cards once**. On a fresh launch there is no cached copy. A missing interview never selects a different document.
+
+**Reopen on launch** saves the directory path, filesystem identity and selected stem in local app data. It reloads that interview on launch even after switching sources. Turn it off to remove the saved choice. **Disconnect** also releases the folder in memory. Neither action modifies source documents or deletes recordings. Keep the recording folder separate. Recording archives may retain the tag, document and block keys and hashes. The OS may sync these files. Search stays on device. Memora, GPT and Ollama assistance are disabled for this source.
+
 ## Launching demo
 
 From the checkout after `npm ci`, run `npm run demo`. To start a new instance of the packaged macOS build from the checkout, run
@@ -58,7 +98,7 @@ Use **1** for Simple, **2** for Senior and **3** for Example outside text fields
 - Up and Down scroll. Alt/Option+Up and Down navigate question history. Enter or Cmd/Ctrl+Enter submits the typed question.
 - Tags such as `company:fern`, `role:backend_engineer` and `topic:cache` are grouped by prefix. Unprefixed tags appear under Topics. Filtering and session requests use the original tag. Each count includes a card at most once.
 - During a session Settings exposes only appearance, reading size and always-on-top. Stop stays available.
-- The UI writes only the accepted Terms of Use version, theme, reading size, language, the selected topic and the interview folder to local storage. A saved topic applies only if present in the loaded library. Input mode, permissions, credentials, queries and answers are never written to preferences. The interview folder is saved after Rust accepts Start. On relaunch the app scans that folder for interrupted sessions. Editing the folder or a rejected Start leaves the previous recovery location intact.
+- The UI writes only the accepted Terms of Use version, theme, reading size, language, the selected non-folder topic and the recording folder to local storage. A saved topic applies only if present in the loaded library. Input mode, permissions, credentials, queries and answers are never written to preferences. The recording folder is saved after Rust accepts Start. On relaunch the app scans that folder for interrupted sessions. Editing the folder or a rejected Start leaves the previous recovery location intact.
 - JetBrains Mono ships locally with its SIL Open Font License in `public/JetBrainsMono-LICENSE.txt`. Answer text uses the system font.
 
 ## Interface review checklist
@@ -79,9 +119,13 @@ Report the tested state, action, expected and observed result, evidence and any 
 
 Run `npm run build` then `npm test` with Playwright Chromium installed or set `MT_BROWSER` to a Chrome executable. Mock IPC tests save synthetic screenshots under `.local/`. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml` for the startup argument and session tests. Use `npm run tauri -- build --features whisper --bundles app` on macOS with Rust and CMake installed. A bundle build does not verify physical devices or permissions.
 
+For the [folder mock IPC suite](../tests/interview.mjs) alone, run `node tests/interview.mjs` after building. For native offline comparison, set `MT_INTERVIEW_MD` to an absolute Markdown path and `MT_INTERVIEW_JSON` to a matching JSON card array. Run `cargo test --locked --offline --manifest-path src-tauri/Cargo.toml folder::tests::compare_snapshot -- --ignored --exact`. It reads only those inputs and adjacent metadata, saves the selection in a temporary store and reports equality without printing cards.
+
+For a synthetic folder replay, follow [offline verification](early-live.md#offline-verification) with `connection::tests::folder_wav` as the test name. This removes its own temporary Markdown after Start and checks the final match and saved status.
+
 ## Answer timing
 
-For Call or WAV, import cards in **Settings → Answer source → Local JSON**, then open **Live suggestions**. With transcription off, type questions while recording. With recognition on, answers normally appear after a question ends. Check the summary before Start.
+For Call or WAV, choose **Local JSON** or **Interview folder** under **Settings → Answer source**, load cards and open **Live suggestions**. With transcription off, type questions while recording. With recognition on, answers normally appear after a question ends. Check the summary before Start.
 
 On Apple silicon with Whisper, **Automatic** can suggest one answer during English speech. Choose English or Auto, include at least two answered cards in the topic, set up Whisper and Silero and turn off AI assistance. Auto still needs a matching English word or ASCII term. Choose **After speech** to wait for completed questions. Changing the topic, language or assistance preserves your timing preference. Russian and AI assistance use completed questions.
 
