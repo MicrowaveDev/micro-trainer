@@ -36,3 +36,6 @@ whisper-cpu = ["mt-transcription/whisper","dep:flate2","dep:regex","dep:ort","de
 
 [profile.dev.package.whisper-rs-sys]
 opt-level=3
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }

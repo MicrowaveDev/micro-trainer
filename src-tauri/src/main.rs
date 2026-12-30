@@ -11,6 +11,7 @@ mod early;
 mod fallback;
 mod models;
 mod preparation;
+mod folder;
 #[cfg(early_live)]
 mod prefix;
 #[cfg(early_live)]
