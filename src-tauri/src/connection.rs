@@ -25,9 +25,16 @@ pub struct Connection {
 pub enum Action {
     Open,
     Choose,
-    Select { key: String },
+    Catalog,
+    Select {
+        key: String,
+        token: String,
+        tag: String,
+    },
     Refresh,
-    Remember { enabled: bool },
+    Remember {
+        enabled: bool,
+    },
     Disconnect,
     Leave,
 }
@@ -81,6 +88,13 @@ impl Hub {
             self.folder.saved = true;
         })?;
         if let Some(grant) = restored {
+            if grant.indexing.is_none() {
+                self.folder.active = true;
+                self.folder.saved = true;
+                return Ok(
+                    json!({"error":"Choose your folder again to allow local metadata indexing, or disconnect."}),
+                );
+            }
             self.folder.grant = Some(grant);
             self.folder.saved = true;
             return self.change_folder(store, Action::Open, None);
@@ -98,8 +112,19 @@ impl Hub {
             return Err("Session active".into());
         }
         let state = &mut self.folder;
+        if matches!(request, Action::Catalog) {
+            return match &state.grant {
+                Some(grant) => Ok(json!(grant.catalog()?)),
+                None => Ok(Value::Null),
+            };
+        }
         state.generation += 1;
-        if !state.active && !matches!(request, Action::Open) {
+        if !state.active
+            && !matches!(
+                request,
+                Action::Open | Action::Select { .. } | Action::Choose
+            )
+        {
             return Err("Open Interview folder first".into());
         }
         match request {
@@ -116,14 +141,18 @@ impl Hub {
                 return Ok(Value::Null);
             }
             Action::Open => {
-                if !state.active {
-                    self.library = None
+                if state.saved && state.grant.is_none() {
+                    state.active = true;
+                    return Ok(
+                        json!({"error":"Choose your folder again to allow local metadata indexing, or disconnect."}),
+                    );
                 }
                 state.active = true;
             }
             Action::Choose => {
                 let grant = Grant::new(chosen.ok_or(UNAVAILABLE)?)?;
                 grant.list()?;
+                // Connecting from the topic menu keeps the current source until selection.
                 if state.saved {
                     Grant::forget(store)?
                 }
@@ -140,24 +169,29 @@ impl Hub {
                 }
                 state.saved = enabled;
             }
+            Action::Catalog => unreachable!(),
             Action::Select { .. } | Action::Refresh => {}
         }
         let Some(grant) = &state.grant else {
+            if matches!(request, Action::Select { .. }) {
+                return Err(UNAVAILABLE.into());
+            }
             return Ok(Value::Null);
         };
         let mut next = grant.clone();
         let switching = matches!(request, Action::Select { .. });
-        if let Action::Select { key } = request {
-            next.selected = Some(key);
+        if let Action::Select { key, .. } = &request {
+            next.selected = Some(key.clone());
         }
-        let mut keys = vec![];
-        let result = next.list().and_then(|list| {
-            keys = list;
+        let result = next.list().and_then(|keys| {
             if let Some(key) = &next.selected {
                 if !keys.contains(key) {
                     return Err(UNAVAILABLE);
                 }
-                let cards = next.cards()?;
+                let cards = match &request {
+                    Action::Select { token, tag, .. } => next.select(token, tag)?,
+                    _ => next.cards()?,
+                };
                 if switching && state.saved {
                     next.save(store)?
                 }
@@ -171,13 +205,14 @@ impl Hub {
         if switching {
             // Failed switches leave both the selected name and the cards intact.
             result?;
+            state.active = true;
             state.grant = Some(next);
         }
         let grant = state.grant.as_ref().unwrap();
         state.stale = result.is_err() && state.library.is_some();
         state.revision = uuid::Uuid::new_v4().to_string();
         Ok(
-            json!({"label":grant.label(),"keys":keys,"selected":grant.selected,
+            json!({"label":grant.label(),"catalog":grant.catalog().ok(),"selected":grant.selected,
             "saved":state.saved,"error":result.err(),"stale":state.stale,
             "revision":state.revision,"cards":state.library.as_ref().map(|lib|&*lib.cards)}),
         )
@@ -220,6 +255,105 @@ mod tests {
         time::{Duration, Instant},
     };
     #[test]
+    fn catalog_is_scoped_bounded_and_independent() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("prep");
+        fs::create_dir(&data).unwrap();
+        let store = temp.path().join("saved");
+        let key = "2026-01-01-one";
+        let meta = data.join(format!("{key}.memora.json"));
+        let extra = data.join(format!("{key}.trainer.json"));
+        let md = data.join(format!("{key}.md"));
+        let original = r#"{"company":"old","role":"dev","topics":{"Secret":["cache","cache"]}}"#;
+        fs::write(&meta, original).unwrap();
+        fs::write(&extra, r#"{"company":"new"}"#).unwrap();
+        fs::write(&md, [255]).unwrap(); // Catalog must not decode Markdown.
+        for (i, bad) in [
+            r##"{"role":"a","topics":{"Q":["#ROLE/foo"]}}"##,
+            r#"{"role":"a","topics":{"Q":[],"Q":[]}}"#,
+            "bad",
+        ]
+        .iter()
+        .enumerate()
+        {
+            fs::write(data.join(format!("2026-01-02-bad{i}.md")), "").unwrap();
+            fs::write(data.join(format!("2026-01-02-bad{i}.memora.json")), bad).unwrap();
+        }
+        let mut hub = Hub::default();
+        let choose = |hub: &mut Hub| {
+            hub.change_folder(&store, Action::Choose, Some(data.clone()))
+                .unwrap()
+        };
+        let change = |hub: &mut Hub, a| hub.change_folder(&store, a, None);
+        let catalog = choose(&mut hub)["catalog"].clone();
+        assert_eq!(catalog["skipped"], 3);
+        assert_eq!(
+            catalog["entries"][0]["tags"],
+            json!([
+                "company:new",
+                "role:dev",
+                format!("interview:{key}"),
+                "cache"
+            ])
+        );
+        assert!(!catalog.to_string().contains("Secret"));
+        let old = selection(&hub, key, "cache");
+        fs::write(&md, "### 1. Secret\nAnswer").unwrap();
+        choose(&mut hub);
+        assert!(change(&mut hub, old).is_err());
+        assert!(!hub.folder.active);
+        let old = selection(&hub, key, "cache");
+        fs::write(&meta, original.replace("cache", "different")).unwrap();
+        assert!(change(&mut hub, old).is_err());
+        let missing = selection(&hub, key, "cache");
+        assert!(change(&mut hub, missing).is_err());
+        let valid = selection(&hub, key, "different");
+        change(&mut hub, valid).unwrap();
+        let revision = hub.folder.revision.clone();
+        let pick = selection(&hub, key, "different");
+        fs::remove_file(&meta).unwrap();
+        assert!(change(&mut hub, pick).is_err());
+        assert_eq!(hub.folder.revision, revision);
+        assert_eq!(
+            change(&mut hub, Action::Catalog).unwrap()["entries"],
+            json!([])
+        );
+        fs::write(&meta, vec![b'a'; 1024 * 1024 + 1]).unwrap();
+        assert_eq!(change(&mut hub, Action::Catalog).unwrap()["skipped"], 4);
+        fs::write(&meta, original).unwrap();
+        fs::remove_file(&extra).unwrap();
+        std::os::unix::fs::symlink(&meta, &extra).unwrap();
+        assert_eq!(change(&mut hub, Action::Catalog).unwrap()["skipped"], 4);
+        fs::remove_file(&extra).unwrap();
+        let pick = selection(&hub, key, "cache");
+        change(&mut hub, Action::Disconnect).unwrap();
+        assert!(change(&mut hub, pick).is_err());
+        assert!(change(&mut hub, Action::Catalog).unwrap().is_null());
+        let mut legacy = Grant::new(data).unwrap();
+        legacy.indexing = None;
+        legacy.selected = Some(key.into());
+        legacy.save(&store).unwrap();
+        let mut fresh = Hub::default();
+        assert!(fresh.restore_folder(&store).unwrap()["error"].is_string());
+        assert!(change(&mut fresh, Action::Catalog).unwrap().is_null());
+        change(&mut fresh, Action::Disconnect).unwrap();
+        assert!(!store.exists());
+    }
+    fn selection(hub: &Hub, key: &str, tag: &str) -> Action {
+        let catalog = hub.folder.grant.as_ref().unwrap().catalog().unwrap();
+        let token = catalog
+            .entries
+            .into_iter()
+            .find(|e| e.key == key)
+            .unwrap()
+            .token;
+        Action::Select {
+            key: key.into(),
+            tag: tag.into(),
+            token,
+        }
+    }
+    #[test]
     fn local_session_is_bound_to_the_reviewed_selection() {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path().join("preparations");
@@ -247,7 +381,9 @@ mod tests {
         assert!(change(
             &mut hub,
             Action::Select {
-                key: "../secret".into()
+                key: "../secret".into(),
+                tag: String::new(),
+                token: String::new()
             }
         )
         .is_err());
@@ -255,10 +391,20 @@ mod tests {
             serde_json::from_value::<Action>(json!({"action":"select","key":key,"path":"/"}))
                 .is_err()
         );
-        change(&mut hub, Action::Select { key: key.into() }).unwrap();
+        let pick = selection(&hub, key, "role:test");
+        change(&mut hub, pick).unwrap();
         assert!(!store.exists());
         change(&mut hub, Action::Remember { enabled: true }).unwrap();
-        assert!(change(&mut hub, Action::Select { key: other.into() }).is_err());
+        let bad = selection(&hub, other, "");
+        assert!(change(&mut hub, bad).is_err());
+        let revision = hub.folder.revision.clone();
+        let catalog = change(&mut hub, Action::Catalog).unwrap();
+        assert!(!catalog.to_string().contains("What is a cache"));
+        assert_eq!(hub.folder.revision, revision);
+        assert_eq!(
+            hub.folder.library.as_ref().unwrap().cards[0].answer,
+            "A fast store."
+        );
         let mut hub = Hub::default();
         let restored = hub.restore_folder(&store).unwrap();
         assert_eq!(restored["selected"], key);
@@ -369,7 +515,7 @@ mod tests {
         hub.change_folder(&store, Action::Choose, Some(data))
             .unwrap();
         let result = hub
-            .change_folder(&store, Action::Select { key: key.into() }, None)
+            .change_folder(&store, selection(&hub, key, ""), None)
             .unwrap();
         let speech = PathBuf::from(std::env::var("MT_SPEECH_PACK").unwrap());
         let opts = json!({"provider":"folder","revision":result["revision"],"mode":"replay","language":"en","timing":"automatic","tag":"company:example","earlyPack":std::env::var("MT_E5_PACK").unwrap(),"model":speech.join("ggml-base.bin"),"silero":speech.join("ggml-silero-v6.2.0.bin"),"replay":std::env::var("MT_SYNTH").unwrap(),"root":dir.path().join("archive")});

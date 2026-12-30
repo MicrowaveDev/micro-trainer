@@ -19,6 +19,8 @@ type Result<T> = std::result::Result<T, &'static str>;
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Grant {
+    #[serde(default)]
+    pub indexing: Option<String>,
     root: PathBuf,
     identity: (u64, u64),
     pub selected: Option<String>,
@@ -99,6 +101,9 @@ mod scoped {
             Ok(keys)
         }
         pub fn read(&self, name: &str) -> Result<Option<String>> {
+            self.read_budget(name, &mut (1024 * 1024))
+        }
+        fn read_budget(&self, name: &str, budget: &mut u64) -> Result<Option<String>> {
             let fd = match openat(
                 &self.0,
                 name,
@@ -113,7 +118,43 @@ mod scoped {
             if !meta.is_file() || meta.nlink() != 1 {
                 return Err(UNAVAILABLE);
             }
-            bounded(file, 1024 * 1024).map(Some)
+            let size = meta.len();
+            if size > 1024 * 1024 {
+                return Err(FORMAT);
+            }
+            if size > *budget {
+                return Err(LIMIT);
+            }
+            *budget -= size;
+            bounded(file, size).map(Some)
+        }
+        pub fn entry(
+            &self,
+            stem: &str,
+            grant: &str,
+            budget: &mut u64,
+        ) -> Result<(Entry, String, Option<String>)> {
+            use sha2::{Digest, Sha256};
+            let meta = self
+                .read_budget(&format!("{stem}.memora.json"), budget)?
+                .ok_or(UNAVAILABLE)?;
+            let extra = self.read_budget(&format!("{stem}.trainer.json"), budget)?;
+            let tags = crate::preparation::catalog_tags(stem, &meta, extra.as_deref())?;
+            let token = format!(
+                "{:x}",
+                Sha256::digest(
+                    serde_json::to_vec(&(grant, stem, &meta, &extra)).map_err(|_| FORMAT)?
+                )
+            );
+            Ok((
+                Entry {
+                    key: stem.into(),
+                    tags,
+                    token,
+                },
+                meta,
+                extra,
+            ))
         }
     }
 }
@@ -129,7 +170,75 @@ fn bounded(file: fs::File, limit: u64) -> Result<String> {
     Ok(text)
 }
 
+#[derive(Serialize)]
+pub struct Entry {
+    pub key: String,
+    pub tags: Vec<String>,
+    pub token: String,
+}
+#[derive(Default, Serialize)]
+pub struct Catalog {
+    pub entries: Vec<Entry>,
+    pub skipped: usize,
+    pub limited: bool,
+}
 impl Grant {
+    #[cfg(unix)]
+    pub fn catalog(&self) -> Result<Catalog> {
+        let grant = self.indexing.as_deref().ok_or(UNAVAILABLE)?;
+        let dir = self.open()?;
+        let keys = dir.list()?;
+        let mut budget = 16 * 1024 * 1024;
+        let mut remaining = 1024 * 1024;
+        let mut rows = 4096;
+        let mut catalog = Catalog::default();
+        for key in keys {
+            match dir.entry(&key, grant, &mut budget) {
+                Ok((entry, _, _)) => {
+                    let size = serde_json::to_vec(&entry).map_err(|_| FORMAT)?.len() + 1;
+                    if size > remaining || entry.tags.len() > rows {
+                        catalog.limited = true;
+                        break;
+                    }
+                    remaining -= size;
+                    rows -= entry.tags.len();
+                    catalog.entries.push(entry);
+                }
+                Err(LIMIT) => {
+                    catalog.limited = true;
+                    break;
+                }
+                Err(_) => catalog.skipped += 1,
+            }
+        }
+        Ok(catalog)
+    }
+    #[cfg(not(unix))]
+    pub fn catalog(&self) -> Result<Catalog> {
+        Err(UNAVAILABLE)
+    }
+
+    #[cfg(unix)]
+    pub fn select(&self, token: &str, tag: &str) -> Result<Vec<Card>> {
+        let grant = self.indexing.as_deref().ok_or(UNAVAILABLE)?;
+        let stem = self
+            .selected
+            .as_deref()
+            .filter(|s| dated(s))
+            .ok_or(UNAVAILABLE)?;
+        let dir = self.open()?;
+        let (entry, meta, extra) = dir.entry(stem, grant, &mut (2 * 1024 * 1024))?;
+        if token != entry.token || (!tag.is_empty() && !entry.tags.iter().any(|t| t == tag)) {
+            return Err("Interview changed. Reopen topics and choose again.");
+        }
+        let md = dir.read(&format!("{stem}.md"))?.ok_or(UNAVAILABLE)?;
+        parse(stem, &md, &meta, extra.as_deref())
+    }
+    #[cfg(not(unix))]
+    pub fn select(&self, _: &str, _: &str) -> Result<Vec<Card>> {
+        Err(UNAVAILABLE)
+    }
+
     #[cfg(unix)]
     pub fn new(path: PathBuf) -> Result<Self> {
         if path
@@ -143,6 +252,7 @@ impl Grant {
         let root = path.canonicalize().map_err(|_| UNAVAILABLE)?;
         let identity = scoped::Directory::open(&root)?.identity()?;
         Ok(Self {
+            indexing: Some(uuid::Uuid::new_v4().to_string()),
             root,
             identity,
             selected: None,

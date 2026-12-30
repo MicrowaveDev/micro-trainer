@@ -178,7 +178,7 @@ fn ambiguous(line: &str) -> bool {
     .any(|marker| clean.contains(marker))
 }
 
-pub fn parse(stem: &str, md: &str, meta: &str, extra: Option<&str>) -> Result<Vec<Card>> {
+fn metadata(stem: &str, meta: &str, extra: Option<&str>) -> Result<Metadata> {
     let mut data: Metadata = serde_json::from_str(meta).map_err(|_| FORMAT)?;
     if let Some(raw) = extra {
         data.company = Some(
@@ -190,6 +190,53 @@ pub fn parse(stem: &str, md: &str, meta: &str, extra: Option<&str>) -> Result<Ve
     if !dated(stem) || !slug(&data.role) || data.company.as_deref().is_some_and(|s| !slug(s)) {
         return Err(FORMAT);
     }
+    if data.topics.is_empty() || data.topics.len() > 1024 {
+        return Err(FORMAT);
+    }
+    for raw in data.topics.values() {
+        for tag in raw {
+            if tag.is_empty()
+                || tag.trim() != tag
+                || tag.chars().any(char::is_control)
+                || matches!(
+                    tag.trim_start_matches('#')
+                        .split_once([':', '/', '.', '_', '-'])
+                        .map(|(s, _)| s.trim().to_ascii_lowercase())
+                        .as_deref(),
+                    Some("company" | "role" | "interview")
+                )
+            {
+                return Err(FORMAT);
+            }
+        }
+    }
+    Ok(data)
+}
+
+pub fn catalog_tags(stem: &str, meta: &str, extra: Option<&str>) -> Result<Vec<String>> {
+    let data = metadata(stem, meta, extra)?;
+    let mut tags = std::collections::BTreeSet::new();
+    for tag in data.topics.into_values().flatten() {
+        if tag.len() > 512 {
+            return Err(FORMAT);
+        }
+        tags.insert(tag);
+        if tags.len() > 512 {
+            return Err(FORMAT);
+        }
+    }
+    let mut result = vec![];
+    if let Some(company) = data.company {
+        result.push(format!("company:{company}"))
+    }
+    result.push(format!("role:{}", data.role));
+    result.push(format!("interview:{stem}"));
+    result.extend(tags);
+    Ok(result)
+}
+
+pub fn parse(stem: &str, md: &str, meta: &str, extra: Option<&str>) -> Result<Vec<Card>> {
+    let mut data = metadata(stem, meta, extra)?;
     if md.contains("<!--") || md.contains("-->") || md.contains("```") || md.contains("~~~") {
         return Err(FORMAT);
     }
@@ -225,22 +272,7 @@ pub fn parse(stem: &str, md: &str, meta: &str, extra: Option<&str>) -> Result<Ve
         }
         tags.push(format!("role:{}", data.role));
         tags.push(format!("interview:{stem}"));
-        for tag in raw {
-            if tag.is_empty()
-                || tag.trim() != tag
-                || tag.chars().any(char::is_control)
-                || matches!(
-                    tag.trim_start_matches('#')
-                        .split_once([':', '/', '.', '_', '-'])
-                        .map(|(s, _)| s.trim().to_ascii_lowercase())
-                        .as_deref(),
-                    Some("company" | "role" | "interview")
-                )
-            {
-                return Err(FORMAT);
-            }
-            tags.push(tag);
-        }
+        tags.extend(raw);
         let mut body = String::new();
         while let Some(&line) = lines.peek() {
             if heading(line)?.is_some() {
