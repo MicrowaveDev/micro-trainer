@@ -6,6 +6,17 @@ type Cards = { tags: string[] }[];
 type Source = { provider: string; name: string; id: string; cards: Cards };
 export type Result = Choice & { provider: string; tag: string; entry?: Entry };
 
+function preparationLabel(stem: string | undefined, item: Choice) {
+  if (!stem || !item.value || item.value === "interview:" + stem) return stem;
+  const kind =
+    item.group === "Companies"
+      ? "Company"
+      : item.group === "Roles"
+        ? "Role"
+        : "Topic";
+  return stem + " · " + kind;
+}
+
 // Keep display labels separate from exact tags and source identities.
 export function topicMenu(
   active: Source,
@@ -28,7 +39,8 @@ export function topicMenu(
         ...item,
         label: !current && !tag ? "Use " + name : label,
         group: name + (item.group ? " · " + item.group : ""),
-        detail: provider === "folder" ? selected : undefined,
+        detail:
+          provider === "folder" ? preparationLabel(selected, item) : undefined,
         origin: name,
         count: current ? item.count : undefined,
         provider,
@@ -51,7 +63,7 @@ export function topicMenu(
       rows.push({
         label: tag === "interview:" + entry.key ? "Full interview" : item.label,
         group: "Interviews",
-        detail: entry.key,
+        detail: preparationLabel(entry.key, item),
         origin: "Interview",
         provider: "folder",
         entry,

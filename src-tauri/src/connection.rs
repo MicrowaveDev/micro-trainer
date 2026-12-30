@@ -11,7 +11,7 @@ use tauri::{Manager, State};
 #[derive(Default)]
 pub struct Connection {
     grant: Option<Grant>,
-    // Never expose preparation cards through the JSON/Memora library slot.
+    // Keep preparation cards separate from imports and Memora.
     pub library: Option<Library>,
     saved: bool,
     pub active: bool,
@@ -429,6 +429,17 @@ mod tests {
                 .unwrap()
                 .extend(patch.as_object().unwrap().clone());
             assert!(start(&mut hub, bad).is_err());
+        }
+        // A failed switch must still permit the reviewed interview to Start.
+        let missing = selection(&hub, key, "removed");
+        assert!(change(&mut hub, missing).is_err());
+        assert_eq!(hub.folder.revision, opts["revision"]);
+        start(&mut hub, opts.clone()).unwrap();
+        hub.stop();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while hub.busy() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
         }
         fs::write(&md, "### 1. What is a cache?\nEdited.").unwrap();
         assert!(start(&mut hub, opts.clone()).is_err());

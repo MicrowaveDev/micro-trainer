@@ -904,7 +904,7 @@ function App() {
     ];
     if (imported)
       sources.push({ provider: "import", name: "Local JSON", ...imported });
-    if (remote && (!memora || !loadedSource))
+    if (remote && loadedSource !== remote)
       sources.push({
         provider: "browse",
         name: "Memora · browse only",
@@ -923,7 +923,6 @@ function App() {
     info,
     imported,
     remote,
-    memora,
     localFolder,
     folder,
     loadedSource,
@@ -1347,15 +1346,27 @@ function App() {
     search("");
   }
   const entries = catalog?.entries ?? [];
+  const reviewedEntry = folder?.catalog?.entries.find(
+    (entry) => entry.key === folder.selected,
+  );
+  const changedMetadata =
+    localFolder &&
+    folder?.cards &&
+    reviewedEntry &&
+    catalog &&
+    entries.find((entry) => entry.key === folder.selected)?.token !==
+      reviewedEntry.token;
   const catalogNote =
     catalogError ||
-    (catalog?.limited
-      ? "Index limit reached. Choose a smaller folder."
-      : catalog?.skipped
-        ? "Some metadata is invalid. Check the folder and reopen topics."
-        : catalog && !entries.length
-          ? "No preparations found. Check the folder in Settings."
-          : "");
+    (changedMetadata
+      ? "Interview metadata changed or unavailable. Reload in Settings."
+      : catalog?.limited
+        ? "Index limit reached. Choose a smaller folder."
+        : catalog?.skipped
+          ? "Some metadata is invalid. Check the folder and reopen topics."
+          : catalog && !entries.length
+            ? "No preparations found. Check the folder in Settings."
+            : "");
   function chooseTopic(key: string) {
     const row = menu.rows.find((r) => r.value === key);
     if (!row || busy || active || changing.current) return;
@@ -1363,14 +1374,11 @@ function App() {
     if (row.provider === cfg.provider) {
       // Validate the reviewed metadata, even if a refresh replaced the same stem.
       if (localFolder && !folder?.stale && folder?.cards) {
-        const reviewed = folder.catalog?.entries.find(
-          (entry) => entry.key === folder.selected,
-        );
-        if (!reviewed)
+        if (!reviewedEntry)
           return fail(
             "Reload the interview in Settings before changing topics.",
           );
-        return void selectInterview(reviewed, row.tag, true);
+        return void selectInterview(reviewedEntry, row.tag, true);
       }
       return selectTag(row.tag);
     }

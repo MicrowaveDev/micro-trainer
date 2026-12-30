@@ -229,7 +229,7 @@ impl Grant {
         let dir = self.open()?;
         let (entry, meta, extra) = dir.entry(stem, grant, &mut (2 * 1024 * 1024))?;
         if token != entry.token || (!tag.is_empty() && !entry.tags.iter().any(|t| t == tag)) {
-            return Err("Interview changed. Reopen topics and choose again.");
+            return Err("Interview changed. Reload in Settings or choose another preparation.");
         }
         let md = dir.read(&format!("{stem}.md"))?.ok_or(UNAVAILABLE)?;
         parse(stem, &md, &meta, extra.as_deref())
@@ -403,6 +403,38 @@ mod tests {
         rustix::fs::mkfifoat(rustix::fs::CWD, &fifo, rustix::fs::Mode::RUSR).unwrap();
         assert!(Grant::restore(&fifo).is_err());
     }
+    #[test]
+    fn catalog_limits_work_and_response_independently() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path();
+        let grant = Grant::new(data.into()).unwrap();
+        for (pairs, width, count) in [(10, 4, 510), (10, 480, 500), (18, 1, 1)] {
+            let tags: Vec<_> = (0..count).map(|i| format!("{i:0width$}")).collect();
+            let mut meta =
+                serde_json::json!({"role":"test","topics":{"Question":tags}}).to_string();
+            if pairs == 18 {
+                meta.push_str(&" ".repeat(1000000));
+            }
+            for i in 0..pairs {
+                let key = format!("2026-01-02-catalog{i:02}");
+                fs::write(data.join(format!("{key}.memora.json")), &meta).unwrap();
+                fs::write(data.join(format!("{key}.md")), "").unwrap();
+            }
+            let catalog = grant.catalog().unwrap();
+            assert!(catalog.limited);
+            assert_eq!(catalog.skipped, 0);
+            assert_eq!(
+                catalog.entries.len(),
+                match width {
+                    4 => 8,
+                    480 => 4,
+                    _ => 16,
+                }
+            );
+            assert!(serde_json::to_vec(&catalog).unwrap().len() <= 1024 * 1024);
+        }
+    }
+
     #[test]
     fn confinement_and_opt_in() {
         let dir = tempfile::tempdir().unwrap();

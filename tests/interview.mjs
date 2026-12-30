@@ -46,13 +46,15 @@ try {
           const catalog = () => ({
             entries: folder.keys.map((key) => ({
               key,
-              token: key + "-grant",
+              token: key + (window.changed && key === a ? "-edited" : "-grant"),
               tags: [
                 "company:" +
                   (key === a || key.includes("example") ? "example" : "second"),
                 "role:test",
                 "interview:" + key,
                 "topic:cache",
+                ...(window.changed && key === a ? ["topic:edited"] : []),
+                ...(key === bad ? ["company:foo", "role:foo", "foo"] : []),
               ],
             })),
             skipped: 0,
@@ -276,6 +278,14 @@ try {
       const available = page.getByTestId("available-topic");
       await available.first().waitFor();
       assert.equal(await available.count(), 1);
+      await find.fill("foo");
+      for (const kind of ["Company", "Role", "Topic"]) {
+        const row = page.getByRole("button", {
+          name: "Foo · Interview · " + bad + " · " + kind,
+          exact: true,
+        });
+        assert.match(await row.innerText(), new RegExp(kind));
+      }
       await find.fill("test");
       assert.equal(await available.count(), 3);
       await find.fill("cache");
@@ -320,6 +330,12 @@ try {
       await shot("verified");
       assert.match(await page.getByTestId("active-topic").innerText(), /29/);
       await page.keyboard.press("Escape");
+      await page.evaluate(() => (window.changed = true));
+      await topic.click();
+      await page.getByText(/Interview metadata changed/).waitFor();
+      await page.keyboard.press("Escape");
+      assert.match(await topic.innerText(), /Example/);
+      await page.evaluate(() => (window.changed = false));
       await page.getByLabel("Accept Terms of Use").click();
       await toggle.click();
       await button("Stop").waitFor();
@@ -458,23 +474,21 @@ try {
       await source();
       // Retain distinct native identities through JSON → Memora → interview → JSON.
       await pick("Library source", "Local JSON");
-      await page
-        .getByLabel("Import JSON")
-        .setInputFiles({
-          name: "local.json",
-          mimeType: "application/json",
-          buffer: Buffer.from(
-            JSON.stringify([
-              {
-                documentKey: "guide",
-                blockKey: "1",
-                question: "Other",
-                answer: "Other",
-                tags: ["company:example"],
-              },
-            ]),
-          ),
-        });
+      await page.getByLabel("Import JSON").setInputFiles({
+        name: "local.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(
+          JSON.stringify([
+            {
+              documentKey: "guide",
+              blockKey: "1",
+              question: "Other",
+              answer: "Other",
+              tags: ["company:example"],
+            },
+          ]),
+        ),
+      });
       await button("Replace").waitFor();
       await pick("Library source", "Memora · search");
       await page.locator("[name=origin]").fill("https://mock.invalid");
@@ -526,12 +540,39 @@ try {
       );
       await toggle.click();
       await topic.waitFor();
+      // A replacement browse login lacks a bearer. Search must leave Browse reachable.
+      await source();
+      await page.locator("[name=origin]").fill("https://browse.invalid");
+      await page.locator("[name=password]").fill("mock");
+      await button("Load library").click();
+      await pick("Library source", "Memora · search");
+      await done();
+      assert(await toggle.isDisabled());
+      await pick("Company, role or topic", "Use Memora");
+      assert.equal(await page.evaluate(() => window.loads), 3);
+      await toggle.click();
+      await button("Stop").waitFor();
+      const noBearer = await page.evaluate(() => window.starts.at(-1));
+      assert(noBearer.provider === "browse" && !noBearer.allow);
+      await toggle.click();
+      await topic.waitFor();
+      // Deliver a delayed catalog after revocation. No old rows may reappear.
+      await page.evaluate(() => (window.holdCatalog = true));
+      await topic.click();
+      await page.waitForFunction(() => !!window.releaseCatalog);
+      await page.keyboard.press("Escape");
       await source();
       await pick("Library source", "Interview folder");
       await button("Disconnect").click();
       await connect.waitFor();
       await done();
       assert(await toggle.isDisabled());
+      await page.evaluate(() => window.releaseCatalog());
+      await topic.click();
+      await find.fill("role:test");
+      await grant.waitFor();
+      assert.equal(await available.count(), 0);
+      await page.keyboard.press("Escape");
       await page.reload();
       await page
         .getByTestId("source-summary")
