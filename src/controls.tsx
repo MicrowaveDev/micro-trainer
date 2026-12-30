@@ -1,6 +1,8 @@
 import React, { useRef, useState } from "react";
 
 const paths = {
+  folder: "M3 7V5h6l2 2h10v12H3zM3 10h18",
+  warning: "M12 3 2 20h20L12 3ZM12 9v5m0 3h.01",
   microphone:
     "M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 10v2a7 7 0 0 0 14 0v-2M12 19v3",
   chat: "M3 4h18v13H9l-6 4zM7 9h10M7 13h6",
@@ -252,14 +254,18 @@ export function Picker({
                 <button
                   type="button"
                   aria-pressed={v === value}
-                  title={visible[i].search ?? v}
+                  title={
+                    detail ? title + " · " + detail : (visible[i].search ?? v)
+                  }
                   aria-label={
                     origin
                       ? [
                           title,
                           origin,
                           detail,
-                          count === undefined ? "" : count + " cards",
+                          count === undefined
+                            ? ""
+                            : count + (count === 1 ? " card" : " cards"),
                         ]
                           .filter(Boolean)
                           .join(" · ")

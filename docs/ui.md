@@ -16,11 +16,11 @@ Choose **Settings → Question input** independently of **Answer source**. Click
 | Demo | Start demo | Synthetic tracks with scripted questions |
 | WAV replay | Play replay | Local Call.wav and Mic.wav from the chosen folder |
 
-Demo and replay leave the physical microphone off. Network options still apply to supported questions. Review the folder and any external processing before starting. After a successful stop, select the path to copy it or click to open the folder. The plus button starts a fresh setup. A partial archive also shows the failure reason.
+Demo and replay leave the physical microphone off. Network options still apply to supported questions. Review the folder and any external processing before starting. After Stop, check the outcome and elapsed session time. An incomplete recording shows a warning and reason. **Open recording folder** opens the archive in the file manager. Expand **Folder path** to select and copy its location. **New session** returns to setup without starting capture.
 
 ## Find a topic
 
-Before Start, click **All topics** or the current topic in Live or All Q&A. You can browse without speech models. Try a company, role or topic name. Check the date, preparation name and tag type below each match. A filename match can also bring up **Full interview**. The app never guesses a company from a filename.
+Before Start, click **All topics** or the current topic in Live or All Q&A. You can browse without speech models. Try a company, role or topic name. Check the date, role and tag type below each match. Preparations on the same day include a readable name. The exact file stem stays in Settings. A filename match can also bring up **Full interview**. The app never guesses a company from a filename.
 
 Selecting a result changes the library and filter together. **All topics** clears the filter within the current library. Only that library shows verified counts. Choose **Use Sample**, **Use Local JSON** or **Use Memora · browse only** to return to a loaded source. To send questions online again, explicitly select **Memora · search** under **Settings → Answer source**. You may need to load it with a search bearer. Opening the topic menu makes no service request. Direct GPT and Record only have no topic menu.
 
@@ -144,3 +144,15 @@ Start verifies the pack and builds a temporary index. Stop cancels preparation. 
 During preparation and recording, **Whisper · Auto** means acceleration was requested. Actual device use can vary. **CPU** indicates CPU mode. A reason appears if no device was found, setup failed or decoding switched to CPU. The status survives new matches and does not change the pinned card. Start checks again next time.
 
 Suggestions can be wrong or missing. When the recognizer receives the next stretch of Call speech, the automatic answer disappears, even if the speaker is continuing a thought or there is no replacement. A new independent request can also clear it. Click or scroll to keep reading. New question or Follow live returns to the current suggestion, which can be empty. Alt/Option+Up from an empty reader reopens the most recent suggestion. History holds independent suggestions, including unconfirmed versions. The archive keeps final speech separately from displayed card identifiers and hashes.
+
+## Interview context and completion review · #62
+
+| Surface | User decision | Visible evidence |
+| --- | --- | --- |
+| Live and All Q&A | Confirm the active topic, read or start | Keep filters and stale-card warnings. A permanent file identifier duplicates the picker and costs a line of reading space. |
+| Topic menu and source settings | Distinguish preparations | Show the date and role at selection time. Keep exact identifiers in Settings for troubleshooting. |
+| After Stop | Verify the outcome, inspect files or prepare another session | A path alone does not confirm success. An isolated plus has no stated effect. Use a status heading, session elapsed time, an explicit folder action and a labeled return to setup. Expand the selectable path only when needed. |
+
+Keep failures visible independently of folder availability. A partial archive may have gaps. Elapsed time is session time, not measured audio length. Avoid inferring transcript completeness or a total question count from the live display.
+
+The mocked Chromium suite covered keyboard disclosure, folder opening, return to setup, partial results, stale cards and selection. A separate local check exercised a long path and a failed open at 360 × 460 and 440 × 540 in both themes. The installed macOS build restored the remembered interview and showed the compact header on both tabs. No live recording was made for this review.

@@ -566,23 +566,88 @@ dialog input {
   font-size: 13px;
 }
 .saved {
-  align-items: center;
-  justify-content: center;
   text-align: center;
-  padding: 20px;
+  padding: var(--space);
+  gap: var(--space);
+}
+.saved section {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px;
+}
+.saved section > * {
+  flex: none;
+  max-width: 100%;
+}
+.saved .outcome {
+  display: grid;
+  place-items: center;
+  margin: auto auto 14px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  color: var(--accent);
+  background: var(--soft);
+}
+.saved .incomplete {
+  color: var(--red);
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+.outcome svg {
+  width: 26px;
+  height: 26px;
+}
+.saved h1 {
+  margin: 0 0 6px;
+  font-size: 21px;
+  letter-spacing: -0.5px;
+}
+.duration {
+  color: var(--muted);
+}
+.duration span {
+  font-family: var(--mono);
+}
+.saved [role="alert"] {
+  margin-top: 8px;
   overflow: auto;
 }
-.saved a {
-  color: var(--accent);
-  line-height: 1.6;
-  user-select: text;
-  -webkit-user-select: text;
+.open-recording {
+  margin-top: 20px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 8px;
+  padding: 0 16px;
+  min-height: 40px;
 }
-.saved button {
-  position: absolute;
-  top: 15px;
-  right: 15px;
-  width: 30px;
+.saved details {
+  margin-top: 4px;
+  color: var(--muted);
+  border-radius: 8px;
+}
+.saved summary {
+  justify-content: center;
+  font-size: 13px;
+  padding: 9px;
+}
+.saved details p {
+  padding: 4px 12px 12px;
+  text-align: left;
+  font: 12px/1.5 var(--mono);
+  user-select: all;
+  -webkit-user-select: all;
+}
+.saved section > :last-child {
+  margin-bottom: auto;
+}
+.saved .primary {
+  width: 100%;
+  min-height: 44px;
 }
 @media (max-width: 435px) {
   :root {

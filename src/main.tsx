@@ -946,24 +946,46 @@ function App() {
       ) ?? [],
     [cards, cfg.tag, filter],
   );
-  if (["Saved", "Partial"].includes(s.status))
+  if (["Saved", "Partial"].includes(s.status)) {
+    const partial = s.status === "Partial";
     return (
       <main className="saved">
-        {s.error && <p role="alert">Partial · {s.error}</p>}
-        <a
-          href="#"
-          title="Open folder · select to copy"
-          onClick={(e) => {
-            e.preventDefault();
-            if (!window.getSelection()?.toString()) void control("open");
-          }}
-        >
-          {s.path}
-        </a>
-        {error && <p role="alert">{error}</p>}
+        <section>
+          <div className={partial ? "outcome incomplete" : "outcome"}>
+            <Icon name={partial ? "warning" : "check"} />
+          </div>
+          <h1 role="status">
+            {partial ? "Recording incomplete" : "Recording saved"}
+          </h1>
+          <p className="duration">
+            Session time · <span>{elapsed(s.elapsedMs)}</span>
+          </p>
+          {(partial || s.error) && (
+            <p role="alert">{s.error || "Some audio may be missing."}</p>
+          )}
+          {s.path && (
+            <>
+              <button
+                className="open-recording"
+                onClick={() => {
+                  fail("");
+                  void control("open");
+                }}
+              >
+                <Icon name="folder" /> Open recording folder
+              </button>
+              <details>
+                <summary>
+                  Folder path <Icon name="down" />
+                </summary>
+                <p tabIndex={0}>{s.path}</p>
+              </details>
+            </>
+          )}
+          {error && <p role="alert">{error}</p>}
+        </section>
         <button
-          aria-label="New session"
-          title="New session"
+          className="primary"
           onClick={() => {
             toggle(false);
             show(0);
@@ -971,10 +993,11 @@ function App() {
             fail("");
           }}
         >
-          ＋
+          <Icon name="plus" /> New session
         </button>
       </main>
     );
+  }
   const warning = error || s.error || s.timingNotice || s.earlyWarning;
   const mode = typed
     ? "Text"
@@ -2202,14 +2225,14 @@ function App() {
             />
           </div>
         </nav>
-        {localFolder && folder?.selected && (
-          <small
-            className="interview-summary"
-            title={folder.selected + " · " + cfg.tag}
-          >
-            {folder.stale ? "Previous cards · " : ""}
-            {folder.selected}
-            {active && !!tab ? " · " + selectedTopic : ""}
+        {localFolder && (folder?.stale || (active && !!tab)) && (
+          <small className="interview-summary">
+            {[
+              folder?.stale && "Previous cards",
+              active && !!tab && selectedTopic,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </small>
         )}
         {!active && (

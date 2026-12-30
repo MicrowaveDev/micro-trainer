@@ -25,7 +25,7 @@ This document incorporates the [initial review](plan-review.md) and defines the 
 2. Before the meeting, choose one company or topic tag, or all materials. Preload the library. Press Start. Call and Mic show activity on each channel. Keep a separate recording indicator visible throughout.
 3. In Live, show the interviewer's latest complete utterance, one readable answer and the available Simple, Senior and Example styles (keys 1, 2, 3). For multiple matches, show up to three questions, expand the first and keep its number in the heading. Selecting another question collapses the previous answer. See the [Live plan](live-matches.md). Left and Right move between cards. Up and Down scroll the text. Late results must preserve the version being read.
 4. All Q&A lists every pair under the selected tag. Users can search and expand answers. Flag new utterances on Live while the user stays in the library. Cmd/Ctrl+1 and 2 switch tabs. Preserve scroll positions.
-5. Press Stop. After a successful recording, show only the full interview folder path. The user can select, copy or click it to open the folder in the file manager. Skip save dialogs, reports, automatic folder opening and rating prompts.
+5. Press Stop. Show the recording outcome and elapsed session time. Offer explicit actions to open the recording folder, reveal its selectable path or prepare a new session. See the [completion review](ui.md#interview-context-and-completion-review--62). Skip save dialogs, reports, automatic folder opening and rating prompts.
 
 Use a resizable window around 440 × 540 logical pixels, adjustable type size and optional always-on-top. Keep one Start/Stop control on the main screen. Put device, model, folder, network and shortcut choices in Settings.
 
@@ -57,8 +57,8 @@ Rust owns the state. React sends commands and renders events. Each event include
 | Preparing | Check permissions, path, free space and model availability. Open the archive and start both channels. Release the first if the second fails. Stop cancels startup without reporting a successful save |
 | Recording | Show the indicator only after the files open and both channels start. Network failure leaves recording active. If search is unavailable before Start, offer Record only |
 | Finalizing | Stop and window close share one operation. End capture immediately, cancel searches and flush buffers. Repeated Stop is safe. Initially allow 3 seconds for the last turn, then mark the transcript incomplete. Never wait for the network |
-| Saved | Both tracks passed verification. Text and metadata are saved. Show only the path |
-| Partial | Useful files exist but some data or transcript is missing. Show the path and reason |
+| Saved | Both tracks passed verification. Text and metadata are saved. Confirm success and offer folder access |
+| Partial | Useful files exist but some data or transcript is missing. Show the warning and reason alongside folder access |
 | Failed | No usable recording exists. Show an error and retry instructions without a success message |
 
 Enable Start again after the previous session finishes and releases resources. Closing during Preparing cancels startup. Closing during Finalizing waits for the operation already underway.
