@@ -11,6 +11,8 @@ use tauri::{Manager, State};
 #[derive(Default)]
 pub struct Connection {
     grant: Option<Grant>,
+    // Never expose preparation cards through the JSON/Memora library slot.
+    pub library: Option<Library>,
     saved: bool,
     pub active: bool,
     pub stale: bool,
@@ -87,7 +89,7 @@ impl Hub {
         }
         let state = &mut self.folder;
         state.generation += 1;
-        if !state.active && !matches!(request, Action::Open | Action::Disconnect) {
+        if !state.active && !matches!(request, Action::Open) {
             return Err("Open Interview folder first".into());
         }
         match request {
@@ -99,7 +101,7 @@ impl Hub {
                 }
                 state.active = matches!(request, Action::Disconnect);
                 state.stale = false;
-                self.library = None;
+                state.library = None;
                 state.revision.clear();
                 return Ok(Value::Null);
             }
@@ -117,7 +119,7 @@ impl Hub {
                 }
                 state.saved = false;
                 state.grant = Some(grant);
-                self.library = None;
+                state.library = None;
             }
             Action::Remember { enabled } => {
                 let grant = state.grant.as_ref().ok_or(UNAVAILABLE)?;
@@ -128,48 +130,46 @@ impl Hub {
                 }
                 state.saved = enabled;
             }
-            Action::Select { ref key } => {
-                let mut next = state.grant.clone().ok_or(UNAVAILABLE)?;
-                if !next.list()?.contains(key) {
-                    return Err(UNAVAILABLE.into());
-                }
-                next.selected = Some(key.clone());
-                // Do not change the selection, on disk or in memory, on a failed switch.
-                next.cards()?;
-                if state.saved {
-                    next.save(store)?
-                }
-                if state.grant.as_ref().unwrap().selected != next.selected {
-                    self.library = None
-                }
-                state.grant = Some(next);
-            }
-            Action::Refresh => {}
+            Action::Select { .. } | Action::Refresh => {}
         }
         let Some(grant) = &state.grant else {
             return Ok(Value::Null);
         };
+        let mut next = grant.clone();
+        let switching = matches!(request, Action::Select { .. });
+        if let Action::Select { key } = request {
+            next.selected = Some(key);
+        }
         let mut keys = vec![];
-        let result = grant.list().and_then(|list| {
+        let result = next.list().and_then(|list| {
             keys = list;
-            if let Some(key) = &grant.selected {
+            if let Some(key) = &next.selected {
                 if !keys.contains(key) {
                     return Err(UNAVAILABLE);
                 }
-                let cards = grant.cards()?;
-                self.library = Some(Library {
+                let cards = next.cards()?;
+                if switching && state.saved {
+                    next.save(store)?
+                }
+                state.library = Some(Library {
                     client: None,
                     cards: cards.into(),
                 });
             }
             Ok(())
         });
-        state.stale = result.is_err() && self.library.is_some();
+        if switching {
+            // Failed switches leave both the selected name and the cards intact.
+            result?;
+            state.grant = Some(next);
+        }
+        let grant = state.grant.as_ref().unwrap();
+        state.stale = result.is_err() && state.library.is_some();
         state.revision = uuid::Uuid::new_v4().to_string();
         Ok(
             json!({"label":grant.label(),"keys":keys,"selected":grant.selected,
             "saved":state.saved,"error":result.err(),"stale":state.stale,
-            "revision":state.revision,"cards":self.library.as_ref().map(|lib|&*lib.cards)}),
+            "revision":state.revision,"cards":state.library.as_ref().map(|lib|&*lib.cards)}),
         )
     }
 }
@@ -253,6 +253,7 @@ mod tests {
         let restored = hub.restore_folder(&store).unwrap();
         assert_eq!(restored["selected"], key);
         assert!(hub.folder.separate(&data).is_err());
+        assert!(hub.library.is_none());
         let mut opts = json!({"provider":"folder","revision":restored["revision"],"mode":"typed","tag":"role:test"});
         let start = |hub: &mut Hub, v: Value| hub.start(serde_json::from_value(v).unwrap());
         for patch in [
@@ -301,6 +302,7 @@ mod tests {
             assert!(Instant::now() < until);
             std::thread::sleep(Duration::from_millis(10))
         }
+        assert!(start(&mut hub, opts.clone()).is_err());
         change(&mut hub, Action::Leave).unwrap();
         assert!(hub.library.is_none());
         assert!(start(&mut hub, opts).is_err());
@@ -310,5 +312,58 @@ mod tests {
         change(&mut hub, Action::Disconnect).unwrap();
         assert!(!store.exists());
         assert!(data.exists());
+    }
+
+    #[cfg(early_live)]
+    #[test]
+    #[ignore = "requires trusted local speech and E5 packs and documented synthetic WAV"]
+    fn folder_wav() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("preparations");
+        fs::create_dir(&data).unwrap();
+        let store = dir.path().join("prefs");
+        let key = "2025-01-01-practice";
+        let question="Could you please explain what is a cache, how a cache stores reusable results close to readers and how an expiry policy can control stale reads?";
+        let cards = crate::session::fixture().cards;
+        let mut md = String::new();
+        let mut topics = serde_json::Map::new();
+        for (i, c) in cards.iter().take(6).enumerate() {
+            let title = if i == 0 { question } else { &c.question };
+            md.push_str(&format!("### {}. {title}\n\n{}\n", i + 1, c.answer));
+            topics.insert(title.into(), json!(["cache"]));
+        }
+        let source = data.join(format!("{key}.md"));
+        fs::write(&source, md).unwrap();
+        fs::write(
+            data.join(format!("{key}.memora.json")),
+            json!({"role":"test","company":"example","topics":topics}).to_string(),
+        )
+        .unwrap();
+        let mut hub = Hub::default();
+        hub.change_folder(&store, Action::Open, None).unwrap();
+        hub.change_folder(&store, Action::Choose, Some(data))
+            .unwrap();
+        let result = hub
+            .change_folder(&store, Action::Select { key: key.into() }, None)
+            .unwrap();
+        let speech = PathBuf::from(std::env::var("MT_SPEECH_PACK").unwrap());
+        let opts = json!({"provider":"folder","revision":result["revision"],"mode":"replay","language":"en","timing":"automatic","tag":"company:example","earlyPack":std::env::var("MT_E5_PACK").unwrap(),"model":speech.join("ggml-base.bin"),"silero":speech.join("ggml-silero-v6.2.0.bin"),"replay":std::env::var("MT_SYNTH").unwrap(),"root":dir.path().join("archive")});
+        hub.start(serde_json::from_value(opts).unwrap()).unwrap();
+        fs::remove_file(source).unwrap();
+        let start = Instant::now();
+        while hub.busy() {
+            assert!(start.elapsed() < Duration::from_secs(90));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let s = hub.active.as_ref().unwrap().snapshot.lock().unwrap();
+        assert_eq!(s["status"], "Saved", "{}", s["error"]);
+        assert!(s.get("liveId").is_some(), "Expected automatic timing");
+        assert!(s["turns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["prefix"] != true
+                && t["cards"][0]["blockKey"] == "q01"
+                && t["cards"][0]["documentKey"] == key));
     }
 }

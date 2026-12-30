@@ -177,7 +177,7 @@ impl Hub {
         }
         let lib = match opts.provider.as_str() {
             "folder" => {
-                let lib = self.library.clone().ok_or("Select an interview")?;
+                let lib = self.folder.library.clone().ok_or("Select an interview")?;
                 if opts.revision != self.folder.revision
                     || opts.revision.is_empty()
                     || opts.allow
@@ -206,11 +206,20 @@ impl Hub {
         {
             return Err("Reload the selected provider".into());
         }
+        if opts.provider == "connected"
+            && !opts.tag.is_empty()
+            && !lib.cards.iter().any(|c| c.tags.contains(&opts.tag))
+        {
+            return Err("Review the selected Memora topic".into());
+        }
         if opts.provider == "connected" && !opts.allow {
             return Err("Question processing needs consent".into());
         }
         let partials = opts.partials(cfg!(early_live), &lib.cards)?;
         self.folder.generation += 1;
+        if opts.stale {
+            self.folder.revision.clear();
+        }
         let id = Uuid::new_v4().to_string();
         let (tx, rx) = mpsc::channel();
         let state = Arc::new(Mutex::new(

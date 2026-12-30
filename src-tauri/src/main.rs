@@ -191,7 +191,15 @@ fn commit_library(
     Ok(cards)
 }
 #[tauri::command]
-async fn local_styles(model: String, text: String, language: String) -> Result<Value, String> {
+async fn local_styles(
+    store: State<'_, Store>,
+    model: String,
+    text: String,
+    language: String,
+) -> Result<Value, String> {
+    if store.lock().unwrap().folder.active {
+        return Err("AI assistance is off for local interviews".into());
+    }
     tauri::async_runtime::spawn_blocking(move || mt_translation::styles(&model, &text, &language))
         .await
         .map_err(|_| "Local generation failed")?

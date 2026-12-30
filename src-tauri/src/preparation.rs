@@ -150,7 +150,7 @@ pub fn parse(stem: &str, md: &str, meta: &str, extra: Option<&str>) -> Result<Ve
         }
         let (number, title) = heading.split_once(". ").ok_or(FORMAT)?;
         let n = cards.len() + 1;
-        if number != n.to_string() || title.is_empty() || title.trim() != title {
+        if n > 1024 || number != n.to_string() || title.is_empty() || title.trim() != title {
             return Err(FORMAT);
         }
         let raw = data.topics.remove(title).ok_or(FORMAT)?;
@@ -177,7 +177,12 @@ pub fn parse(stem: &str, md: &str, meta: &str, extra: Option<&str>) -> Result<Ve
             tags.push(tag);
         }
         let mut body = String::new();
-        while let Some(line) = lines.next_if(|s| !s.trim_start().starts_with('#')) {
+        while let Some(line) = lines.next_if(|s| {
+            let text = s.trim_start();
+            let rest = text.trim_start_matches('#');
+            !((1..=6).contains(&(text.len() - rest.len()))
+                && (rest.is_empty() || rest.starts_with(char::is_whitespace)))
+        }) {
             body.push_str(line);
             body.push('\n');
         }
@@ -239,6 +244,10 @@ mod tests {
         let c = &parse(KEY, md, meta, None).unwrap()[0];
         assert_eq!(c.tags[0], "role:test");
         assert_eq!(c.senior.as_deref(), Some("B"));
+        assert_eq!(
+            parse(KEY, "### 1. Why?\nA\n#hashtag\nB\n## End", meta, None).unwrap()[0].answer,
+            "A\n#hashtag\nB"
+        );
         let plain = "A.\n\nExample: B";
         assert_eq!(answers(plain).unwrap().0, plain);
         assert!(answers("**Simple:** One").unwrap().1.is_none());
