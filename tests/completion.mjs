@@ -25,11 +25,15 @@ try {
           invoke: async (cmd, args) => {
             if (cmd === "init")
               return {
-                demo: true,
+                demo: !sessionStorage.welcome,
                 root: "/temporary/Interviews",
                 cards: [],
-                speech: true,
+                speech: sessionStorage.welcome !== "unsupported",
               };
+            if (cmd === "speech_files" && sessionStorage.welcome === "checking")
+              return new Promise(
+                (resolve) => (window.finishCheck = () => resolve(null)),
+              );
             if (cmd === "recover") return [];
             if (cmd === "start") {
               window.frame = {
@@ -47,7 +51,10 @@ try {
             if (cmd === "control") {
               window.calls.push([args.session, args.action]);
               if (args.action === "stop") {
-                Object.assign(window.frame, window.outcome);
+                Object.assign(
+                  window.frame,
+                  window.outcome ?? { status: "Saved" },
+                );
                 window.frame.sequence++;
               }
               if (args.action === "cancelRepair") {
@@ -119,6 +126,120 @@ try {
         await button("Back to home").click();
         await button("Start demo").waitFor();
       }
+      await page.evaluate(
+        () =>
+          (window.outcome = {
+            status: "Saved",
+            recognition: { status: "Partial" },
+            repair: "Running",
+          }),
+      );
+      await button("Start demo").click();
+      await page.getByText("Playing demo…").waitFor();
+      await page.evaluate(() => {
+        window.frame.turns = [
+          {
+            turnId: "skipped",
+            revision: 1,
+            text: "Unrelated comment",
+            result: "Skipped",
+            cards: [],
+          },
+        ];
+        window.frame.sequence++;
+      });
+      await button("Ask ↵").and(page.locator(":enabled")).waitFor();
+      assert.equal(await page.locator(".reading").innerText(), "Playing demo…");
+      await button("Stop").click();
+      await button("Cancel restoration").waitFor();
+      await page.evaluate(() => {
+        window.frame.repair = "timeout";
+        window.frame.sequence++;
+      });
+      await page.getByText(/Could not restore the transcript/).waitFor();
+      await page.getByText("Recording saved").waitFor();
+      await button("Open recording folder").waitFor();
+      await shot("repair-failed");
+      await button("Back to home").click();
+
+      await page.getByTestId("input-summary").click();
+      await button("Audio input").click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: /Listen to the call/ })
+        .click();
+      await button("Done").click();
+      await button("Record without transcription").click();
+      await button("Start without transcription").click();
+      await page.getByText("Recording without transcription").waitFor();
+      assert.equal(await page.getByRole("meter").count(), 2);
+      assert.doesNotMatch(
+        await page.locator(".reading").innerText(),
+        /Listening|enabled|below/,
+      );
+      await shot("audio-only");
+      await page.evaluate(() => (window.outcome = { status: "Finalizing" }));
+      await button("Stop").click();
+      await page.getByText("Finalizing…").waitFor();
+      assert.equal(await page.locator(".reading").innerText(), "");
+      assert(await button("Stop").isDisabled());
+      await shot("finalizing");
+      await page.evaluate(() => {
+        window.frame.status = "Failed";
+        window.frame.error = "No audio written";
+        window.frame.sequence++;
+      });
+      await page.getByText("Recording failed").waitFor();
+      await page.getByText("No audio written").waitFor();
+      await page.getByText("01:11", { exact: true }).waitFor();
+      assert.equal(await button("Open recording folder").count(), 0);
+      assert.equal(
+        await page.getByText(/Recording saved|Transcript restored/).count(),
+        0,
+      );
+      await page.getByText("Folder path").click();
+      await page.getByText("/temporary/Interviews/session").waitFor();
+      await shot("failed");
+      await button("Back to home").click();
+      await button("Start without transcription").waitFor();
+      await page.reload();
+      await button("Settings").click();
+      await page.getByTestId("section-library").click();
+      await button("Library source").click();
+      await button("Ask GPT directly").click();
+      await page
+        .getByRole("switch", { name: "Allow direct GPT this session" })
+        .click();
+      await page.getByLabel("OpenAI API key").fill("mock-demo");
+      await button("Done").click();
+      const scope = await page.locator(".readiness").innerText();
+      assert.match(scope, /demo audio only.*mic is off/);
+      assert.match(
+        scope,
+        /OpenAI receives typed questions.*Charges may apply.*Scripted prompts stay local/,
+      );
+      assert.doesNotMatch(scope, /Call|Q&A pairs/);
+      await shot("demo-direct");
+      await button("Start demo").click();
+      await page.getByText("Only typed questions go to GPT.").waitFor();
+      await button("Stop").click();
+      await button("Back to home").waitFor();
+      await page.evaluate(() => (sessionStorage.welcome = "checking"));
+      await page.reload();
+      await page.getByText("Checking speech files…").waitFor();
+      assert(await button("Set up speech").isDisabled());
+      await button("Record without transcription").click();
+      await page.getByText("Checking speech files…").waitFor();
+      assert(await button("Start without transcription").isDisabled());
+      await page.evaluate(() => window.finishCheck());
+      await page.getByText("Transcription is off").waitFor();
+      assert(await button("Start without transcription").isEnabled());
+      await page.evaluate(() => (sessionStorage.welcome = "unsupported"));
+      await page.reload();
+      await page.getByText(/Speech recognition unavailable/).waitFor();
+      assert.equal(await button("Set up speech").count(), 0);
+      assert(await button("Try without recording").isEnabled());
+      await shot("unsupported");
       await page.close();
     }
   console.log("Completion states passed");

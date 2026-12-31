@@ -70,13 +70,14 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   });
   await configured.waitFor();
   assert.equal(await page.getByTestId("luna-consent").count(), 0);
-  const earlyLocal =
-    /Local suggestions.*AI-assisted matching waits for the final question/;
-  assert.match(await page.getByTestId("timing").innerText(), earlyLocal);
+  assert.doesNotMatch(
+    await page.locator(".readiness").innerText(),
+    /during English|after speech|select or draft/,
+  );
   const disclosure = page.locator(".readiness .disclosure");
   assert.match(
     await disclosure.innerText(),
-    /OpenAI.*10 Q&A.*select or draft.*Charges.*wrong/,
+    /OpenAI receives the question and up to 10 Q&A pairs.*may retain data.*Charges apply.*wrong/,
   );
   assert(
     await disclosure.evaluate(
@@ -125,6 +126,8 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await offline.waitFor();
   await focused(mode);
   assert.equal(await mode.innerText(), "Local");
+  assert.equal(await disclosure.count(), 0);
+  await shot("local-ready");
   await toggle.click();
   await button("Stop").waitFor();
   assert(await page.evaluate(() => !window.starts.at(-1).luna));
@@ -256,6 +259,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await shot("luna-no-pack");
   await done();
   assert.equal(await mode.innerText(), "Local · Set up search");
+  assert.equal(await disclosure.count(), 0);
   await shot("luna-pack-missing");
   await offline.press("Enter");
   await focused(summary);
@@ -372,6 +376,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await page.waitForFunction(() => !!window.releaseKey);
   await checking.waitFor();
   assert(await toggle.isDisabled());
+  assert.equal(await disclosure.count(), 0);
   await shot("luna-checking");
   await checking.click();
   await plain.click();
@@ -396,6 +401,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   assert(await toggle.isEnabled());
   assert.equal(await page.evaluate(() => window.check), 1);
   assert.equal(await mode.innerText(), "Local · Set up search");
+  assert.equal(await disclosure.count(), 0);
   await toggle.click();
   await button("Stop").waitFor();
   assert(await page.evaluate(() => !window.starts.at(-1).luna));
@@ -645,7 +651,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
       .getByText(
         {
           "No match": status,
-          Unavailable: "AI-assisted selection unavailable",
+          Unavailable: "AI-assisted answers unavailable",
           Refused: "OpenAI declined this question",
           "Invalid response": "Invalid response from OpenAI",
         }[status],

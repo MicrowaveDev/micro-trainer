@@ -1,5 +1,7 @@
 # Micro Trainer development plan
 
+[Compact Live · #96](live-copy.md#results--96) covers readiness, waiting and recording outcomes.
+
 [Settings copy and contextual help · #94](settings-help.md#results) covers compact controls, accessible help, disclosures and verification.
 
 [Home folders and Suggestions · #92](home-and-suggestions.md) covers the recording default, verified model migration and compact setup. See [results](home-and-suggestions.md#results--92).

@@ -605,18 +605,49 @@ try {
       assert.equal(await page.getByText(a, { exact: true }).count(), 0);
       assert.match(await tag.innerText(), /Example/);
       assert(await toggle.isDisabled());
+      const notice = page.locator(".readiness .disclosure");
+      await notice.waitFor();
+      for (const control of [
+        notice,
+        page.getByLabel("Accept Terms of Use"),
+        toggle,
+      ]) {
+        assert(
+          await control.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            return (
+              r.top >= 0 &&
+              r.bottom <= innerHeight &&
+              r.left >= 0 &&
+              r.right <= innerWidth &&
+              [r.top + 1, r.bottom - 1].every((y) =>
+                el.contains(document.elementFromPoint(r.left + r.width / 2, y)),
+              )
+            );
+          }),
+        );
+      }
+      await shot("terms-ready");
       await page.getByLabel("Accept Terms of Use").click();
-      await page.getByText(/during English speech/).waitFor();
+      const checkTiming = async (single) => {
+        await page.getByTestId("selection-mode").click();
+        assert.match(await button("Answer timing").innerText(), /Automatic/);
+        assert.equal(
+          await page.getByText(/Include two answered cards/).count(),
+          single ? 1 : 0,
+        );
+        await done();
+      };
       await shot("restart");
       assert.equal(await refreshes(), 0);
       await page.evaluate(() => (window.single = true));
       await refocus();
-      await page.getByText("Answers appear after speech.").waitFor();
+      await checkTiming(true);
       assert(await toggle.isEnabled());
       assert.equal(await page.evaluate(() => window.starts.length), 0);
       await page.evaluate(() => (window.single = false));
       await refocus();
-      await page.getByText(/during English speech/).waitFor();
+      await checkTiming(false);
       await source();
       await pick("Interview", bad);
       await page.getByText("Unsupported interview format.").waitFor();
@@ -635,7 +666,7 @@ try {
       await page.getByText(/Interview updated/).waitFor();
       assert.equal(await page.evaluate(() => window.starts.length), 0);
       await done();
-      await page.getByText("Answers appear after speech.").waitFor();
+      await checkTiming(true);
       await page.evaluate(() => (window.invalid = true));
       await toggle.click();
       await page.getByLabel("Use previous cards once").waitFor();
@@ -646,6 +677,7 @@ try {
       await page.getByLabel("Use previous cards once").check();
       await done();
       await page.getByText("Previous cards", { exact: true }).waitFor();
+      assert.equal(await notice.count(), 0);
       await toggle.click();
       await button("Stop").waitFor();
       assert(
