@@ -23,3 +23,11 @@ Coordinator owns this plan, independent review, final checks, branch push and PR
 Separate automatic check from explicit Retry in Rust. Reinitialization and Local → AI after denial return the cached failure. Unreadable preference storage defaults to Local with zero reads. Validate availability natively at Start and never attach a secret to a Local session or upgrade it in flight. A missing Keychain value cannot fall through to file or environment. Keep previously dispatched requests distinct from newly authorized work.
 
 Count 100 fake sends after the production credential resolution boundary, one vault.get, zero sends on denial. The existing dry branch skips dispatch and cannot establish this property. Test joint requests and stale UI replies. Update docs/luna-settings.md and docs/ui.md. The guarantee concerns automatic reads. The OS may prompt separately for writes or deletion.
+
+## Verification · #72
+
+Plan f0300f4 and implementation fcac2d6. Independent review found no remaining lifecycle blockers. The app owns the cached key and gives authorized workers weak references. A new process starts with empty state. A blocked Keychain lookup does not hold the session lock. Explicit Local stays usable and a late reply cannot change a running Local session.
+
+The counting vault and fake transport observed one read across five typed sessions and 100 dispatches. Denial blocked assisted Start and Local sent nothing. All eight credential tests passed again in the integration check. Full desktop Rust results were 38 passed with default features and 73 each with whisper-cpu and whisper. The frontend build and Chromium mock IPC suites passed in both themes at 360×460 and 440×540, including switching to Local during Retry. Native permission dialogs and WebView interaction remain untested. No real credentials, API requests or recordings were used.
+
+The Apple silicon debug app built with Whisper and passed strict ad hoc signature verification. It was not installed.
