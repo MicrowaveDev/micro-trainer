@@ -1,0 +1,14 @@
+# Stage E · Standard recording for new Luna experiments
+
+Base 7f0ae47 including stage C. Stage D is pending in #126. Supply a reusable opt-in recording path for future experiment scripts. No provider calls, keys, private archives, live app logging, new dependencies or separate service. Keep the existing desktop batch, historical 6×30 replay and billing controls intact.
+
+## Protocol
+
+1. Reuse an existing experimental request builder and the stage C Rust reader. The session owns a small Python standard-library recorder with tests under experiments, a test-only Rust bridge if needed and usage in the experiment README. Coordinator owns this plan, links, integration and publication.
+2. Before dispatch, freeze version, experiment revision, synthetic versus authorized origin, case and variant, reference fingerprint, ordered stable source identities and exact request body bytes. Reserve once in a new private location outside Git. Store the original successful HTTP response body bytes before parsing, plus checksums and a completion marker. Keep credentials, headers, raw error logs and private material out of Git and console output. Leave interrupted attempts unresolved. Never retry, replace, synthesize missing data or silently spend. External authorization, ledger and budget remain mandatory for actual calls.
+3. Demonstrate a runnable offline example through that recording path with injected synthetic responses for card, cited draft and decline. Verify fresh reads against independent request bytes and ordered IDs. Detect changed inputs, duplicate attempts, missing or altered files and interrupted capture. Replay a small variable-sized capture through the Rust reader using existing decision checks. Keep expected effects independent of outputs. Retain the link to frozen references and answer fingerprint for D. No new quality scorer or second parser.
+4. Coordinator verifies both success and failure cases, runs focused tests and desktop tests, records counts and limits. Use temporary synthetic data only. Do not claim production capture, provider validation or fresh semantic grades.
+
+## Scope review · #127
+
+Reserve a case/variant exclusively per run before invoking the injected byte transport, even if a later request differs. Use owner-only storage on POSIX. Pass exactly the saved request bytes. Write completion last, even for an invalid 2xx payload. Suppress sensitive exception details. Count dispatches and demonstrate interruption without retry. Include a fourth malformed response and changed reference and source-order controls. Share bounded checksum reading and observe in Rust, keeping the six historical groups unchanged. Do not invent strict labels. The raw response checksum proves file integrity only. Stage D still requires a separately bound answer and semantic review.
