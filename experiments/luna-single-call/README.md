@@ -67,3 +67,37 @@ The synthetic suite checks schema structure and local parsing only. Provider
 acceptance, generation reliability, factual accuracy, latency and cost remain
 untested. This proposal cannot repair or replace any observation from the
 frozen study. Keep the two protocols separate.
+
+## Compatibility reader
+
+For the [V2 experiment](../../docs/luna-v2-reader.md), call
+`normalized, rule = compat.parse(raw_bytes)` after checking HTTP success.
+The result always has the V1 fields `kind`, `choice` and `claims`. Record
+the rule separately. Run the frozen controls independently on the same bytes.
+
+| Rule | Accepted output text | Action |
+| --- | --- | --- |
+| `strict_v1` | Flat object with all three valid V1 fields | Preserve the outcome |
+| `strict_v2` | Sole `result` wrapper with exactly the V2 branch fields | Fill unused fields |
+| `flat_omissions` | Flat object missing one or more unused fields | Fill unused fields |
+| `nested_defaults` | Sole `result` wrapper with one or more explicit unused defaults | Preserve defaults and fill any missing ones |
+| `mixed_draft_to_card` | Flat or nested draft with choice 1–10 and every claim citing exactly that choice alone | Return the prepared card with empty claims and count a recovery |
+
+Only integer `0` and an empty array `[]` are neutral for unused choice and
+claims respectively. A card requires choice 1–10. An ordinary draft requires
+1–4 claims and no selection. Abstention requires explicit `kind` and no
+selection or claims. Each claim needs a nonblank sentence and 1–10 distinct
+integer positions from 1–10. Positions can recur across claims. All claims
+must pass validation even when their text will be discarded.
+
+Catch `compat.ResponseError` (a `ValueError` subclass) first for malformed
+response bodies, unsuccessful envelopes, refusals or missing output text.
+Other `ValueError` failures indicate invalid or ambiguous output text.
+Neither failure returns an abstention. Stop without retrying. The reader
+accepts the same provider metadata as V1 and rejects duplicate JSON keys,
+prose wrappers, extra answer fields, null defaults and conflicting evidence.
+
+This offline policy checks structure only. Agreement on a position cannot
+establish source support or full coverage. Review the selected original card
+against the question and keep any recovery separate from historical results.
+The reader cannot verify HTTP status, billing or the position-to-card mapping.
