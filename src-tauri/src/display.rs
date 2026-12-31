@@ -6,6 +6,8 @@ use serde_json::{json, Value};
 #[serde(rename_all = "camelCase")]
 pub struct Display {
     turn_id: String,
+    #[serde(default)]
+    assisted: bool,
     revision: u32,
     document_key: String,
     block_key: String,
@@ -41,7 +43,19 @@ impl Display {
             return None;
         }
         let row = self.turn(state)?;
-        let card = row["cards"].get(self.index).filter(|c| self.matches(c))?;
+        let card = if self.assisted {
+            if self.index != 0
+                || self.rewrite.is_some()
+                || self.translated
+                || row["luna"]["status"] != "Library"
+                || !self.matches(&row["luna"]["card"])
+            {
+                return None;
+            }
+            &row["luna"]["card"]
+        } else {
+            row["cards"].get(self.index).filter(|c| self.matches(c))?
+        };
         let source = card[&self.field].as_str()?;
         let cached = &card["translations"][&self.field];
         let text = if let Some(text) = &self.rewrite {
@@ -67,7 +81,19 @@ impl Display {
                 })
             );
         }
-        if enabled {
+        // The UI reports a visible first line after two animation frames.
+        // Store the first acknowledgement per source, separately from resolution.
+        if row["luna"].is_object() {
+            let key = if self.assisted {
+                "assistedShownMs"
+            } else {
+                "localShownMs"
+            };
+            if row[key].is_null() {
+                row[key] = json!(ms)
+            }
+        }
+        if enabled && !self.assisted {
             self.claim(row, None)
         } else {
             None
@@ -125,6 +151,20 @@ impl Display {
 mod tests {
     use super::*;
     use mt_archive::Archive;
+
+    #[test]
+    fn assisted_display_needs_exact_selected_card_and_keeps_first_paint() {
+        let mut state = json!({"turns":[{"turnId":"t","revision":1,"cards":[],"luna":{"status":"Library","card":{"documentKey":"d","blockKey":"b","answer":"Original"}}}]});
+        let mut display:Display=serde_json::from_value(json!({"turnId":"t","revision":1,"assisted":true,"index":0,"documentKey":"d","blockKey":"wrong","field":"answer"})).unwrap();
+        display.shown(&mut state, None, false, false, 5);
+        assert!(state["turns"][0]["assistedShownMs"].is_null());
+        display.block_key = "b".into();
+        for ms in [10, 20] {
+            display.shown(&mut state, None, false, false, ms);
+        }
+        assert_eq!(state["turns"][0]["assistedShownMs"], 10);
+        assert!(state["turns"][0]["localShownMs"].is_null());
+    }
 
     #[test]
     fn only_painted_fields_translate_once_and_archive_the_visible_version() {

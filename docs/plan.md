@@ -1,5 +1,7 @@
 # Micro Trainer development plan
 
+[Final answer retrieval with paraphrases and abstention](retrieval-ad.md) · #66 · [Results and follow-up](retrieval-ad.md#results). E5 ranked 94/99 targets in its raw top three, but accepted 17/33 unsupported near-neighbors. Keep production unchanged.
+
 [Unified topic menu and automatic interview discovery](unified-topics.md) · #59 · Implemented and verified locally. See the [verification results](unified-topics.md#implementation-and-verification).
 Micro Trainer is an experimental open-source project. The first release should take a user from selecting a company to saving a complete interview on macOS. Check the architecture and builds on Windows and Linux from day one. This is the main plan for issue #1.
 
@@ -361,3 +363,11 @@ Completed I1–I4. [Verification and limits](interview-folder.md#results) descri
 Returning to idle Live or All Q&A rereads the active local preparation. No polling, network requests or automatic source changes. Keep valid filters, the search query and expanded questions by title. Manual operations and Start wait for an outstanding read and retain their own validation. Keep active and completed sessions fixed. See [Interview folder](ui.md#interview-folder) for recovery.
 
 Implemented in bb65b85 from 8becac5. Build, formatting and full mocked IPC tests passed. The coordinator repeated the interview suite in light and dark at 360 × 460 and 440 × 540. Tests cover quick returns, invalid edits, retries, delayed reads during Start and source changes, stale consent and session boundaries. In an isolated macOS build during development two synthetic edits appeared on refocusing the window by click with the answer still expanded. Bringing a window forward without keyboard focus did not demonstrate a refresh. The final installed macOS build restored the selection and question list. No live capture or other operating systems tested.
+
+## Optional Luna selection · #68
+
+[Implementation and evaluation plan](luna-selection.md). Implemented in 5eb7f5c. [Text evaluation and remaining checks](luna-selection.md#observed-results).
+
+## Card selection settings · #70
+
+[Setup and verification](luna-settings.md). Implemented in f3eca8e and 53a97c7. Native Keychain prompts remain unverified.

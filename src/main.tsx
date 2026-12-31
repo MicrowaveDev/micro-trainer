@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
+import { Selection, type KeyAction, type LunaKey } from "./selection";
 import { useSuggestions } from "./suggestions";
 import { useSpeech } from "./speech";
 import "./style.css";
@@ -70,6 +71,8 @@ function matchLabel(card: Card, cards: Card[]) {
 }
 type Turn = {
   prefix?: boolean;
+  previewId?: string;
+  luna?: { status: string; card?: Card };
   suggestion?: Formulations;
   language?: string;
   translateAnswers?: boolean;
@@ -127,6 +130,7 @@ type Init = {
   folderSupported?: boolean;
   folder?: Interview;
   earlyAvailable?: boolean;
+  lunaKey?: LunaKey;
   demo?: boolean;
   probe?: string;
   measureView?: boolean;
@@ -311,23 +315,195 @@ function App() {
     !!info?.earlyAvailable &&
       !active &&
       ((settings && open === "speech") ||
-        ((cfg.provider === "import" || localFolder) && !!cards)),
+        ((cfg.provider === "import" || localFolder) &&
+          (!!cards || open === "selection"))),
   );
   const busy = waiting || suggestions.busy;
+  const localLibrary = localFolder || cfg.provider === "import";
+  const showSelection = !!(info?.earlyAvailable && localLibrary);
+  const [selection, setSelection] = useState(() => {
+    try {
+      return localStorage.getItem("cardSelection") ?? "automatic";
+    } catch {
+      return "local";
+    }
+  });
+  const credential = info?.lunaKey;
+  const preferLuna =
+    selection === "assisted" ||
+    (selection === "automatic" &&
+      !!credential &&
+      (credential.available || credential.source === "keychain"));
+  const configured = !!(credential?.available && suggestions.path);
+  const lunaSupported = !!(
+    showSelection &&
+    (typed || cfg.mode === "device") &&
+    (localFolder ? folder?.revision && !folder.stale : loadedSource?.id) &&
+    cards?.some(
+      (c) => c.answer.trim() && (!cfg.tag || c.tags.includes(cfg.tag)),
+    ) &&
+    !translation &&
+    !cfg.translator &&
+    !styleEnabled &&
+    !gpt
+  );
+  const lunaEnabled = lunaSupported && preferLuna && configured;
+  const checkingLuna =
+    !active &&
+    lunaSupported &&
+    preferLuna &&
+    credential?.available !== false &&
+    (suggestions.checking ||
+      (!!suggestions.path && credential?.available === null));
+  const selectionStatus = checkingLuna
+    ? "Checking…"
+    : lunaEnabled
+      ? "AI-assisted"
+      : "Local";
+  function chooseSelection(value: string) {
+    setSelection(value);
+    try {
+      localStorage.setItem("cardSelection", value);
+    } catch {
+      setStorageNotice(
+        "Card selection applies until close. Storage unavailable.",
+      );
+    }
+  }
+  const checkKey =
+    !active &&
+    preferLuna &&
+    credential?.source === "keychain" &&
+    credential.available === null &&
+    ((lunaSupported && !!suggestions.path) ||
+      (settings && open === "selection"));
+  useEffect(() => {
+    if (!checkKey || !credential) return;
+    let cancelled = false;
+    invoke<LunaKey>("luna_key", { action: "check" })
+      .catch(() => ({ ...credential, available: false }))
+      .then((lunaKey) => {
+        if (!cancelled)
+          setInfo((old) =>
+            old?.lunaKey === credential ? { ...old, lunaKey } : old,
+          );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [credential, checkKey]);
+
+  async function updateKey(action: KeyAction, value?: string) {
+    if (busy || active || changing.current) return false;
+    changing.current = true;
+    wait(true);
+    try {
+      const result =
+        action === "file"
+          ? await invoke<LunaKey | null>("luna_file")
+          : await invoke<LunaKey>("luna_key", { action, value });
+      if (!result) return false;
+      setInfo((old) => old && { ...old, lunaKey: result });
+      chooseSelection(action === "remove" ? "local" : "assisted");
+      return true;
+    } catch (reason) {
+      if (reason === "keyRemovedPreferenceFailed") {
+        setInfo(
+          (old) =>
+            old && {
+              ...old,
+              lunaKey: { source: "keychain", available: false },
+            },
+        );
+      }
+      throw reason;
+    } finally {
+      changing.current = false;
+      wait(false);
+    }
+  }
+  const [sources, setSources] = useState<Record<string, "local" | "assisted">>(
+    {},
+  );
+  const [viewed, markViewed] = useState<Record<string, boolean>>({});
   const turns = s.turns.filter((t) => t.result !== "Skipped"),
     last =
       s.liveId === undefined
         ? turns.filter((t) => t.prefix === undefined).at(-1)
         : turns.find((t) => t.turnId === s.liveId),
     current = turns.find((t) => t.turnId === held) ?? last;
+  // A confirmed preview keeps its local match, style and scroll. Transfer
+  // a held reader only on confirmation, never on a later history visit.
+  const confirmedPreview = (t?: Turn) => {
+    if (!t?.previewId || !t.cards[0]) return;
+    const preview = turns.find((p) => p.turnId === t.previewId && p.prefix);
+    return preview?.cards[0] &&
+      cardKey(preview.cards[0]) === cardKey(t.cards[0])
+      ? preview
+      : undefined;
+  };
+  const confirmation = confirmedPreview(last);
+  useLayoutEffect(() => {
+    if (confirmation && held === confirmation.turnId && last) hold(last.turnId);
+  }, [last?.turnId, last?.revision, confirmation?.turnId]);
+  const preview = confirmedPreview(current);
   const id = current?.turnId ?? "",
-    turnKey = JSON.stringify([s.sessionId, id, current?.revision]),
-    ranked = current?.suggestion ? [] : (current?.cards.slice(0, 3) ?? []),
+    identity = JSON.stringify([s.sessionId, id, current?.revision]),
+    luna = current?.luna,
+    automatic = !!(
+      luna?.card &&
+      current?.result === "No match" &&
+      !held &&
+      !tab &&
+      !settings
+    ),
+    assisted =
+      !!luna &&
+      (sources[identity] ?? (automatic ? "assisted" : "local")) === "assisted",
+    turnKey = JSON.stringify([
+      preview && !assisted
+        ? JSON.stringify([s.sessionId, preview.turnId, preview.revision])
+        : identity,
+      assisted,
+    ]),
+    ranked = assisted
+      ? luna?.card
+        ? [luna.card]
+        : []
+      : current?.suggestion
+        ? []
+        : (current?.cards.slice(0, 3) ?? []),
     index = Math.max(
       0,
       ranked.findIndex((c) => cardKey(c) === variants[turnKey]),
     ),
     card = ranked[index];
+  useLayoutEffect(() => {
+    if (automatic && !sources[identity])
+      setSources((old) => ({ ...old, [identity]: "assisted" }));
+    if (assisted && luna?.card && !tab && !settings && !viewed[identity])
+      markViewed((old) => ({ ...old, [identity]: true }));
+  }, [
+    automatic,
+    assisted,
+    luna?.card,
+    identity,
+    tab,
+    settings,
+    sources,
+    viewed,
+  ]);
+  const different = !!(
+    luna?.card &&
+    !assisted &&
+    !viewed[identity] &&
+    card &&
+    cardKey(luna.card) !== cardKey(card)
+  );
+  function chooseSource(next: "local" | "assisted") {
+    if (live.current) positions.current[positionKey] = live.current.scrollTop;
+    setSources((old) => ({ ...old, [identity]: next }));
+  }
   // Remember even the initial selection across a reordered snapshot.
   const selected = card && cardKey(card);
   useLayoutEffect(() => {
@@ -372,6 +548,7 @@ function App() {
   const [retrying, setRetrying] = useState("");
   const retryKey = JSON.stringify([translationKey, attempt]);
   const displayEvent = {
+    ...(assisted ? { assisted: true } : {}),
     turnId: id,
     revision: current?.revision,
     index,
@@ -640,8 +817,11 @@ function App() {
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(() => {
           frame = requestAnimationFrame(() => {
-            const observation = early || measuring ? view() : undefined;
-            if (early && (!observation?.visible || !observation.firstLine))
+            const observation = early || measuring || luna ? view() : undefined;
+            if (
+              (early || luna) &&
+              (!observation?.visible || !observation.firstLine)
+            )
               return;
             void control("shown", {
               ...displayEvent,
@@ -653,11 +833,14 @@ function App() {
         });
       };
       schedule();
-      if (early) document.addEventListener("visibilitychange", schedule);
+      if (early || luna)
+        document.addEventListener("visibilitychange", schedule);
+      if (luna) reader?.addEventListener("scroll", schedule, { once: true });
       return () => {
         cleanup();
         cancelAnimationFrame(frame);
         document.removeEventListener("visibilitychange", schedule);
+        reader?.removeEventListener("scroll", schedule);
       };
     }
     return cleanup;
@@ -669,6 +852,7 @@ function App() {
     recording,
     stopping,
     displayed,
+    identity,
     s.liveId !== undefined,
     s.liveId !== undefined && !!held,
   ]);
@@ -834,11 +1018,19 @@ function App() {
     };
   }, []);
   async function start(trial = false) {
-    if (!accepted || busy || active || changing.current) return;
+    if (
+      !accepted ||
+      busy ||
+      active ||
+      changing.current ||
+      (!trial && checkingLuna)
+    )
+      return;
     catalogEpoch.current++;
     changing.current = true;
     const textOnly = trial || typed;
     const useKey = !trial && gpt;
+    const authorized = !trial && lunaEnabled;
     const mode = trial ? "typed" : cfg.mode;
     wait(true);
     fail("");
@@ -877,7 +1069,18 @@ function App() {
             : {}),
           timing: trial ? "afterSpeech" : cfg.timing,
           assistance: !trial && (translation || styleEnabled),
-          earlyPack: !trial && canSuggest ? suggestions.path : "",
+          earlyPack:
+            !trial && (canSuggest || authorized) ? suggestions.path : "",
+          ...(authorized
+            ? {
+                luna: {
+                  provider: cfg.provider,
+                  revision: localFolder ? reviewed?.revision : loadedSource?.id,
+                  tag: cfg.tag,
+                  mode,
+                },
+              }
+            : {}),
           mode,
           ...(textOnly ? { root: "", replay: "" } : {}),
           consent: !trial && mode === "device",
@@ -901,6 +1104,8 @@ function App() {
 
       hold("");
       setStopping(false);
+      setSources({});
+      markViewed({});
       setVersions({});
       pick({});
       selectStyle({});
@@ -1510,6 +1715,7 @@ function App() {
       data-testid="toggle"
       disabled={
         busy ||
+        checkingLuna ||
         (!typed && speech.checking) ||
         (active && stopping) ||
         s.status === "Finalizing" ||
@@ -1631,20 +1837,26 @@ function App() {
     </>
   ) : (
     <p>
-      {current?.result ??
-        (typed
-          ? trial
-            ? "Press Enter to try the sample or write your own question."
-            : direct
-              ? "Type a question to ask GPT."
-              : "Questions stay out of your interview archive."
-          : cfg.mode === "demo"
-            ? direct
-              ? "Type a question to ask GPT. Scripted prompts stay local."
-              : "First scripted question at 4.7 seconds."
-            : cfg.model
-              ? "Local transcription enabled."
-              : "Audio only. Type a question below.")}
+      {assisted
+        ? luna?.status === "Pending"
+          ? "Selecting a card…"
+          : luna?.status === "Unavailable"
+            ? "AI-assisted selection unavailable"
+            : luna?.status
+        : (current?.result ??
+          (typed
+            ? trial
+              ? "Press Enter to try the sample or write your own question."
+              : direct
+                ? "Type a question to ask GPT."
+                : "Questions stay out of your interview archive."
+            : cfg.mode === "demo"
+              ? direct
+                ? "Type a question to ask GPT. Scripted prompts stay local."
+                : "First scripted question at 4.7 seconds."
+              : cfg.model
+                ? "Local transcription enabled."
+                : "Audio only. Type a question below."))}
     </p>
   );
 
@@ -1670,7 +1882,9 @@ function App() {
           external embeddings.
         </p>
         <p>
-          <b>GPT</b> sends eligible questions to OpenAI. Charges may apply.
+          <b>GPT</b> sends eligible questions to OpenAI. AI-assisted selection
+          also sends up to ten question and answer pairs when enabled in
+          Settings. Charges and data retention may apply.
         </p>
         <p>Accept once on this device. Withdraw in Settings.</p>
         <div>
@@ -2088,7 +2302,34 @@ function App() {
                     cfg.provider !== "import" &&
                     libraryStatus}
                 </Section>
-                {localSpeech && cards && (
+                {showSelection && (
+                  <Section
+                    {...groupProps}
+                    name="selection"
+                    status={selectionStatus}
+                  >
+                    {open === "selection" && (
+                      <Selection
+                        credential={
+                          credential ?? { source: "none", available: false }
+                        }
+                        preferred={preferLuna}
+                        busy={busy}
+                        supported={lunaSupported}
+                        pack={!!suggestions.path}
+                        setup={suggestions.controls(
+                          true,
+                          busy,
+                          () => choosePath("earlyPack"),
+                          "Set up E5 for AI-assisted",
+                        )}
+                        choose={chooseSelection}
+                        update={updateKey}
+                      />
+                    )}
+                  </Section>
+                )}
+                {(localSpeech || (showSelection && typed)) && cards && (
                   <Section
                     {...groupProps}
                     name="suggestions"
@@ -2100,7 +2341,7 @@ function App() {
                           : "After speech"
                     }
                   >
-                    {info?.earlyAvailable && (
+                    {localSpeech && info?.earlyAvailable && (
                       <div className="line">
                         Timing
                         <Picker
@@ -2117,14 +2358,19 @@ function App() {
                       </div>
                     )}
                     <small role="status">
-                      {manualInput
-                        ? "Type questions while recording. "
-                        : timingSummary + " "}
-                      {timingReason}
+                      {typed
+                        ? "Set up local ranking for AI-assisted selection."
+                        : manualInput
+                          ? "Type questions while recording. "
+                          : timingSummary + " "}
+                      {!typed && timingReason}
                     </small>
                     {info?.earlyAvailable &&
-                      suggestions.controls(eligible, busy, () =>
-                        choosePath("earlyPack"),
+                      (open !== "selection" || !!suggestions.path) &&
+                      suggestions.controls(
+                        eligible || showSelection,
+                        busy,
+                        () => choosePath("earlyPack"),
                       )}
                   </Section>
                 )}
@@ -2448,6 +2694,22 @@ function App() {
                             ? "Transcription is off"
                             : "Ready to start"}
                   </h2>
+                  {showSelection &&
+                    cards &&
+                    (typed || cfg.mode === "device") && (
+                      <button
+                        className="selection-mode"
+                        data-testid="selection-mode"
+                        onClick={() =>
+                          configure(
+                            "selection",
+                            "#selection button[aria-pressed=true]",
+                          )
+                        }
+                      >
+                        {selectionStatus} <Icon name="next" />
+                      </button>
+                    )}
                   {typed ? (
                     <p>
                       {cfg.provider === "browse"
@@ -2500,7 +2762,72 @@ function App() {
                     </button>
                   )}
                 </div>
+                {luna && (
+                  <div
+                    className="answer-sources"
+                    role="tablist"
+                    aria-label="Answer source"
+                    onKeyDown={(e) => {
+                      if (
+                        !["ArrowLeft", "ArrowRight", "Home", "End"].includes(
+                          e.key,
+                        )
+                      )
+                        return;
+                      e.preventDefault();
+                      const next =
+                        e.key === "Home"
+                          ? false
+                          : e.key === "End"
+                            ? true
+                            : !assisted;
+                      chooseSource(next ? "assisted" : "local");
+                      e.currentTarget
+                        .querySelectorAll("button")
+                        [+next].focus({ preventScroll: true });
+                    }}
+                  >
+                    <button
+                      role="tab"
+                      data-testid="answer-local"
+                      aria-controls="answer-panel"
+                      aria-selected={!assisted}
+                      tabIndex={assisted ? -1 : 0}
+                      onClick={() => chooseSource("local")}
+                    >
+                      Local
+                    </button>
+                    <button
+                      role="tab"
+                      data-testid="answer-assisted"
+                      aria-controls="answer-panel"
+                      aria-selected={assisted}
+                      tabIndex={assisted ? 0 : -1}
+                      onClick={() => chooseSource("assisted")}
+                    >
+                      AI-assisted
+                      {different ? (
+                        <span
+                          aria-label="Different answer available"
+                          role="img"
+                          className="answer-dot"
+                        />
+                      ) : luna.status === "Pending" ? (
+                        <span role="img" aria-label="Selecting a card">
+                          …
+                        </span>
+                      ) : null}
+                    </button>
+                  </div>
+                )}
                 <div
+                  data-testid="answer-panel"
+                  data-turn={id}
+                  id="answer-panel"
+                  role={luna ? "tabpanel" : undefined}
+                  aria-label={
+                    luna ? (assisted ? "AI-assisted" : "Local") : undefined
+                  }
                   className="reading"
                   ref={live}
                   tabIndex={0}

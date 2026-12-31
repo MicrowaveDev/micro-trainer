@@ -124,7 +124,15 @@ impl Index {
         self.docs.push((id, v));
         Ok(())
     }
+    pub fn add_title(&mut self, id: usize, c: &Card) -> Result<()> {
+        let v = self.embed(format!("passage: {}", c.question))?;
+        self.docs.push((id, v));
+        Ok(())
+    }
     pub fn search(&mut self, text: &str) -> Result<Vec<(usize, f64)>> {
+        self.top(text, 5)
+    }
+    pub fn top(&mut self, text: &str, count: usize) -> Result<Vec<(usize, f64)>> {
         let q = self.embed(format!("query: {text}"))?;
         let mut hits: Vec<_> = self
             .docs
@@ -132,7 +140,7 @@ impl Index {
             .map(|(i, v)| (*i, v.iter().zip(&q).map(|(x, y)| x * y).sum::<f32>() as f64))
             .collect();
         hits.sort_by(|a, b| b.1.total_cmp(&a.1));
-        hits.truncate(5);
+        hits.truncate(count);
         Ok(hits)
     }
 }
@@ -144,6 +152,8 @@ fn offline_rank() {
     // Isolate them even when both ignored tests are selected together.
     if std::env::var_os("MT_RANK_CHILD").is_none() {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .env_remove("OPENAI_KEY")
+            .env_remove("MT_LUNA_ENV_FILE")
             .args(["--exact", "e5::offline_rank", "--ignored"])
             .env("MT_RANK_CHILD", "1")
             .status()

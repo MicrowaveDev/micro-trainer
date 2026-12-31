@@ -18,7 +18,11 @@ mod preparation;
 #[cfg(early_live)]
 mod suggestions;
 use models::*;
+#[cfg(early_live)]
+mod key_file;
 mod language;
+#[cfg(any(early_live, test))]
+mod luna;
 mod session;
 use mt_memora_client::{Card, Client};
 use serde_json::{json, Value};
@@ -47,6 +51,10 @@ fn init(app: tauri::AppHandle, store: State<Store>) -> Value {
     if let Some(probe) = app.try_state::<ReplayProbe>() {
         return probe.0.clone();
     }
+    #[cfg(early_live)]
+    let luna_key = key_file::initial(&app, &store);
+    #[cfg(not(early_live))]
+    let luna_key = Value::Null;
     let folder = connection::location(&app)
         .and_then(|file| store.lock().unwrap().restore_folder(&file))
         .unwrap_or_else(
@@ -63,6 +71,7 @@ fn init(app: tauri::AppHandle, store: State<Store>) -> Value {
         "cards":*fixture().cards,
         "speech":cfg!(feature="whisper-cpu"),
         "earlyAvailable":cfg!(early_live),
+        "lunaKey":luna_key,
         "demo":demo_requested(std::env::args_os())
     })
 }
@@ -314,6 +323,8 @@ fn control(
                 "xdg-open"
             };
             return std::process::Command::new(bin)
+                .env_remove("OPENAI_KEY")
+                .env_remove("MT_LUNA_ENV_FILE")
                 .arg(s["path"].as_str().ok_or("No path")?)
                 .spawn()
                 .map(|_| ())
@@ -342,6 +353,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             init,
             connection::interview_folder,
+            #[cfg(early_live)]
+            key_file::luna_file,
+            #[cfg(early_live)]
+            key_file::luna_key,
             speech_files,
             install_speech,
             #[cfg(early_live)]

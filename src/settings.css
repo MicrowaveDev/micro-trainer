@@ -346,3 +346,31 @@
   flex: none;
   font-size: 12px;
 }
+
+#selection {
+  padding-inline: 0;
+}
+#selection .answer-sources button {
+  flex: 1;
+  min-height: 34px;
+  border-radius: 8px;
+}
+.key-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.key-entry input {
+  width: 100%;
+  min-width: 0;
+  padding-inline: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+}
+#selection label {
+  font-weight: 600;
+}
+#selection [role="alert"] {
+  padding: 0;
+}
