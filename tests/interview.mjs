@@ -330,7 +330,10 @@ try {
           .click();
       };
       const done = () => button("Done").click();
-      const source = () => page.getByTestId("source-summary").click();
+      const source = async () => {
+        await button("Settings").click();
+        await page.getByTestId("section-library").click();
+      };
       const toggle = page.getByTestId("toggle");
       const refreshes = () => page.evaluate(() => window.refreshes);
       const refocus = () =>
@@ -367,6 +370,21 @@ try {
       const find = page.getByLabel("Find topic");
       await topic.click();
       await shot("connect");
+      await page.keyboard.press("ArrowUp");
+      await page
+        .locator("dialog .connect:focus")
+        .filter({ hasText: "Manage answer sources…" })
+        .waitFor();
+      await page.keyboard.press("Enter");
+      await page.locator("#library .pick:focus").waitFor();
+      assert.equal(await page.locator("dialog[open]").count(), 0);
+      await page.keyboard.press("Escape");
+      await page.locator(".pick.tag:focus").waitFor();
+      assert.equal(
+        await button("All Q&A").getAttribute("aria-pressed"),
+        "true",
+      );
+      await topic.click();
       const grant = button("Connect interview folder");
       await grant.click();
       await grant.waitFor();
@@ -528,6 +546,17 @@ try {
       await done();
       const tag = button("Company, role or topic");
       assert.match(await tag.innerText(), /Example/);
+      for (const view of ["All Q&A", "Live"]) {
+        await button(view).click();
+        assert.equal(await page.locator("nav .utilities button").count(), 1);
+        assert.equal(await page.locator("nav .utilities").innerText(), "");
+        await shot(view === "Live" ? "idle-live" : "idle-library");
+        await pick("Company, role or topic", "Manage answer sources…");
+        await page.locator("#library .pick:focus").waitFor();
+        await done();
+        await page.locator(".pick.tag:focus").waitFor();
+        assert.equal(await button(view).getAttribute("aria-pressed"), "true");
+      }
       await pick(
         "Company, role or topic",
         "Cache · Interview · 2026-03-03 · Test",

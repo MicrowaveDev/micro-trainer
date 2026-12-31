@@ -53,13 +53,23 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   });
   await configured.waitFor();
   assert.equal(await page.getByTestId("luna-consent").count(), 0);
+  const earlyLocal =
+    /Local suggestions.*AI-assisted matching waits for the final question/;
+  assert.match(await page.getByTestId("timing").innerText(), earlyLocal);
   await shot("luna-ready");
   await configured.click();
   await page.getByTestId("mode-local").waitFor();
+  await page.locator("#suggestions button[aria-pressed=true]:focus").waitFor();
+  assert.equal(await page.getByTestId("section-selection").count(), 0);
+  assert.match(await page.locator("#suggestions").innerText(), earlyLocal);
   await shot("luna-settings");
+  await pick("Answer timing", "After speech");
   await page.getByTestId("mode-local").click();
+  assert.match(await button("Answer timing").innerText(), /After speech/);
+  await pick("Answer timing", "Automatic");
   await done();
   await offline.waitFor();
+  await page.locator(".selection-mode:focus").waitFor();
   await toggle.click();
   await button("Stop").waitFor();
   assert(await page.evaluate(() => !window.starts.at(-1).luna));
@@ -72,14 +82,16 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
     remove = page.getByTestId("remove-key"),
     confirm = page.getByTestId("confirm-remove"),
     replace = page.getByTestId("replace-key"),
-    pane = page.locator("#selection"),
+    pane = page.locator("#suggestions"),
     advanced = pane
       .locator(":scope > details > summary")
       .filter({ hasText: "Advanced" }),
     plain = page.getByTestId("mode-local"),
     assisted = page.getByTestId("mode-assisted"),
     field = page.getByLabel("OpenAI API key", { exact: true });
-  assert.doesNotMatch(await pane.innerText(), /OpenAI|Keychain|E5/);
+  assert.doesNotMatch(await pane.innerText(), /OpenAI|Keychain/);
+  assert.equal(await pane.locator("#suggestion-setup").count(), 1);
+  await pane.getByText("E5 selected").waitFor();
   await shot("luna-local");
   await assisted.press("Enter");
   await advanced.click();
@@ -124,8 +136,8 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await assisted.click();
   assert.equal(await field.inputValue(), "");
   await field.fill(dummy);
-  await page.getByTestId("section-selection").click();
-  await page.getByTestId("section-selection").click();
+  await page.getByTestId("section-suggestions").click();
+  await page.getByTestId("section-suggestions").click();
   assert.equal(await field.inputValue(), "");
   await field.fill(dummy);
   await field.press("Escape");
@@ -141,7 +153,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await shot("luna-no-pack");
   await done();
   await offline.click();
-  await pane.getByText("Set up E5 for AI-assisted").click();
+  await pane.getByText("Set up E5", { exact: true }).click();
   await pane.getByText("Download & enable").waitFor();
   await shot("luna-e5");
   await pane.locator("#suggestion-setup").getByText("Advanced").click();
@@ -417,7 +429,22 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await toggle.click();
   await configured.waitFor();
   await page.getByTestId("input-summary").click();
+  await pick("Audio input", "WAV replay");
+  const suggestions = page.getByTestId("section-suggestions");
+  assert.match(await suggestions.innerText(), /Local/);
+  await suggestions.click();
+  await pane.getByText(/Local only/).waitFor();
+  await button("Answer timing").waitFor();
+  await shot("luna-replay");
+  await page.getByTestId("section-audio").click();
   await pick("Audio input", "Type questions");
+  await suggestions.click();
+  assert.equal(await button("Answer timing").count(), 0);
+  assert.equal(await assisted.getAttribute("aria-pressed"), "true");
+  await plain.click();
+  await pane.getByText(/Typed questions need E5 only/).waitFor();
+  await shot("luna-typed-settings");
+  await assisted.click();
   await done();
   await configured.waitFor();
   await toggle.click();

@@ -181,7 +181,6 @@ summary:hover,
 dialog button[aria-pressed="true"],
 details[open],
 .ask button,
-.badge,
 .line .tool,
 .source button,
 .notice {
@@ -316,12 +315,6 @@ nav > button[aria-pressed="true"] {
   background-size: 100% 2px;
   background-position: bottom;
   background-repeat: no-repeat;
-}
-.badge {
-  font-size: 11px;
-  border-radius: 4px;
-  padding: 2px 6px;
-  color: var(--accent);
 }
 nav small {
   display: flex;
@@ -946,17 +939,6 @@ input::placeholder {
 .utilities .tool {
   flex: none;
 }
-.utilities .badge {
-  font-family: inherit;
-  font-size: 12px;
-  color: var(--muted);
-  padding: 4px 8px;
-  min-height: 25px;
-  border-radius: 6px;
-}
-.utilities .badge:hover:not(:disabled) {
-  color: var(--accent);
-}
 .welcome {
   display: flex;
   flex-direction: column;
@@ -1023,22 +1005,12 @@ input::placeholder {
   box-shadow: none;
 }
 
-.utilities .badge svg {
-  width: 13px;
-  height: 13px;
-}
-.utilities .badge {
-  gap: 3px;
-}
 .workspace .pick svg:first-child {
   display: none;
 }
 @media (max-width: 383px) {
   .utilities {
     gap: 5px;
-  }
-  .utilities .badge {
-    padding-inline: 6px;
   }
 }
 .reader > .sub {
@@ -1128,10 +1100,10 @@ dialog .connect {
   min-height: 30px;
   margin-top: 5px;
 }
-#selection .answer-sources {
+#suggestions .answer-sources {
   margin: 0;
 }
-#selection small {
+#suggestions small {
   overflow-wrap: anywhere;
   line-height: 1.45;
 }
