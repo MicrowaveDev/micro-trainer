@@ -10,6 +10,8 @@
 
 [Stage E · #127](luna-capture-e.md) adds opt-in capture and verification for new experiment scripts.
 
+[Offline audit K · #139](luna-audit-k.md) found two historical H2 readiness disputes and four reference flags. All three variants reached 18/24 under one review.
+
 [Luna workflow and archive inventory](luna-fixture-ab.md) records stages A and B. Use the [testing guide](luna-testing.md) for future changes.
 
 [Luna fixture review · #120](luna-fixture-review.md) covers synthetic effect tests, exact replay and the boundary between offline checks and live evaluation.
