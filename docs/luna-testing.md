@@ -49,3 +49,11 @@ Fact credit and unsupported claims come from saved judgments. Where a separate c
 ## Report
 
 Give revisions, check or study, evidence type and case counts. Include expected and observed effects for synthetic failures. For comparisons report paired gains and losses, false declines, justified declines, unsupported answers, technical failures and missing evidence separately. State what remains unverified. Keep private questions, sources, captures, mappings and individual scores outside Git. Share only aggregates for private studies.
+
+## Authorized experiment replay
+
+After private capture verification, use a trusted run directory containing a private rows.json array with folder, sha256 (32 byte values), candidates and expected decision per attempt. Verify completeness against the independent ledger beforehand. The ignored test checks authorized origin, response bytes and decision structure. Check experiment-specific source eligibility and semantic support separately. This offline command makes no requests.
+
+```sh
+MT_LUNA_AUTHORIZED="${RUN_DIR:?}" cargo test --locked --offline --manifest-path src-tauri/Cargo.toml luna::contract::replay::authorized_capture -- --ignored --exact --nocapture
+```
