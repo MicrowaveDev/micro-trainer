@@ -1,5 +1,7 @@
 # Micro Trainer development plan
 
+[Luna fixture review · #120](luna-fixture-review.md) covers synthetic effect tests, exact replay and the boundary between offline checks and live evaluation.
+
 [Paired Luna instructions · #114](luna-prompt-pair.md#results--114) compares desktop and revised wording with fixed retrieval and masked assessment. No runtime change.
 
 [Interview retrieval A–D · #100](knowledge-ad.md#results--100) documents offline source coverage, ranking misses and the limits of reserving interview slots. No runtime change.

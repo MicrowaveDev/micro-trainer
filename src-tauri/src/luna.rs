@@ -13,6 +13,8 @@ const MAX_BYTES: usize = 96 * 1024;
 const MODEL: &str = "gpt-6-luna";
 
 mod contract;
+#[cfg(test)]
+mod fixtures;
 use contract::*;
 
 fn status(code: u16) -> Result<()> {
