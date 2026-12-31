@@ -76,9 +76,19 @@ open -n "src-tauri/target/release/bundle/macos/Micro Trainer.app" --args --demo
 
 Only the exact argument `--demo` selects demo on startup. It leaves Start demo idle. The debug synthetic replay probe keeps its separate launch path.
 
-## Live matches
+## Card selection
 
-With a supported local library, choose **Settings → Card selection**. A configured Luna key and E5 pack enable AI-assisted selection on compatible starts unless you choose Local. The chosen mode appears before Start without a confirmation checkbox. OpenAI charges apply. The private key file stays in place. The native app can remember its path. **Forget** removes that preference.
+| Surface | Decision and result |
+| --- | --- |
+| Settings → Card selection | Choose on-device matching or configure AI-assisted selection. Keep the current library, topic and input. Only AI-assisted shows the OpenAI disclosure, key controls and E5 setup. |
+| Inline key editor | Save a masked value in macOS Keychain. Cancel, Local, switching sections and leaving Settings discard the unsaved value. Advanced supports a private file. |
+| Ready | Check which mode will actually start. The mode opens Card selection again. Done returns without starting a session. |
+
+**Local** keeps the saved source without opening Keychain. **AI-assisted** can open with no key or pack. OpenAI receives each eligible question and up to ten question/answer pairs. Charges apply and the provider may retain data. Press Enter or **Save key** to store a pasted value in Keychain after a local format check. **Replace key** always starts empty. If access fails, unlock Keychain and retry. Confirm **Remove key** to delete the entry and return to Local. Forgetting a file or disabling a runtime key leaves the original source untouched. Advanced allows explicit reuse of a runtime key after removal.
+
+Expand **Set up E5 for AI-assisted** to download the pack or choose a trusted folder in place. While restoring an expected pack or checking a saved key, Ready shows **Checking…** and pauses Start. The mode still opens Settings so you can switch to Local immediately. A missing pack, inaccessible key or incompatible setup leaves Ready on Local. If deletion succeeds but the preference cannot be cleared, the app reports the missing key and lets you retry removal. Compatible starts use the selected mode automatically without another checkbox.
+
+## Live matches
 
 On each new question, Local appears first. If AI-assisted picks a different card, a dot marks the alternative until viewed. When Local has no match and AI-assisted does, the reader switches once unless you chose a tab or held the reader. A cloud refusal leaves Local in place, even if its card is incorrect. Each tab retains its scroll position. Use Left and Right when focused on the tabs.
 

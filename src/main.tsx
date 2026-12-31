@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
+import { Selection, type KeyAction, type LunaKey } from "./selection";
 import { useSuggestions } from "./suggestions";
 import { useSpeech } from "./speech";
 import "./style.css";
@@ -128,8 +129,7 @@ type Init = {
   folderSupported?: boolean;
   folder?: Interview;
   earlyAvailable?: boolean;
-  lunaAvailable?: boolean;
-  lunaRemembered?: boolean;
+  lunaKey?: LunaKey;
   demo?: boolean;
   probe?: string;
   measureView?: boolean;
@@ -311,7 +311,8 @@ function App() {
     !!info?.earlyAvailable &&
       !active &&
       ((settings && open === "speech") ||
-        ((cfg.provider === "import" || localFolder) && !!cards)),
+        ((cfg.provider === "import" || localFolder) &&
+          (!!cards || open === "selection"))),
   );
   const busy = waiting || suggestions.busy;
   const localLibrary = localFolder || cfg.provider === "import";
@@ -323,13 +324,13 @@ function App() {
       return "local";
     }
   });
-  const configured = !!(
-    showSelection &&
-    info?.lunaAvailable &&
-    suggestions.path
-  );
+  const credential = info?.lunaKey;
   const preferLuna =
-    configured && (selection === "assisted" || selection === "automatic");
+    selection === "assisted" ||
+    (selection === "automatic" &&
+      !!credential &&
+      (credential.available || credential.source === "keychain"));
+  const configured = !!(credential?.available && suggestions.path);
   const lunaSupported = !!(
     showSelection &&
     (typed || cfg.mode === "device") &&
@@ -342,7 +343,19 @@ function App() {
     !styleEnabled &&
     !gpt
   );
-  const lunaEnabled = lunaSupported && preferLuna;
+  const lunaEnabled = lunaSupported && preferLuna && configured;
+  const checkingLuna =
+    !active &&
+    lunaSupported &&
+    preferLuna &&
+    credential?.available !== false &&
+    (suggestions.checking ||
+      (!!suggestions.path && credential?.available === null));
+  const selectionStatus = checkingLuna
+    ? "Checking…"
+    : lunaEnabled
+      ? "AI-assisted"
+      : "Local";
   function chooseSelection(value: string) {
     setSelection(value);
     try {
@@ -353,33 +366,53 @@ function App() {
       );
     }
   }
-  const [fileError, setFileError] = useState("");
-  async function changeLunaFile(forget: boolean) {
-    if (busy || active || changing.current) return;
+  const checkKey =
+    !active &&
+    preferLuna &&
+    credential?.source === "keychain" &&
+    credential.available === null &&
+    ((lunaSupported && !!suggestions.path) ||
+      (settings && open === "selection"));
+  useEffect(() => {
+    if (!checkKey || !credential) return;
+    let cancelled = false;
+    invoke<LunaKey>("luna_key", { action: "check" })
+      .catch(() => ({ ...credential, available: false }))
+      .then((lunaKey) => {
+        if (!cancelled)
+          setInfo((old) =>
+            old?.lunaKey === credential ? { ...old, lunaKey } : old,
+          );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [credential, checkKey]);
+
+  async function updateKey(action: KeyAction, value?: string) {
+    if (busy || active || changing.current) return false;
     changing.current = true;
     wait(true);
-    setFileError("");
     try {
-      const result = await invoke<Pick<
-        Init,
-        "lunaAvailable" | "lunaRemembered"
-      > | null>("luna_file", { forget });
-      if (!result) return;
-      setInfo(
-        (old) =>
-          old && {
-            ...old,
-            lunaAvailable: result.lunaAvailable,
-            lunaRemembered: result.lunaRemembered,
-          },
-      );
-      chooseSelection(forget ? "local" : "assisted");
-    } catch {
-      setFileError(
-        forget
-          ? "Could not forget the key file."
-          : "Choose a readable file containing OPENAI_KEY.",
-      );
+      const result =
+        action === "file"
+          ? await invoke<LunaKey | null>("luna_file")
+          : await invoke<LunaKey>("luna_key", { action, value });
+      if (!result) return false;
+      setInfo((old) => old && { ...old, lunaKey: result });
+      chooseSelection(action === "remove" ? "local" : "assisted");
+      return true;
+    } catch (reason) {
+      if (reason === "keyRemovedPreferenceFailed") {
+        setInfo(
+          (old) =>
+            old && {
+              ...old,
+              lunaKey: { source: "keychain", available: false },
+            },
+        );
+      }
+      throw reason;
     } finally {
       changing.current = false;
       wait(false);
@@ -904,7 +937,14 @@ function App() {
     return () => window.removeEventListener("keydown", key);
   });
   async function start(trial = false) {
-    if (!accepted || busy || active || changing.current) return;
+    if (
+      !accepted ||
+      busy ||
+      active ||
+      changing.current ||
+      (!trial && checkingLuna)
+    )
+      return;
     catalogEpoch.current++;
     changing.current = true;
     const textOnly = trial || typed;
@@ -1593,6 +1633,7 @@ function App() {
       data-testid="toggle"
       disabled={
         busy ||
+        checkingLuna ||
         (!typed && speech.checking) ||
         (active && stopping) ||
         s.status === "Finalizing" ||
@@ -2183,81 +2224,27 @@ function App() {
                   <Section
                     {...groupProps}
                     name="selection"
-                    status={preferLuna ? "AI-assisted" : "Local"}
+                    status={selectionStatus}
                   >
-                    <div
-                      className="answer-sources"
-                      role="group"
-                      aria-label="Card selection"
-                    >
-                      <button
-                        data-testid="mode-local"
-                        disabled={busy}
-                        aria-pressed={!preferLuna}
-                        onClick={() => chooseSelection("local")}
-                      >
-                        Local
-                      </button>
-                      <button
-                        data-testid="mode-assisted"
-                        disabled={!configured || busy}
-                        aria-pressed={preferLuna}
-                        onClick={() => chooseSelection("assisted")}
-                      >
-                        AI-assisted
-                      </button>
-                    </div>
-                    <p>
-                      AI-assisted sends typed and final Call questions with up
-                      to 10 Q&A pairs from the current topic to OpenAI. Charges
-                      apply. OpenAI may retain data.
-                    </p>
-                    {preferLuna && !lunaSupported && (
-                      <small>
-                        Local only for this setup. Use typed or Call input with
-                        current cards and other assistance off.
-                      </small>
+                    {open === "selection" && (
+                      <Selection
+                        credential={
+                          credential ?? { source: "none", available: false }
+                        }
+                        preferred={preferLuna}
+                        busy={busy}
+                        supported={lunaSupported}
+                        pack={!!suggestions.path}
+                        setup={suggestions.controls(
+                          true,
+                          busy,
+                          () => choosePath("earlyPack"),
+                          "Set up E5 for AI-assisted",
+                        )}
+                        choose={chooseSelection}
+                        update={updateKey}
+                      />
                     )}
-                    <small role="status">
-                      {info?.lunaAvailable
-                        ? info.lunaRemembered
-                          ? "Key file saved"
-                          : "Runtime key configured"
-                        : info?.lunaRemembered
-                          ? "Key file unavailable"
-                          : "No key configured"}
-                      {suggestions.path
-                        ? " · E5 selected"
-                        : " · Set up E5 under Live suggestions"}
-                    </small>
-                    <div className="line">
-                      <button
-                        data-testid="choose-luna-file"
-                        disabled={busy}
-                        onClick={() => changeLunaFile(false)}
-                      >
-                        {info?.lunaRemembered
-                          ? "Change key file…"
-                          : "Choose key file…"}
-                      </button>
-                      {info?.lunaRemembered && (
-                        <button
-                          data-testid="forget-luna-file"
-                          disabled={busy}
-                          onClick={() => changeLunaFile(true)}
-                        >
-                          Forget
-                        </button>
-                      )}
-                    </div>
-                    {!info?.lunaRemembered && (
-                      <small>
-                        Choose a .env file with OPENAI_KEY to enable
-                        AI-assisted. Press ⌘⇧. to show hidden files. Only the
-                        path is saved.
-                      </small>
-                    )}
-                    {fileError && <small role="alert">{fileError}</small>}
                   </Section>
                 )}
                 {(localSpeech || (showSelection && typed)) && cards && (
@@ -2297,8 +2284,9 @@ function App() {
                       {!typed && timingReason}
                     </small>
                     {info?.earlyAvailable &&
+                      (open !== "selection" || !!suggestions.path) &&
                       suggestions.controls(
-                        eligible || (showSelection && !!info?.lunaAvailable),
+                        eligible || showSelection,
                         busy,
                         () => choosePath("earlyPack"),
                       )}
@@ -2631,11 +2619,13 @@ function App() {
                         className="selection-mode"
                         data-testid="selection-mode"
                         onClick={() =>
-                          configure("selection", "#selection button")
+                          configure(
+                            "selection",
+                            "#selection button[aria-pressed=true]",
+                          )
                         }
                       >
-                        {lunaEnabled ? "AI-assisted" : "Local"}{" "}
-                        <Icon name="next" />
+                        {selectionStatus} <Icon name="next" />
                       </button>
                     )}
                   {typed ? (

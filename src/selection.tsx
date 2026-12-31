@@ -1,0 +1,279 @@
+import React, { useLayoutEffect, useRef, useState } from "react";
+import { Icon } from "./controls";
+
+export type LunaKey = {
+  source: "none" | "runtime" | "file" | "keychain" | "broken";
+  available: boolean | null;
+  runtime?: boolean;
+};
+export type KeyAction = "save" | "remove" | "file" | "runtime" | "check";
+
+export function Selection({
+  credential,
+  preferred,
+  busy,
+  supported,
+  pack,
+  setup,
+  choose,
+  update,
+}: {
+  credential: LunaKey;
+  preferred: boolean;
+  busy: boolean;
+  supported: boolean;
+  pack: boolean;
+  setup: React.ReactNode;
+  choose: (mode: "local" | "assisted") => void;
+  update: (action: KeyAction, value?: string) => Promise<boolean>;
+}) {
+  const [pane, show] = useState(preferred);
+  const [edit, setEdit] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [error, report] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const modes = useRef<HTMLDivElement>(null);
+  const { source, available } = credential;
+  const editing = edit || source === "none";
+  function reset() {
+    report("");
+    setEdit(false);
+    setConfirm(false);
+    if (input.current) input.current.value = "";
+  }
+  function select(ai: boolean) {
+    if (pane !== ai) reset();
+    show(ai);
+    choose(ai ? "assisted" : "local");
+  }
+  useLayoutEffect(() => {
+    modes.current?.closest(".group")?.scrollIntoView({ block: "start" });
+  }, [pane, source]);
+  async function change(action: KeyAction) {
+    if (busy) return;
+    report("");
+    const field = input.current;
+    try {
+      if (
+        await update(
+          action,
+          action === "save" ? field?.value.trim() : undefined,
+        )
+      ) {
+        reset();
+        if (action === "remove") show(false);
+        const target = modes.current;
+        requestAnimationFrame(() =>
+          target
+            ?.querySelector<HTMLButtonElement>("[aria-pressed=true]")
+            ?.focus(),
+        );
+      }
+    } catch (reason) {
+      report(
+        reason === "keyRemovedPreferenceFailed"
+          ? "Key deleted. Could not clear the preference. Check app folder access and retry removal."
+          : reason === "Invalid API key"
+            ? "Paste a single OpenAI key starting with sk-."
+            : reason === "Cannot access the private key file preference."
+              ? "Cannot update the key preference. Check app folder access and reopen the app."
+              : action === "file"
+                ? "Choose a readable file containing OPENAI_KEY."
+                : action === "save" || source === "keychain"
+                  ? "Could not access Keychain. Unlock it and try again."
+                  : "Could not update the key preference. Try again.",
+      );
+      field?.focus();
+    }
+  }
+  return (
+    <>
+      <div
+        className="answer-sources"
+        ref={modes}
+        role="group"
+        aria-label="Card selection"
+      >
+        <button
+          data-testid="mode-local"
+          disabled={busy}
+          aria-pressed={!pane}
+          onClick={() => select(false)}
+        >
+          Local
+        </button>
+        <button
+          data-testid="mode-assisted"
+          disabled={busy}
+          aria-pressed={pane}
+          onClick={() => select(true)}
+        >
+          AI-assisted
+        </button>
+      </div>
+      {!pane ? (
+        <p>Match questions to cards on this device.</p>
+      ) : (
+        <>
+          <p>
+            OpenAI receives each typed or final Call question and up to 10 Q&A
+            pairs from this topic. Charges apply. OpenAI may retain data.
+          </p>
+          {source !== "none" && (
+            <div role="status">
+              {source === "broken"
+                ? "Key preference unreadable"
+                : source === "file"
+                  ? available
+                    ? "Key file saved"
+                    : "Key file unavailable"
+                  : source === "runtime"
+                    ? "Runtime key configured"
+                    : available === null
+                      ? "Checking Keychain…"
+                      : available
+                        ? "Key saved in Keychain"
+                        : "Keychain key unavailable"}
+            </div>
+          )}
+          {editing ? (
+            <>
+              <label htmlFor="luna-input">OpenAI API key</label>
+              <div className="key-entry">
+                <input
+                  id="luna-input"
+                  ref={input}
+                  type="password"
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  disabled={busy}
+                  autoFocus={edit}
+                  placeholder="Paste key"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      void change("save");
+                    }
+                    if (e.key === "Escape" && edit) {
+                      e.preventDefault();
+                      reset();
+                      modes.current
+                        ?.querySelector<HTMLButtonElement>(
+                          "[aria-pressed=true]",
+                        )
+                        ?.focus();
+                    }
+                  }}
+                />
+                <button
+                  className="primary"
+                  data-testid="save-key"
+                  disabled={busy}
+                  onClick={() => change("save")}
+                >
+                  Save key
+                </button>
+              </div>
+              <div className="card-import">
+                <small>Stored in macOS Keychain when saved</small>
+                {edit && (
+                  <button disabled={busy} onClick={reset}>
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </>
+          ) : confirm ? (
+            <>
+              <p>
+                {source === "keychain"
+                  ? "Delete the key from Keychain and switch to Local?"
+                  : "Switch to Local and forget this source? External files and environment stay unchanged."}
+              </p>
+              <div className="card-import">
+                <button autoFocus disabled={busy} onClick={reset}>
+                  Cancel
+                </button>
+                <button
+                  disabled={busy}
+                  data-testid="confirm-remove"
+                  onClick={() => change("remove")}
+                >
+                  Remove key
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="card-import">
+              {source === "keychain" && available === false && (
+                <button disabled={busy} onClick={() => change("check")}>
+                  Retry
+                </button>
+              )}
+              <button
+                data-testid="replace-key"
+                disabled={busy}
+                onClick={() => {
+                  reset();
+                  setEdit(true);
+                }}
+              >
+                Replace key
+              </button>
+              <button
+                data-testid="remove-key"
+                disabled={busy}
+                onClick={() => {
+                  reset();
+                  setConfirm(true);
+                }}
+              >
+                {source === "file" ? "Forget file" : "Remove key"}
+              </button>
+            </div>
+          )}
+          {error && <small role="alert">{error}</small>}
+          {!supported && (
+            <small>
+              Local only. Use typed or Call input with current answered cards
+              and other assistance off.
+            </small>
+          )}
+          {!pack ? setup : <small>E5 selected · Checked at Start</small>}
+          {!confirm && !edit && source !== "keychain" && (
+            <details
+              className="models"
+              onToggle={(e) => {
+                if (e.currentTarget.open)
+                  e.currentTarget.scrollIntoView({ block: "nearest" });
+              }}
+            >
+              <summary>
+                Advanced <Icon name="down" />
+              </summary>
+              <div className="pack-options">
+                <small>
+                  Choose a file with OPENAI_KEY. Only its path is saved. Press
+                  ⌘⇧. to show hidden files.
+                </small>
+                <button
+                  data-testid="choose-luna-file"
+                  disabled={busy}
+                  onClick={() => change("file")}
+                >
+                  {source === "file" ? "Change key file…" : "Choose key file…"}
+                </button>
+                {credential.runtime && (
+                  <button disabled={busy} onClick={() => change("runtime")}>
+                    Use runtime key
+                  </button>
+                )}
+              </div>
+            </details>
+          )}
+        </>
+      )}
+    </>
+  );
+}
