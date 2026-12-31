@@ -1,5 +1,7 @@
 # Micro Trainer development plan
 
+[Settings copy and contextual help · #94](settings-help.md#results) covers compact controls, accessible help, disclosures and verification.
+
 [Home folders and Suggestions · #92](home-and-suggestions.md) covers the recording default, verified model migration and compact setup. See [results](home-and-suggestions.md#results--92).
 
 [Unified Suggestions and grounded drafts · #80](suggestions-rag.md) covers the shared matching and timing controls, the topic menu shortcut and the [private pilot results](suggestions-rag.md#r--observed-results). Runtime generation remains outside this change.

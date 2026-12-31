@@ -7,7 +7,15 @@ import { useSuggestions } from "./suggestions";
 import { useSpeech } from "./speech";
 import "./style.css";
 import "./settings.css";
-import { Section, Switch, Location, Shortcuts, type Group } from "./settings";
+import {
+  Help,
+  SettingsHelp,
+  Section,
+  Switch,
+  Location,
+  Shortcuts,
+  type Group,
+} from "./settings";
 import { Icon, Picker, Tool, choices, elapsed } from "./controls";
 import { topicMenu, type Catalog, type Entry } from "./topics";
 type Loaded = { id: string; cards: Card[]; search: boolean };
@@ -354,7 +362,7 @@ function App() {
     )
       return "Choose a topic with answers";
     if (translation || cfg.translator || styleEnabled || gpt)
-      return "Turn off other assistance";
+      return "Turn off Answer tools";
     return "";
   }
   const blocker = selectionBlocker();
@@ -1716,7 +1724,7 @@ function App() {
         : cfg.language === "ru"
           ? "Choose English or Auto for suggestions during speech."
           : gpt || translation || styleEnabled || cfg.translator
-            ? "AI assistance uses completed questions."
+            ? "Answer tools use completed questions."
             : (cards?.filter(
                   (c) =>
                     c.answer.trim() && (!cfg.tag || c.tags.includes(cfg.tag)),
@@ -1787,7 +1795,12 @@ function App() {
     <button
       className="terms-link"
       aria-haspopup="dialog"
-      onClick={() => termsDialog.current?.showModal()}
+      onClick={(event) => {
+        event.currentTarget.focus();
+        const dialog = termsDialog.current!;
+        dialog.showModal();
+        dialog.querySelector(".terms-copy")!.scrollTop = 0;
+      }}
     >
       Terms of Use
     </button>
@@ -1892,14 +1905,17 @@ function App() {
     </button>
   );
   const keyField = gpt && (
-    <input
-      aria-label="OpenAI API key"
-      placeholder="OpenAI API key · this session only"
-      type="password"
-      autoComplete="off"
-      value={apiKey}
-      onChange={(e) => changeKey(e.target.value)}
-    />
+    <label className="session-key">
+      API key · This session
+      <input
+        aria-label="OpenAI API key"
+        placeholder="OpenAI API key"
+        type="password"
+        autoComplete="off"
+        value={apiKey}
+        onChange={(e) => changeKey(e.target.value)}
+      />
+    </label>
   );
   const sourceLabel =
     assisted && card
@@ -2052,26 +2068,33 @@ function App() {
     >
       <dialog className="terms" ref={termsDialog} aria-labelledby="terms-title">
         <h2 id="terms-title">Terms of Use</h2>
-        <p>
-          <b>Before each recording</b>, get everyone’s permission to record and
-          use assistance. Calls capture system audio and mic.
-        </p>
-        <p>
-          <b>Storage.</b> Your chosen folder may sync recordings and
-          transcripts. Demo and replay save their own tracks. Text mode records
-          nothing.
-        </p>
-        <p>
-          <b>Memora search</b> sends questions to your connected server and
-          includes the selected company tag if supported. Questions may use
-          external embeddings.
-        </p>
-        <p>
-          <b>GPT</b> sends eligible questions to OpenAI. AI-assisted answers can
-          be selected or drafted. This also sends up to ten question and answer
-          pairs when enabled in Settings. Charges and data retention may apply.
-        </p>
-        <p>Accept once on this device. Withdraw in Settings.</p>
+        <section
+          className="terms-copy"
+          tabIndex={0}
+          aria-labelledby="terms-title"
+        >
+          <p>
+            <b>Before each recording</b>, get everyone’s permission to record
+            and use assistance. Calls capture system audio and mic.
+          </p>
+          <p>
+            <b>Storage.</b> Your chosen folder may sync recordings and
+            transcripts. Demo and replay save their own tracks. Text mode
+            records nothing.
+          </p>
+          <p>
+            <b>Memora search</b> sends questions to your connected server and
+            includes the selected company tag if supported. Questions may use
+            external embeddings.
+          </p>
+          <p>
+            <b>GPT</b> sends eligible questions to OpenAI. AI-assisted answers
+            can be selected or drafted. This also sends up to ten question and
+            answer pairs when enabled in Settings. Charges and data retention
+            may apply.
+          </p>
+          <p>Accept once on this device. Withdraw in Settings.</p>
+        </section>
         <div>
           {accepted && (
             <button
@@ -2130,7 +2153,7 @@ function App() {
         </small>
       )}
       {settings && (
-        <section className="settings">
+        <SettingsHelp>
           <div className="groups">
             {!active && (
               <>
@@ -2181,11 +2204,11 @@ function App() {
                       onChange={changeMode}
                     />
                   </div>
-                  {typed && (
-                    <small>
-                      No audio or recording files. Type in Live after Start.
-                    </small>
+                  {typed && <small>No recording.</small>}
+                  {cfg.mode === "device" && (
+                    <small>Records all system sound and your microphone.</small>
                   )}
+                  {cfg.mode === "demo" && <small>{audioNotice}</small>}
                   {cfg.mode === "device" && (
                     <div className="line">
                       Microphone
@@ -2215,14 +2238,20 @@ function App() {
                     </div>
                   )}
                   {cfg.mode === "replay" && (
-                    <Location
-                      folder
-                      label="WAV folder"
-                      id="wav"
-                      path={cfg.replay}
-                      hint="Choose a folder containing Call.wav and Mic.wav."
-                      choose={() => choosePath("replay")}
-                    />
+                    <>
+                      <small>
+                        {audioNotice}{" "}
+                        {!cfg.replay && "Requires Call.wav and Mic.wav."}
+                      </small>
+                      <Location
+                        folder
+                        label="WAV folder"
+                        id="wav"
+                        path={cfg.replay}
+                        hint="Call.wav contains system sound. Mic.wav contains your microphone."
+                        choose={() => choosePath("replay")}
+                      />
+                    </>
                   )}
                   {!typed && (
                     <>
@@ -2237,18 +2266,20 @@ function App() {
                       <small>
                         {!cfg.root &&
                           "Home unavailable. Choose a writable folder. "}
-                        This folder may sync via iCloud or OneDrive.
+                        Recordings, tags and card IDs may sync via iCloud or
+                        OneDrive.
                       </small>
                       <details className="models">
                         <summary>
                           Find older recordings <Icon name="down" />
                         </summary>
-                        <small>
-                          Existing sessions stay in their original folder. Check
-                          MicroTrainer-recordings in your home folder or Micro
-                          Trainer / Interviews in Documents using your file
-                          manager.
-                        </small>
+                        <code>
+                          {info?.oldHome || "~/MicroTrainer-recordings"}
+                        </code>
+                        <code>
+                          {info?.legacyRoot ||
+                            "~/Documents/Micro Trainer/Interviews"}
+                        </code>
                       </details>
                     </>
                   )}
@@ -2265,18 +2296,32 @@ function App() {
                         (info?.folderSupported !== false ||
                           i.value !== "folder"),
                     )}
-                    onChange={changeProvider}
+                    onChange={(value) => {
+                      void changeProvider(value);
+                      requestAnimationFrame(() =>
+                        auth.current
+                          ?.closest(".group")
+                          ?.scrollIntoView({ block: "nearest" }),
+                      );
+                    }}
                   />
                   {direct && (
                     <>
-                      <small>
-                        OpenAI charges may apply. Send{" "}
-                        {typed || cfg.mode === "demo"
-                          ? "submitted questions"
-                          : "detected Call questions and submitted text"}{" "}
-                        only. No audio, mic transcript, history or cards. Use
-                        your own API key for this session.
-                      </small>
+                      <div className="with-help">
+                        <small>
+                          OpenAI receives{" "}
+                          {typed || cfg.mode === "demo"
+                            ? "submitted questions"
+                            : cfg.mode === "replay"
+                              ? "replayed Call questions and typed text"
+                              : "Call questions and typed text"}{" "}
+                          only. Charges may apply.
+                        </small>
+                        <Help
+                          label="Direct GPT"
+                          text="Direct GPT excludes audio, Mic transcripts, history and cards."
+                        />
+                      </div>
                       <Switch
                         label="Allow direct GPT this session"
                         on={gpt}
@@ -2292,10 +2337,15 @@ function App() {
                     <div id="interview" inert={busy}>
                       {!folder?.label ? (
                         <>
-                          <small>
-                            Index dated interview metadata locally. Only the
-                            selected Markdown opens.
-                          </small>
+                          <div className="with-help">
+                            <small>
+                              Only the selected interview is opened.
+                            </small>
+                            <Help
+                              label="Interview folder"
+                              text="Micro Trainer indexes dated metadata locally to list interviews and topics. It reads Markdown only for your selection."
+                            />
+                          </div>
                           <button
                             className="primary"
                             onClick={() => changeFolder({ action: "choose" })}
@@ -2330,8 +2380,7 @@ function App() {
                               ? cardCount(cards.length)
                               : entries.length
                                 ? "Select an interview"
-                                : "No available interviews"}{" "}
-                            · Local only
+                                : "No available interviews"}
                           </small>
                           {!entries.length && !folder.error && (
                             <small>
@@ -2339,13 +2388,19 @@ function App() {
                               .memora.json file.
                             </small>
                           )}
-                          <Switch
-                            label="Reopen on launch"
-                            on={folder.saved}
-                            change={(enabled) =>
-                              changeFolder({ action: "remember", enabled })
-                            }
-                          />
+                          <div className="with-help">
+                            <Switch
+                              label="Reopen on launch"
+                              on={folder.saved}
+                              change={(enabled) =>
+                                changeFolder({ action: "remember", enabled })
+                              }
+                            />
+                            <Help
+                              label="Reopen on launch"
+                              text="Saves folder access, path, identity and interview selection locally. Launch refreshes metadata and reloads the selection even after a source change."
+                            />
+                          </div>
                         </>
                       )}
                       {catalogNote && <small>{catalogNote}</small>}
@@ -2391,19 +2446,12 @@ function App() {
                       )}
                       {folder?.label && (
                         <small>
-                          Reopen saves the folder and selection. Disconnect
-                          keeps recordings, which may sync with tags and card
-                          IDs.
+                          Disconnect forgets the folder and keeps recordings.
                         </small>
                       )}
                     </div>
                   )}
-                  {cfg.provider === "fixture" && (
-                    <small>
-                      Live searches the built-in practice cards for answers.
-                      Browse them in All Q&amp;A.
-                    </small>
-                  )}
+
                   {cfg.provider === "import" && (
                     <>
                       <div className="card-import">
@@ -2450,10 +2498,10 @@ function App() {
                   {memora && (
                     <>
                       <small>
-                        Load sends credentials to the Memora server.{" "}
+                        Load sends credentials to Memora.{" "}
                         {cfg.provider === "connected"
-                          ? "Search sends questions and, if supported, the selected company tag to your connected server. Questions may use external embeddings."
-                          : "Browse only. Questions stay on this device."}
+                          ? "Search sends questions and may include the company tag. External embeddings may be used."
+                          : "Questions stay on this device."}
                       </small>
                       <form
                         ref={auth}
@@ -2463,28 +2511,41 @@ function App() {
                         }}
                         autoComplete="off"
                       >
-                        <input
-                          required
-                          type="url"
-                          aria-label="Memora URL"
-                          name="origin"
-                          placeholder="https://memora.example"
-                        />
-                        <input
-                          required
-                          aria-label="Viewer password"
-                          name="password"
-                          type="password"
-                          placeholder="Viewer password"
-                        />
-                        {cfg.provider === "connected" && (
+                        <div className="credential">
+                          <span>Server URL</span>
                           <input
                             required
-                            aria-label="Search bearer"
-                            name="token"
-                            type="password"
-                            placeholder="Search bearer"
+                            type="url"
+                            aria-label="Memora URL"
+                            name="origin"
+                            placeholder="https://memora.example"
                           />
+                        </div>
+                        <div className="credential">
+                          <span>Viewer password</span>
+                          <input
+                            required
+                            aria-label="Viewer password"
+                            name="password"
+                            type="password"
+                            placeholder="Password"
+                          />
+                        </div>
+                        {cfg.provider === "connected" && (
+                          <div className="credential">
+                            <span>Search bearer</span>
+                            <input
+                              required
+                              aria-label="Search bearer"
+                              name="token"
+                              type="password"
+                              placeholder="Token"
+                            />
+                            <Help
+                              label="Search bearer"
+                              text="The bearer authorizes question searches separately from the password used to load cards."
+                            />
+                          </div>
                         )}
                         <button disabled={busy}>Load library</button>
                       </form>
@@ -2501,17 +2562,15 @@ function App() {
                   <Section
                     {...groupProps}
                     name="suggestions"
-                    status={[
-                      showSelection && selectionStatus,
-                      localSpeech &&
-                        (manualInput
+                    status={
+                      showSelection && (preferLuna || !localSpeech)
+                        ? selectionStatus
+                        : manualInput
                           ? "Manual entry"
                           : canSuggest
                             ? "Automatic"
-                            : "After speech"),
-                    ]
-                      .filter(Boolean)
-                      .join("\n")}
+                            : "After speech"
+                    }
                   >
                     {showSelection && open === "suggestions" && (
                       <Selection
@@ -2521,7 +2580,7 @@ function App() {
                         retry={retryKeychain}
                         preferred={preferLuna}
                         busy={busy}
-                        status={selectionStatus}
+                        blocker={blocker}
                         choose={chooseSelection}
                         update={updateKey}
                       />
@@ -2532,25 +2591,21 @@ function App() {
                         () => choosePath("earlyPack"),
                         preferLuna,
                       )}
-                    {showSelection && preferLuna && (
-                      <p className="scope">
-                        OpenAI receives each typed or final Call question and up
-                        to 10 Q&A pairs from this topic to select or draft an
-                        answer with sources. Charges apply. OpenAI may retain
-                        data. Answers may be wrong.
-                      </p>
-                    )}
+
                     {showSelection &&
                       !preferLuna &&
                       (typed || (localSpeech && manualInput)) && (
                         <small>
-                          Local typing works without a search model. AI-assisted
-                          matching needs it even for typed questions.
+                          Local typing works without a search model.
                         </small>
                       )}
                     {localSpeech && !manualInput && info?.earlyAvailable && (
                       <div className="line">
                         Local timing
+                        <Help
+                          label="Local timing"
+                          text="Automatic can suggest local answers during English speech. After speech waits for completed questions. AI-assisted matching always waits for the final question."
+                        />
                         <Picker
                           label="Answer timing"
                           icon="audio"
@@ -2564,17 +2619,15 @@ function App() {
                         />
                       </div>
                     )}
-                    {localSpeech && (
-                      <small role="status">
-                        {manualInput
-                          ? "Type questions while recording. "
-                          : timingSummary + " "}
-                        {timingReason ||
-                          (eligible && !suggestions.path
-                            ? "Suggestions during speech require local card search."
-                            : "")}
-                      </small>
-                    )}
+                    {localSpeech &&
+                      (timingReason ||
+                        (eligible && !suggestions.path && !preferLuna)) && (
+                        <small role="status">
+                          {manualInput && "Type questions while recording. "}
+                          {timingReason ||
+                            "Suggestions during speech require local card search."}
+                        </small>
+                      )}
                   </Section>
                 )}
                 {!direct && !localFolder && (
@@ -2583,51 +2636,59 @@ function App() {
                     name="assistance"
                     status={assistanceSummary}
                   >
-                    <Switch
-                      label="Translate answers"
-                      on={translation}
-                      change={(on) => {
-                        translate(on);
-                        set({ ...cfg, translator: "" });
-                      }}
-                    />
+                    <details className="models">
+                      <summary>
+                        Local Ollama · Disable cloud access <Icon name="down" />
+                      </summary>
+                      <small>Run Ollama offline with an installed model.</small>
+                      <code>OLLAMA_NO_CLOUD=1 ollama serve</code>
+                      <code>qwen2.5:1.5b</code>
+                    </details>
+                    <div className="with-help">
+                      <Switch
+                        label="Translate answers"
+                        on={translation}
+                        change={(on) => {
+                          translate(on);
+                          set({ ...cfg, translator: "" });
+                        }}
+                      />
+                      <Help
+                        label="Translation"
+                        text="Local Ollama translates Russian questions into English for search and English answers into Russian."
+                      />
+                    </div>
                     {translation && (
-                      <>
-                        <small>
-                          Local Ollama translates Russian questions and English
-                          answers. Set OLLAMA_NO_CLOUD=1.
-                        </small>
-                        <input
-                          aria-label="Local translation model"
-                          placeholder="Ollama model, e.g. qwen2.5:1.5b"
-                          value={cfg.translator}
-                          onChange={(e) =>
-                            set({ ...cfg, translator: e.target.value.trim() })
-                          }
-                        />
-                      </>
+                      <input
+                        aria-label="Local translation model"
+                        placeholder="Translation model"
+                        value={cfg.translator}
+                        onChange={(e) =>
+                          set({ ...cfg, translator: e.target.value.trim() })
+                        }
+                      />
                     )}
-                    <Switch
-                      label="Generate answer styles"
-                      on={styleEnabled}
-                      change={(on) => {
-                        enableStyle(on);
-                        setStyleModel("");
-                      }}
-                    />
+                    <div className="with-help">
+                      <Switch
+                        label="Generate answer styles"
+                        on={styleEnabled}
+                        change={(on) => {
+                          enableStyle(on);
+                          setStyleModel("");
+                        }}
+                      />
+                      <Help
+                        label="Answer styles"
+                        text="On request, local Ollama rewrites the selected answer as Simple, Senior and Example."
+                      />
+                    </div>
                     {styleEnabled && (
-                      <>
-                        <small>
-                          Generate styles sends the selected answer to local
-                          Ollama on request. Set OLLAMA_NO_CLOUD=1.
-                        </small>
-                        <input
-                          aria-label="Local answer style model"
-                          placeholder="Ollama model"
-                          value={styleModel}
-                          onChange={(e) => setStyleModel(e.target.value.trim())}
-                        />
-                      </>
+                      <input
+                        aria-label="Local answer style model"
+                        placeholder="Answer style model"
+                        value={styleModel}
+                        onChange={(e) => setStyleModel(e.target.value.trim())}
+                      />
                     )}
                     {searchable && (
                       <>
@@ -2640,9 +2701,8 @@ function App() {
                           }}
                         />
                         <small>
-                          Send unmatched Call and typed questions to OpenAI,
-                          including WAV replay. Charges may apply. No audio or
-                          history is sent.
+                          OpenAI receives unmatched Call and typed questions,
+                          including WAV replay. Charges may apply.
                         </small>
                         {keyField}
                       </>
@@ -2700,7 +2760,7 @@ function App() {
             <Shortcuts />
             {!active && termsLink}
           </div>
-        </section>
+        </SettingsHelp>
       )}
       <div className="workspace" inert={busy} hidden={settings}>
         <nav aria-label="Interview views">

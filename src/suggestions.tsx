@@ -171,7 +171,11 @@ export function useSuggestions(restore: boolean) {
           <summary>
             Local card search
             <span
-              className={!checking && !installed && !manual ? "needed" : ""}
+              className={
+                !checking && !installed && !manual && (assisted || damaged)
+                  ? "needed"
+                  : ""
+              }
             >
               {checking
                 ? "Checking…"
@@ -182,7 +186,7 @@ export function useSuggestions(restore: boolean) {
                     : damaged
                       ? "Check files"
                       : assisted
-                        ? "Set up search"
+                        ? "Required"
                         : "Optional"}
             </span>
             <Icon name="down" />
@@ -193,20 +197,19 @@ export function useSuggestions(restore: boolean) {
             {(installed || manual) && (
               <small>
                 {manual
-                  ? "Temporary folder · Checked at Start"
-                  : "Downloaded · Checked again at Start"}
+                  ? "Until quit · Files checked at Start"
+                  : "Files checked again at Start"}
               </small>
             )}
             {!checking && !manual && (!installed || message) && (
               <>
                 <small>
                   {assisted
-                    ? "Finds relevant cards for OpenAI on this device, even for typed questions."
+                    ? "Finds relevant cards, even for typed questions."
                     : "Finds cards during speech on this device."}
                 </small>
                 <small>
-                  215.4 MB · Model from Hugging Face and runtime from npm. Start
-                  verifies hashes before running it locally.
+                  215.4 MB · Model from Hugging Face · Runtime from npm
                 </small>
                 <button
                   className="primary"
@@ -235,8 +238,8 @@ export function useSuggestions(restore: boolean) {
               </summary>
               <div className="pack-options">
                 <small>
-                  Use a trusted folder until quit. Include ort.dylib, the
-                  multilingual E5 model and tokenizer. Start checks all three.
+                  Use a trusted folder until quit. Start checks the ONNX runtime
+                  (ort.dylib), multilingual E5 model and tokenizer.
                 </small>
                 <OpenModels />
                 {manual && <small>{manual}</small>}

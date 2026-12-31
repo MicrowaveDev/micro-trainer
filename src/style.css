@@ -917,11 +917,12 @@ input::placeholder {
     margin: 5px 0 0;
   }
   .terms {
-    gap: 10px;
-    padding: 15px;
+    gap: 8px;
+    padding: 12px;
   }
   .terms p {
     font-size: 13px;
+    line-height: 1.32;
   }
   .intro {
     gap: 6px;
@@ -1160,4 +1161,17 @@ dialog .connect {
 .draft aside strong {
   display: block;
   margin-block: 6px;
+}
+.terms-copy {
+  display: grid;
+  gap: 7px;
+  overflow: auto;
+}
+.terms > div,
+.terms h2 {
+  flex: none;
+}
+
+.terms-copy:focus-visible {
+  outline-offset: 2px;
 }

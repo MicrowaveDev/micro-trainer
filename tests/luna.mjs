@@ -90,14 +90,25 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await page.getByTestId("mode-local").waitFor();
   await page.locator("#suggestions button[aria-pressed=true]:focus").waitFor();
   assert.equal(await page.getByTestId("section-selection").count(), 0);
-  assert.match(await page.locator("#suggestions").innerText(), earlyLocal);
   assert.match(
-    await page.locator("#suggestions").innerText(),
-    /select or draft an answer with sources/,
+    await page.locator("#suggestions .scope").innerText(),
+    /OpenAI receives typed and final Call questions plus up to 10 Q&A pairs.*Charges apply.*retain data.*wrong/,
   );
+  await button("AI-assisted answers details").focus();
+  assert.match(
+    await page.getByRole("tooltip").innerText(),
+    /select a prepared answer or draft/,
+  );
+  await page.keyboard.press("Escape");
+  await button("Local timing details").focus();
+  assert.match(
+    await page.getByRole("tooltip").innerText(),
+    /AI-assisted matching always waits/,
+  );
+  await page.keyboard.press("Escape");
   await shot("luna-settings");
   await section.click();
-  assert.match(await section.innerText(), /Local \+ AI-assisted\s+Automatic/);
+  assert.match(await section.innerText(), /Local \+ AI-assisted/);
   assert(
     await section.evaluate(
       (el) =>
@@ -144,7 +155,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await advanced.click();
   await page.evaluate(() => (window.cancelKey = true));
   await choose.click();
-  await pane.getByText("Runtime key configured").waitFor();
+  await pane.getByText("Runtime key").waitFor();
   await page.evaluate(() => {
     window.cancelKey = false;
     window.invalidKey = true;
@@ -155,7 +166,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
     .waitFor();
   await page.evaluate(() => (window.invalidKey = false));
   await choose.click();
-  await pane.getByText("Key file saved").waitFor();
+  await pane.getByText("Saved file").waitFor();
   await shot("luna-key");
   await done();
   await configured.waitFor();
@@ -187,6 +198,13 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await shot("luna-both");
   await mode.click();
   await focused(field);
+  assert(
+    await pane.evaluate(
+      (el) =>
+        el.querySelector(".scope").getBoundingClientRect().bottom <
+        el.querySelector("#luna-input").getBoundingClientRect().top,
+    ),
+  );
   await shot("luna-key-focus");
   await done();
   await focused(mode);
@@ -233,7 +251,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await pane.getByRole("alert").waitFor();
   await field.fill("   " + dummy + " ");
   await field.press("Enter");
-  await pane.getByText("Key saved in Keychain").waitFor();
+  await pane.getByText("Keychain", { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.starts.length), 0);
   await shot("luna-no-pack");
   await done();
@@ -244,6 +262,20 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await pane.getByText("Download & enable").waitFor();
   assert(!(await replace.isVisible()));
   assert.match(await pane.innerText(), /even for typed questions/);
+  assert.equal(await pane.getByText("Required", { exact: true }).count(), 1);
+  assert(
+    await pane.evaluate((el) => {
+      const scope = el.querySelector(".scope").getBoundingClientRect();
+      const download = el
+        .querySelector("#suggestion-setup .primary")
+        .getBoundingClientRect();
+      return (
+        scope.top >= el.closest(".settings").getBoundingClientRect().top &&
+        scope.bottom < download.top &&
+        download.bottom <= innerHeight
+      );
+    }),
+  );
   await shot("luna-e5");
   await keyRow.press("Enter");
   await replace.waitFor();
@@ -301,7 +333,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await offline.click();
   assert(!(await page.evaluate(() => window.check)));
   await assisted.click();
-  await pane.getByText("Key saved in Keychain").waitFor();
+  await pane.getByText("Keychain", { exact: true }).waitFor();
   await done();
   await configured.waitFor();
   assert.equal(await page.evaluate(() => window.check), 1);
@@ -388,7 +420,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await done();
   await configured.waitFor();
   await configured.click();
-  await pane.getByText("Key saved in Keychain").waitFor();
+  await pane.getByText("Keychain", { exact: true }).waitFor();
   await page.evaluate(() => {
     sessionStorage.locked = "1";
   });
@@ -427,7 +459,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await offline.click();
   assert.equal(await plain.getAttribute("aria-pressed"), "true");
   await assisted.click();
-  await pane.getByText("Key saved in Keychain").waitFor();
+  await pane.getByText("Keychain", { exact: true }).waitFor();
   await done();
   for (let i = 0; i < 2; i++) {
     await configured.waitFor();

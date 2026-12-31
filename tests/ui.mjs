@@ -1,3 +1,4 @@
+import { checkSettings } from "./settings.mjs";
 import { chromium } from "playwright";
 import { preview } from "vite";
 import assert from "node:assert/strict";
@@ -709,7 +710,10 @@ try {
   await choose("Theme", "Dark");
   await button("Increase font").click();
   await expand("library");
-  await page.getByText(/built-in practice cards/).waitFor();
+  await page
+    .locator("#library")
+    .getByText(/52 cards/)
+    .waitFor();
   await shot("sample-library");
   await choose("Library source", "Record only");
   await button("Done").click();
@@ -1492,6 +1496,7 @@ try {
     await review.click();
     await matrix("terms");
     await button("Withdraw acceptance").click();
+    await review.and(page.locator(":focus")).waitFor();
     assert.equal(
       await page.evaluate(() => localStorage.termsVersion),
       undefined,
@@ -1580,7 +1585,7 @@ try {
   await matrix("retry");
   await button("Retry download").click();
   await page.evaluate(() => window.complete());
-  await page.getByText("Installed · Ready offline").waitFor();
+  await page.getByText("Ready offline").waitFor();
   await page.reload();
   await button("Start session").waitFor();
   await matrix("prepared");
@@ -1603,6 +1608,7 @@ try {
   assert(
     !(await page.evaluate(() => window.commands.includes("install_speech"))),
   );
+  await checkSettings({ page, button, expand, shot, fits, accept });
   // Typed practice uses only synthetic IPC, including the interruption.
   const reader = page.locator(".reading");
   const readOffset = () => reader.evaluate((el) => el.scrollTop);
@@ -1622,6 +1628,13 @@ try {
         );
         await page.reload();
         await accept();
+        if (font === 32) {
+          await button("Settings").click();
+          await expand("appearance");
+          assert.match(await page.locator("#appearance").innerText(), /32 px/);
+          await shot(prefix + "-settings");
+          await button("Done").click();
+        }
         await page.getByTestId("try").click();
         await page.getByText("Text only · No recording").waitFor();
         await page.locator(".ask button:enabled").waitFor();
@@ -2104,7 +2117,7 @@ try {
   await expand("suggestions");
   await page
     .locator("#suggestions")
-    .getByText(/AI assistance uses completed/)
+    .getByText(/Answer tools use completed/)
     .waitFor();
   await choose("Answer timing", "After speech");
   await button("Clear pack").waitFor();
@@ -2522,7 +2535,7 @@ try {
   await button("Remove suggestion files").waitFor();
   await setupPack.getByText("/mock/new").waitFor();
   await button("Clear pack").click();
-  await setupPack.getByText(/Downloaded · Checked/).waitFor();
+  await setupPack.getByText(/Files checked again at Start/).waitFor();
   assert(
     !(await page.evaluate(() =>
       window.commands.includes("install_suggestions"),
