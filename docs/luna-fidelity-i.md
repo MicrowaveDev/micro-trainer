@@ -12,4 +12,8 @@ Base 34da60a. [H2](https://github.com/MicrowaveDev/micro-trainer/pull/134) produ
 
 ## Added text
 
-> When drafting, keep each action with the actor and tool named in its cited answer. A capability does not establish that I used it. Do not transfer a feature between tools or turn a request into an action I performed. Omit unsupported extra details. If a required part still lacks support, abstain.
+> When drafting, keep each action with the actor and tool named in its cited answer. Use neutral wording for capabilities or actions not explicitly attributed to me, even when writing in first person. A capability does not establish that I used it. Do not transfer a feature between tools or turn a request into an action I performed. Omit unsupported extra details. If a required part still lacks support, abstain.
+
+## Scope review · #135
+
+Primary measure is questions with unsupported claims out of 30. Also examine paired drafts. Separate incomplete cards from missing draft facts. Allow neutral attribution in the added paragraph because H2 asks for first-person sentences. Check returned model identities and all non-instruction request fields. Reuse stage D.
