@@ -1122,3 +1122,40 @@ dialog .preparation {
 dialog .connect {
   color: var(--accent);
 }
+.readiness .selection-mode {
+  color: var(--accent);
+  font-size: 14px;
+  min-height: 30px;
+  margin-top: 5px;
+}
+#selection .answer-sources {
+  margin: 0;
+}
+#selection small {
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.answer-sources {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin: 2px 0 8px;
+}
+.answer-sources button {
+  padding: 4px 10px;
+  min-height: 30px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.answer-sources button[aria-pressed="true"],
+.answer-sources button[aria-selected="true"] {
+  background: var(--soft);
+  color: var(--accent);
+  font-weight: 650;
+}
+.answer-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
