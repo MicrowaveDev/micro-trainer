@@ -19,3 +19,36 @@ H1 already requires coverage. Test reinforcement and order of checking. Reuse A�
 ## Preflight · #133
 
 Source titles can scope a report to its named project. Its answer must supply the actual fact. Preserve the audited content baseline and also score a conservative sensitivity analysis treating three fresh composites and one diagnostic with generic evidence lacking explicit project scope as insufficient. Require any improvement to survive that check. No edits to prompts or questions after audit.
+
+## Results · #133
+
+**Stopped at the prespecified technical gate after 18 diagnostic calls.** No fresh requests were sent and no winner can be selected. Keep runtime behavior unchanged.
+
+### Preparation and checks
+
+An independent writer froze 30 synthetic questions and 45 facts before E5 ranking. No normalized exact match among 120 titles and 90 previous questions. Topics and targets recur. All ten control targets and all required facts were available by source ID. The Astra Medium session reviewed the 120 answers without ranks, added one alternate source, removed one insufficient source and checked the seven negatives across both sets. Content availability alone does not establish project identity. All 30 reference Typed B bodies reproduced byte-for-byte. The operator froze 108 requests with matched inputs. Each arm ran first twice in the pilot.
+
+Offline checks passed for 28 Python tests, four synthetic captures and five Rust fixtures. Stage E reconciled 18 distinct completed responses without retries. Stage C verified all 18 checksums and outcomes with the desktop reader. Seventeen passed strict V1. H2 on G14 returned an abstention with choice 10 and no claims. The flat schema allowed both field values individually. Python and Rust correctly rejected their combination. [Stage C](luna-replay-c.md) recorded this failure pattern before H. Do not recover it as a card or count it as a valid refusal.
+
+### Blind diagnostic comparison
+
+The independent session graded randomized labels per question. Grades were hashed before decoding. Stage D included the invalid result as unready. These six selected cases cannot estimate interview accuracy.
+
+| Diagnostic metric | H1 | H2 | H3 |
+| --- | ---: | ---: | ---: |
+| Ready on sufficient contexts | 2/5 | 2/5 | 2/5 |
+| Credited facts | 4/7 | 4/7 | 4/7 |
+| Cards / drafts / invalid | 3 / 3 / 0 | 2 / 3 / 1 | 3 / 3 / 0 |
+| Wrong IDs / judged incomplete cards | 3 / 3 | 2 / 2 | 3 / 3 |
+| Unsupported ownership flags | 1 | 1 | 1 |
+| Necessary refusals achieved | 0/1 | 0/1 | 0/1 |
+| Median / nearest-rank p95 ms | 1235.5 / 1632 | 1002.5 / 2650 | 932 / 1370 |
+| Estimated USD | 0.00052352 | 0.00178480 | 0.00158780 |
+
+Both comparisons gave zero gains, zero losses and five ties. No false declines, ineligible cards or cards with partial fact credit. All eight selected cards missed the minimum. H2 replaced one wrong choice with a technical failure. All arms missed the timing distinction on G06, drafted successfully on G13 and G23, and failed on G14 and G15. G17 cited a related prototype without establishing the requested project and personal authorship from that citation. Under stricter project binding G23 becomes insufficient, leaving 1/4 ready and 0/2 necessary refusals in every arm.
+
+Estimated total USD 0.00389612 using [Luna rates](https://developers.openai.com/api/docs/models/gpt-6-luna) and reported usage. The authorization is closed. Six observations per arm and variable caching preclude latency or cost rankings. No audio, Live test or production change.
+
+### Decision
+
+Retain the 30 unseen questions for a future authorized comparison. First exercise contradictory outputs offline against existing fixtures. Separate transport or capture failures from isolated invalid answers in the next protocol. Count invalid answers as failures and predefine a repeated-error stopping threshold before collecting any new responses. Preserve strict rejection. The pilot offers no evidence of improved card coverage.
