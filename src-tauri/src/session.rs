@@ -50,7 +50,7 @@ pub struct Options {
     selector: Option<Arc<crate::luna::Selector>>,
     #[cfg(early_live)]
     #[serde(skip)]
-    key_file: Option<PathBuf>,
+    key_source: crate::key_file::Source,
     #[cfg(all(test, early_live))]
     #[serde(skip)]
     paid: bool,
@@ -98,7 +98,7 @@ pub fn fixture() -> Library {
 #[derive(Default)]
 pub struct Hub {
     #[cfg(early_live)]
-    pub key_file: Option<PathBuf>,
+    pub key_source: crate::key_file::Source,
     pub folder: crate::connection::Connection,
     pub imported: Option<Library>,
     pub import_id: String,
@@ -295,7 +295,7 @@ impl Hub {
         #[cfg(early_live)]
         let opts = {
             let mut opts = opts;
-            opts.key_file = self.key_file.clone();
+            opts.key_source = self.key_source.clone();
             if let Some(previous) = &self.active {
                 opts.runtime = previous.runtime.clone()
             }
@@ -499,7 +499,7 @@ impl Job {
                 self.stop.clone(),
                 self.tx.clone(),
                 dry,
-                self.opts.key_file.clone(),
+                self.opts.key_source.clone(),
             )));
         }
         if self.opts.mode == "typed" {

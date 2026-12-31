@@ -52,9 +52,9 @@ fn init(app: tauri::AppHandle, store: State<Store>) -> Value {
         return probe.0.clone();
     }
     #[cfg(early_live)]
-    let (luna_available, luna_remembered) = key_file::initial(&app, &store);
+    let luna_key = key_file::initial(&app, &store);
     #[cfg(not(early_live))]
-    let (luna_available, luna_remembered) = (false, false);
+    let luna_key = Value::Null;
     let folder = connection::location(&app)
         .and_then(|file| store.lock().unwrap().restore_folder(&file))
         .unwrap_or_else(
@@ -71,7 +71,7 @@ fn init(app: tauri::AppHandle, store: State<Store>) -> Value {
         "cards":*fixture().cards,
         "speech":cfg!(feature="whisper-cpu"),
         "earlyAvailable":cfg!(early_live),
-        "lunaAvailable":luna_available,"lunaRemembered":luna_remembered,
+        "lunaKey":luna_key,
         "demo":demo_requested(std::env::args_os())
     })
 }
@@ -355,6 +355,8 @@ fn main() {
             connection::interview_folder,
             #[cfg(early_live)]
             key_file::luna_file,
+            #[cfg(early_live)]
+            key_file::luna_key,
             speech_files,
             install_speech,
             #[cfg(early_live)]
