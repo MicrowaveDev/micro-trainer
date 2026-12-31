@@ -1136,3 +1136,28 @@ dialog .connect {
   overflow-wrap: anywhere;
   font-size: 14px;
 }
+
+.draft > div + div {
+  margin-top: 10px;
+}
+.draft button {
+  color: var(--accent);
+  font-weight: 650;
+}
+.draft .citation {
+  display: inline-flex;
+  min-width: 32px;
+  padding: 2px 5px;
+  margin-left: 4px;
+  background: var(--soft);
+  vertical-align: baseline;
+}
+.draft aside {
+  margin-block: 8px;
+  border-left: 3px solid var(--accent);
+  padding-inline: 10px;
+}
+.draft aside strong {
+  display: block;
+  margin-block: 6px;
+}

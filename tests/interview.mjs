@@ -269,8 +269,11 @@ try {
                 }
                 case "snapshot":
                   if (window.preparing) return null;
+                  window.lastSnapshot = window.frame.sequence;
                   return structuredClone(window.frame);
                 case "control":
+                  if (["shown", "generatedShown"].includes(args.action))
+                    (window.paints ??= []).push(args);
                   if (args.action === "ask") window.asked = args.data;
                   if (args.action === "stop") {
                     window.frame.status = "Idle";

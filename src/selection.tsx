@@ -115,7 +115,9 @@ export function Selection({
         <>
           <p>
             OpenAI receives each typed or final Call question and up to 10 Q&A
-            pairs from this topic. Charges apply. OpenAI may retain data.
+            pairs from this topic to select a prepared answer or draft one with
+            sources. Answers may be wrong. Charges apply. OpenAI may retain
+            data.
           </p>
           {source !== "none" && (
             <div
