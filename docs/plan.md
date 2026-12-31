@@ -2,6 +2,8 @@
 
 [Unified Suggestions and grounded drafts · #80](suggestions-rag.md) covers the shared matching and timing controls, the topic menu shortcut and the [private pilot results](suggestions-rag.md#r--observed-results). Runtime generation remains outside this change.
 
+[Local + AI-assisted readiness · #90](assisted-readiness.md) explains setup blockers on the start screen and links to the relevant control. See the [follow-up UX review](assisted-readiness.md#follow-up-ux-review-proposal-only).
+
 [AI-assisted answers in Live · #88](ai-assisted-v1.md#integration-results) brings prepared answers, cited drafts and abstention to the existing AI-assisted mode in one request.
 
 [Final answer retrieval with paraphrases and abstention](retrieval-ad.md) · #66 · [Results and follow-up](retrieval-ad.md#results). E5 ranked 94/99 targets in its raw top three, but accepted 17/33 unsupported near-neighbors. Keep production unchanged.

@@ -23,3 +23,18 @@ The managed suggestions directory was empty. The experiment used an independent 
 Preserve checkingLuna and lunaEnabled. Explicit Local wins, including late replies. Missing E5 with a pending key can offer E5 setup and allow Local Start. With a restored pack and pending key, keep Start paused. An unknown prerequisite is not missing. Distinguish damaged managed files from absence and avoid promising a manual pack has passed validation. Keep incompatible and stale library states ahead of setup prompts.
 
 For E5 expand setup and focus the summary. Focus the input for a missing key or Retry for an inaccessible key without invoking it. With both missing, explain both and start with the key. Restore focus on Done. Test the narrow Settings summary including timing.
+
+## Follow-up UX review (proposal only)
+
+The shortcut fixes status and focus. At 360×460 the expanded E5 destination can still scroll the Suggestions heading and mode out of view. Working key actions and timing explanations precede the requested setup. The timing hint can suggest that choosing After speech removes the need for E5. AI-assisted uses it to find candidate cards even for typed questions.
+
+- Keep one Suggestions section. Show the mode, the reason and the next action together. For example, “AI-assisted needs E5 to find relevant cards. Local still works.”
+- Group OpenAI key and Card search (E5) as adjacent rows. Expand the relevant one. Keep Replace and Remove inside key management. Give Retry priority for access failures.
+- In the E5 row show download size, source details and a trusted-folder alternative clearly marked Until quit. Keep the question, up to ten pairs, cost, retention and accuracy disclosure visible before use.
+- Put Local timing below both. Explain that AI-assisted waits for the final question. Verify that navigation retains context, keyboard focus and the primary setup action at both sizes. This layout requires separate implementation and review.
+
+## Verification
+
+A separate browser harness used a synthetic saved interview and mock Keychain. On the base build the missing-pack shortcut showed Local and focused the mode with E5 collapsed in both themes at 360×460 and 440×540. On the implementation it showed Local · Set up E5, expanded the summary and returned focus on Done. Restoring a simulated pack then showed Local + AI-assisted. With a locked key, damaged pack or both, the shortcut focused Retry or the pack summary without retrying, starting a session or initiating a download.
+
+The frontend build and offline mock IPC suites passed. No native WebView, external service, microphone, real credential or paid-call testing. No installation or changes to local E5 state.
