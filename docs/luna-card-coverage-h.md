@@ -52,3 +52,9 @@ Estimated total USD 0.00389612 using [Luna rates](https://developers.openai.com/
 ### Decision
 
 Retain the 30 unseen questions for a future authorized comparison. First exercise contradictory outputs offline against existing fixtures. Separate transport or capture failures from isolated invalid answers in the next protocol. Count invalid answers as failures and predefine a repeated-error stopping threshold before collecting any new responses. Preserve strict rejection. The pilot offers no evidence of improved card coverage.
+
+## Fresh comparison amendment · #133
+
+Resume from 5b8b592 with separate authorization for 90 serial calls up to USD 0.09. Reuse only Q01–30 from the original frozen manifest, in the same order. No reranking, new references, prompt edits, retries or diagnostic calls. Keep the pilot separate. The coordinator owns dispatch, replay and reporting. A new Astra Medium session owns offline checks and blind grading of all fresh triples.
+
+A completed response with contradictory or invalid output counts as an unready technical result. Continue after an isolated invalid result. Stop for three consecutive invalid results in the same arm. Stop immediately for uncertain delivery, capture or usage failure, or insufficient budget. Keep the original promotion bar including zero invalid responses. Verify the rule on synthetic sequences before sending. Recheck paired readiness with Q19, Q20 and Q24 treated as insufficient.
