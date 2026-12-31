@@ -14,6 +14,18 @@ cargo test --locked --offline --manifest-path src-tauri/Cargo.toml
 - **Retrieval** — Measure coverage and rank against frozen relevant sources in the [offline study](../experiments/grounded-drafts/README.md). Its pool differs from desktop search. The [dry typed batch](../README.md#offline-typed-comparison) checks desktop wiring with a fixed first choice.
 - **Prompt or model** — Follow the [paired study](luna-prompt-pair.md). Freeze questions, ordered evidence, acceptable answers, unsupported controls and scoring rules before viewing outputs. Only fresh, separately authorized runs can test changed instructions. The operator masks and shuffles variants. An independent reviewer checks completeness and support for each claim before unmasking.
 
+## Private response replay
+
+For [stage C](luna-replay-c.md), set `MT_REPLAY_DIR` to the authorized private directory containing the local preparation script. Run both steps together so failed verification stops the replay.
+
+```sh
+export PATH="$HOME/.cargo/bin:$PATH" CARGO_PROFILE_TEST_DEBUG=0
+python3 -I "${MT_REPLAY_DIR:?}/prepare.py" &&
+MT_LUNA_REPLAY="$MT_REPLAY_DIR/manifest.json" cargo test --locked --offline --manifest-path src-tauri/Cargo.toml luna::contract::replay::historical_responses -- --ignored --exact --nocapture
+```
+
+Preparation checks frozen request hashes, ordered source ID lists, unique settlements and response checksums. The private JSON contains six arrays of 30 rows in study order (E, A/B, A/B, C). Each row supplies the original file path, settlement SHA-256 as 32 bytes, candidate count, archived strict flag and expected outcome. Rust rechecks the bytes before decoding and compares decisions, choices and ordered citations per claim. Report the reader rule separately from archived strictness. Acceptance alone establishes neither exact desktop replay nor factual support.
+
 ## Report
 
 Give revisions, check or study, evidence type and case counts. Include expected and observed effects for synthetic failures. For comparisons report paired gains and losses, false declines, justified declines, unsupported answers, technical failures and missing evidence separately. State what remains unverified. Keep private questions, sources, captures, mappings and individual scores outside Git. Share only aggregates for private studies.
