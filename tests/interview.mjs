@@ -605,7 +605,7 @@ try {
       assert.equal(await page.getByText(a, { exact: true }).count(), 0);
       assert.match(await tag.innerText(), /Example/);
       assert(await toggle.isDisabled());
-      const notice = page.locator(".readiness .disclosure");
+      const notice = button("Live suggestions details");
       await notice.waitFor();
       for (const control of [
         notice,
@@ -677,7 +677,12 @@ try {
       await page.getByLabel("Use previous cards once").check();
       await done();
       await page.getByText("Previous cards", { exact: true }).waitFor();
-      assert.equal(await notice.count(), 0);
+      await notice.focus();
+      assert.doesNotMatch(
+        await page.getByRole("tooltip").innerText(),
+        /OpenAI/,
+      );
+      await page.keyboard.press("Escape");
       await toggle.click();
       await button("Stop").waitFor();
       assert(

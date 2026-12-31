@@ -74,7 +74,9 @@ export function SettingsHelp({ children }: { children: React.ReactNode }) {
 }
 
 export function Help({ label, text }: { label: string; text: string }) {
-  const { active, set } = React.useContext(HelpContext)!;
+  const group = React.useContext(HelpContext);
+  const [single, setSingle] = useState<Tip>();
+  const { active, set } = group ?? { active: single, set: setSingle };
   const id = useId();
   const shown = active?.id === id;
   const trigger = useRef<HTMLButtonElement>(null);
@@ -89,7 +91,9 @@ export function Help({ label, text }: { label: string; text: string }) {
     const tip = bubble.current!;
     function position() {
       const rect = button.getBoundingClientRect();
-      const bounds = button.closest(".settings")!.getBoundingClientRect();
+      const bounds = button
+        .closest(".settings, .setup")!
+        .getBoundingClientRect();
       if (
         !rect.height ||
         rect.bottom <= bounds.top ||
@@ -158,7 +162,22 @@ export function Help({ label, text }: { label: string; text: string }) {
           else set({ id, pinned: true });
         }}
       >
-        ?
+        {group ? (
+          "?"
+        ) : (
+          <svg
+            aria-hidden="true"
+            width="15"
+            height="15"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+          >
+            <circle cx="10" cy="10" r="8" />
+            <path d="M10 9v5M10 5.5v1.8" />
+          </svg>
+        )}
       </button>
       {shown &&
         createPortal(

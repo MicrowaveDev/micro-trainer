@@ -75,18 +75,28 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
     /during English|after speech|select or draft/,
   );
   const disclosure = page.locator(".readiness .disclosure");
-  assert.match(
-    await disclosure.innerText(),
-    /OpenAI receives the question and up to 10 Q&A pairs.*may retain data.*Charges apply.*wrong/,
-  );
-  assert(
-    await disclosure.evaluate(
-      (el) =>
-        el.getBoundingClientRect().bottom <=
-        el.closest(".intro").getBoundingClientRect().bottom,
-    ),
-  );
+  assert.equal(await disclosure.count(), 0);
+  const guide = button("Live suggestions details");
+  await guide.waitFor();
   await shot("luna-ready");
+  const hint = page.getByRole("tooltip");
+  await guide.hover();
+  await hint.waitFor();
+  assert.match(
+    await hint.innerText(),
+    /OpenAI receives.*10 Q&A pairs.*Charges apply.*retain data.*mistakes/,
+  );
+  await guide.click();
+  await page.mouse.move(0, 0);
+  await shot("live-info");
+  assert(await hint.isVisible());
+  await page.keyboard.press("Escape");
+  assert.equal(await hint.count(), 0);
+  await guide.press("Shift+Tab");
+  await guide.focus();
+  await hint.waitFor();
+  await page.keyboard.press("Tab");
+  assert.equal(await hint.count(), 0);
   await configured.click();
   await page.getByTestId("mode-local").waitFor();
   await page.locator("#suggestions button[aria-pressed=true]:focus").waitFor();

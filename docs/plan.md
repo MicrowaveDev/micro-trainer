@@ -1,5 +1,7 @@
 # Micro Trainer development plan
 
+[Live recording help · #98](ui.md#interview-window) moves the recurring AI explanation into inline help on the recording screen. Settings and Terms retain the scope and charges. Verify hover, focus, pinning and dismissal with synthetic IPC. Native WebView and device permissions remain manual checks.
+
 [Compact Live · #96](live-copy.md#results--96) covers readiness, waiting and recording outcomes.
 
 [Settings copy and contextual help · #94](settings-help.md#results) covers compact controls, accessible help, disclosures and verification.
