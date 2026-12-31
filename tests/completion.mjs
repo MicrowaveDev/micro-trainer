@@ -92,7 +92,7 @@ try {
         ]);
         if (outcome.repair) {
           await page.getByText(/Restoring on this device/).waitFor();
-          assert.equal(await button("New session").count(), 0);
+          assert.equal(await button("Back to home").count(), 0);
           if (i === 2) {
             await shot("repairing");
             await page.evaluate(() => {
@@ -116,7 +116,7 @@ try {
         }
         await page.getByText("01:11", { exact: true }).waitFor();
         await shot(["saved", "warning", "restored", "cancelled", "damage"][i]);
-        await button("New session").click();
+        await button("Back to home").click();
         await button("Start demo").waitFor();
       }
       await page.close();

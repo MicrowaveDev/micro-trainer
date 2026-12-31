@@ -16,7 +16,7 @@ Choose **Settings → Question input** independently of **Answer source**. Click
 | Demo | Start demo | Synthetic tracks with scripted questions |
 | WAV replay | Play replay | Local Call.wav and Mic.wav from the chosen folder |
 
-Demo and replay leave the physical microphone off. Network options still apply to supported questions. Review the folder and any external processing before starting. After Stop, check the outcome and elapsed session time. An incomplete recording shows a warning and reason. **Open recording folder** opens the archive in the file manager. Expand **Folder path** to select and copy its location. **New session** returns to setup without starting capture.
+Demo and replay leave the physical microphone off. Network options still apply to supported questions. Review the folder and any external processing before starting. After Stop, check the outcome and elapsed session time. An incomplete recording shows a warning and reason. **Open recording folder** opens the archive in the file manager. Expand **Folder path** to select and copy its location. **Back to home** returns to setup without starting capture.
 
 ## Find a topic
 
@@ -181,6 +181,6 @@ The mocked Chromium suite covered keyboard disclosure, folder opening, return to
 
 Read the recording heading first. **Recording incomplete** takes precedence over any text result. **Recording saved** confirms audio even if a separate **Transcript incomplete** warning explains a recognition problem. With transcription off or older snapshots there may be no separate text status.
 
-During automatic restoration, **Open recording folder** and **Folder path** stay available. The session time stays fixed. Leave the app open to finish or choose **Cancel restoration**. Closing also requests cancellation. **New session** returns after completion, cancellation or failure. It returns to setup without starting a recording. If a native speech operation is still finishing, typing and demo remain available. Retry recording later or restart the app if it stays blocked.
+During automatic restoration, **Open recording folder** and **Folder path** stay available. The session time stays fixed. Leave the app open to finish or choose **Cancel restoration**. Closing also requests cancellation. **Back to home** returns after completion, cancellation or failure. It returns to setup without starting a recording. If a native speech operation is still finishing, typing and demo remain available. Retry recording later or restart the app if it stays blocked.
 
 **Transcript restored** names `transcript-restored.json`. Read the ordered turns there. The live journal and Markdown stay as recorded. Restoration uses only the selected local speech files. It never requests answers. See [eligibility and limits](transcription-queues.md#offline-output).

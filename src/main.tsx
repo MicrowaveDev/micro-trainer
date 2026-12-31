@@ -1335,7 +1335,7 @@ function App() {
               fail("");
             }}
           >
-            <Icon name="plus" /> New session
+            <Icon name="prev" /> Back to home
           </button>
         )}
       </main>

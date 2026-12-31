@@ -663,9 +663,9 @@ try {
         window.frame.path = "/mock/archive/example";
         window.frame.sequence++;
       });
-      await button("New session").waitFor();
+      await button("Back to home").waitFor();
       await expectNoRefresh();
-      await button("New session").click();
+      await button("Back to home").click();
       await button("Start session").waitFor();
       await checkLuna({ page, shot, button, toggle, pick, done });
       await source();

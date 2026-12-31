@@ -681,7 +681,7 @@ try {
     ),
   );
   await toggle.click();
-  await button("New session").click();
+  await button("Back to home").click();
   await choose("Company, role or topic", /All topics/);
   await choose("Audio input", /Demo/);
   assert.equal(await indicator.textContent(), "Demo");
@@ -953,7 +953,7 @@ try {
   await disclosure.click();
   await savedFolder.click();
   assert(await page.evaluate(() => window.commands.includes("open")));
-  await button("New session").click();
+  await button("Back to home").click();
   await button("Settings").click();
   await expand("assistance");
   await page.getByRole("switch", { name: "Generate answer styles" }).click();
@@ -2034,7 +2034,7 @@ try {
   assert.equal(await section("library").count(), 0);
   await button("Done").click();
   await toggle.click();
-  await button("New session").click();
+  await button("Back to home").click();
   await button("Settings").click();
   await expand("library");
   await choose("Library source", "Sample library");
@@ -2243,13 +2243,13 @@ try {
   assert(await toggle.isEnabled());
   await matrix("local-recovery");
   await toggle.click();
-  await button("New session").click();
+  await button("Back to home").click();
   await choose("Audio input", /Demo/);
   await toggle.click();
   await page.getByLabel("Recording").waitFor();
   assert.equal(await page.evaluate(() => window.options.earlyPack), "");
   await toggle.click();
-  await button("New session").waitFor();
+  await button("Back to home").waitFor();
   await page.evaluate(() => (location.hash = "#unsupported"));
   await page.reload();
   await button("Settings").click();
@@ -2270,7 +2270,7 @@ try {
   await page.getByLabel("Recording").waitFor();
   assert.equal(await page.evaluate(() => window.options.earlyPack), "");
   await toggle.click();
-  await button("New session").waitFor();
+  await button("Back to home").waitFor();
   assert(
     !(await page.evaluate(() => window.commands.includes("suggestion_files"))),
   );
@@ -2379,7 +2379,7 @@ try {
     "/temporary/managed",
   );
   await toggle.click();
-  await button("New session").waitFor();
+  await button("Back to home").waitFor();
   await page.reload();
   await button("Settings").click();
   await expand("speech");
