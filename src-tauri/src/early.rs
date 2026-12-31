@@ -38,6 +38,10 @@ fn signals(text: &str) -> (bool, bool) {
     (REQUEST.is_match(&stem), CONTINUATION.is_match(&stem))
 }
 
+pub fn request(row: &Value) -> bool {
+    signals(row["text"].as_str().unwrap_or_default()).0
+}
+
 fn terms(text: &str) -> HashSet<String> {
     const STOP:&str="the and you for with from that this what how where why when who which would could can does did are was were have has had about your their our they them there here any some tell give describe explain please like more then than into just well yes yeah okay also one example know think say let want would should";
     text.to_lowercase()
@@ -377,6 +381,42 @@ impl Live {
                 self.clear(state);
             }
         }
+        // An acknowledged preview remains Local for this segment. Keep its
+        // immutable history entry and bind the final text to its real turn.
+        if !prefix && row["luna"].is_object() {
+            let mut final_row = row.clone();
+            final_row["semantic"] = json!(true);
+            final_row["cards"] = json!([]);
+            final_row["result"] = json!("Searching…");
+            if self.active == Some(segment) && row["manual"] != true {
+                // Prefix failure clears liveId but leaves the acknowledgement
+                // watermark. Recover only the last preview of this segment.
+                if let Some(old) = state["turns"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .rev()
+                    .find(|t| t["segmentMs"] == segment && t["prefix"] == true)
+                {
+                    final_row["previewId"] = old["turnId"].clone();
+                    if self.held == Some(segment) {
+                        final_row["cards"] = old["cards"].clone();
+                        final_row["result"] = json!("Library");
+                    }
+                }
+            }
+            if final_row["result"] == "Searching…" {
+                self.held = None;
+            }
+            state["liveId"] = row["turnId"].clone();
+            self.active = Some(segment);
+            let list = state["turns"].as_array_mut().unwrap();
+            if let Some(old) = list.iter_mut().find(|v| v["turnId"] == row["turnId"]) {
+                *old = final_row
+            } else {
+                list.push(final_row)
+            }
+        }
         if self.held == Some(segment) {
             return None;
         }
@@ -414,6 +454,22 @@ impl Live {
             return self.retire(state);
         }
         self.pending = None;
+        if req.row["luna"].is_object() {
+            if let Some(row) =
+                state["turns"].as_array_mut().unwrap().iter_mut().find(|r| {
+                    r["turnId"] == req.row["turnId"] && r["revision"] == req.row["revision"]
+                })
+            {
+                if let Ok(Some(i)) = choice {
+                    row["result"] = json!("Library");
+                    row["cards"] = json!([cards[i]]);
+                    self.awaiting = row["turnId"].as_str().map(str::to_owned);
+                } else {
+                    row["result"] = json!("No match")
+                }
+            }
+            return None;
+        }
         let i = choice.ok().flatten()?;
         // Every publication is immutable, including corrections to the same turn.
         let id = format!("early-{}", req.serial);
@@ -440,6 +496,7 @@ impl Live {
         state: &mut Value,
         archive: Option<&mut mt_archive::Archive>,
         live: bool,
+        ms: u64,
     ) {
         if data["visible"] != true || data["firstLine"] != true {
             return;
@@ -447,10 +504,10 @@ impl Live {
         if data["following"] == true && state["liveId"] != data["turnId"] {
             return;
         }
-        if live {
+        if live && data["assisted"] != true {
             self.paint(data, state);
         }
-        display.shown(state, archive, false, false, 0);
+        display.shown(state, archive, false, false, ms);
     }
     fn paint(&mut self, data: &Value, state: &Value) {
         let Some(id) = self.awaiting.as_ref() else {

@@ -1,3 +1,4 @@
+import { checkLuna } from "./luna.mjs";
 import { chromium } from "playwright";
 import { preview } from "vite";
 import assert from "node:assert/strict";
@@ -111,6 +112,8 @@ try {
                     root: "/mock/archive",
                     speech: true,
                     earlyAvailable: true,
+                    lunaAvailable: true,
+                    lunaRemembered: !!sessionStorage.rememberedKey,
                     folder: folder.saved ? read() : null,
                   };
                 case "recover":
@@ -168,10 +171,19 @@ try {
                     await new Promise((resolve) => (window.release = resolve));
                   return read();
                 }
+                case "luna_file":
+                  if (Object.keys(args).join() !== "forget")
+                    throw Error("Unexpected key file argument");
+                  if (window.cancelKey) return null;
+                  if (window.invalidKey) throw Error("Invalid key file");
+                  if (args.forget) delete sessionStorage.rememberedKey;
+                  else sessionStorage.rememberedKey = "yes";
+                  return { lunaAvailable: true, lunaRemembered: !args.forget };
                 case "start": {
                   window.starts.push(args.options);
                   window.frame = {
-                    status: "Recording",
+                    status:
+                      args.options.mode === "typed" ? "Typing" : "Recording",
                     sessionId: "mock",
                     sequence: 1,
                     elapsedMs: 1000,
@@ -194,6 +206,7 @@ try {
                 case "snapshot":
                   return structuredClone(window.frame);
                 case "control":
+                  if (args.action === "ask") window.asked = args.data;
                   if (args.action === "stop") {
                     window.frame.status = "Idle";
                     window.frame.turns = [];
@@ -461,7 +474,10 @@ try {
       await toggle.click();
       await page.waitForFunction(() => window.release !== undefined);
       assert(await toggle.isDisabled());
-      await page.evaluate(() => window.release());
+      await page.evaluate(() => {
+        window.delay = false;
+        window.release();
+      });
       await page.getByRole("article").filter({ hasText: "Answer 0" }).waitFor();
       const start = await page.evaluate(() => window.starts[1]);
       assert(
@@ -477,6 +493,7 @@ try {
       await shot("recording");
       await toggle.click();
       await button("Start session").waitFor();
+      await checkLuna({ page, shot, button, toggle, pick, done });
       await source();
       // Retain distinct native identities through JSON → Memora → interview → JSON.
       await pick("Library source", "Local JSON");

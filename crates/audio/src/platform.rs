@@ -90,6 +90,8 @@ mod linux {
             .filter(|n| *n > 0)
             .ok_or("Choose MT_PIPEWIRE_SINK_SERIAL from wpctl inspect @DEFAULT_AUDIO_SINK@")?;
         let child=Command::new("pw-record")
+            .env_remove("OPENAI_KEY")
+            .env_remove("MT_LUNA_ENV_FILE")
             .args(["--raw","--rate=16000","--channels=1","--format=s16",
               "--properties={ stream.capture.sink = true node.dont-reconnect = true node.dont-fallback = true }",
               "--target",&serial.to_string(),"-"])

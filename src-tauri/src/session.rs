@@ -30,11 +30,30 @@ enum Timing {
     AfterSpeech,
 }
 
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Grant {
+    revision: String,
+    tag: String,
+    mode: String,
+    provider: String,
+}
+
 #[derive(Clone, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Options {
     pub root: PathBuf,
     pub language: String,
+    luna: Option<Grant>,
+    #[cfg(early_live)]
+    #[serde(skip)]
+    selector: Option<Arc<crate::luna::Selector>>,
+    #[cfg(early_live)]
+    #[serde(skip)]
+    key_file: Option<PathBuf>,
+    #[cfg(all(test, early_live))]
+    #[serde(skip)]
+    paid: bool,
     gpt: bool,
     direct_consent: bool,
     key: String,
@@ -78,6 +97,8 @@ pub fn fixture() -> Library {
 }
 #[derive(Default)]
 pub struct Hub {
+    #[cfg(early_live)]
+    pub key_file: Option<PathBuf>,
     pub folder: crate::connection::Connection,
     pub imported: Option<Library>,
     pub import_id: String,
@@ -97,6 +118,10 @@ pub struct Handle {
 }
 pub enum Command {
     Ask(String),
+    #[cfg(early_live)]
+    Luna(String, u64, u64, Value),
+    #[cfg(all(test, early_live))]
+    LunaReady(bool),
     Shown(Display, Value),
     #[cfg(debug_assertions)]
     Decision(Value),
@@ -122,6 +147,29 @@ pub(crate) fn usable(card: &Card, tag: &str) -> bool {
     !card.answer.trim().is_empty() && (tag.is_empty() || card.tags.iter().any(|t| t == tag))
 }
 impl Options {
+    fn authorized(&self, supported: bool, cards: &[Card]) -> bool {
+        let Some(g) = &self.luna else { return false };
+        let revision = match self.provider.as_str() {
+            "import" => &self.library_id,
+            "folder" if !self.stale => &self.revision,
+            _ => return false,
+        };
+        supported
+            && matches!(self.mode.as_str(), "typed" | "device")
+            && !revision.is_empty()
+            && *revision == g.revision
+            && self.provider == g.provider
+            && self.mode == g.mode
+            && self.tag == g.tag
+            && cards.iter().any(|c| usable(c, &self.tag))
+            && !self.allow
+            && !self.direct_consent
+            && !self.gpt
+            && !self.assistance
+            && self.key.is_empty()
+            && self.translator.is_empty()
+            && self.early_pack.is_absolute()
+    }
     fn partials(&self, supported: bool, cards: &[Card]) -> Result<bool, String> {
         if self.early && self.timing != Timing::Legacy {
             return Err("Conflicting suggestion settings".into());
@@ -229,6 +277,9 @@ impl Hub {
         if opts.provider == "connected" && !opts.allow {
             return Err("Question processing needs consent".into());
         }
+        if opts.luna.is_some() && !opts.authorized(cfg!(early_live), &lib.cards) {
+            return Err("Review the interview, topic and AI-assisted permission.".into());
+        }
         let partials = opts.partials(cfg!(early_live), &lib.cards)?;
         self.folder.generation += 1;
         if opts.stale {
@@ -244,6 +295,7 @@ impl Hub {
         #[cfg(early_live)]
         let opts = {
             let mut opts = opts;
+            opts.key_file = self.key_file.clone();
             if let Some(previous) = &self.active {
                 opts.runtime = previous.runtime.clone()
             }
@@ -281,6 +333,7 @@ impl Hub {
                     s["error"] = json!(e);
                 });
             }
+            job.stop.request();
             drop(job);
             done.store(true, SeqCst);
         });
@@ -432,6 +485,23 @@ impl Job {
         self.stop.requested()
     }
     fn run(&mut self, id: &str, _partials: bool) -> Result<(), String> {
+        #[cfg(early_live)]
+        if self.opts.authorized(cfg!(early_live), &self.lib.cards) {
+            #[cfg(test)]
+            let dry = !self.opts.paid;
+            #[cfg(not(test))]
+            let dry = false;
+            self.opts.selector = Some(Arc::new(crate::luna::Selector::launch(
+                self.opts.early_pack.clone(),
+                self.opts.runtime.clone(),
+                self.lib.cards.clone(),
+                self.opts.tag.clone(),
+                self.stop.clone(),
+                self.tx.clone(),
+                dry,
+                self.opts.key_file.clone(),
+            )));
+        }
         if self.opts.mode == "typed" {
             self.update(|s| s["status"] = json!("Typing"));
             while !self.stopped() {
@@ -887,6 +957,16 @@ impl Job {
                         self.turn(a.as_deref_mut(), submitted, true, true)?;
                     }
                 }
+                #[cfg(all(test,early_live))]
+                Command::LunaReady(ok)=>self.update(|s|s["indexReady"]=json!(ok)),
+                #[cfg(early_live)]
+                Command::Luna(id,rev,generation,mut result) if live && !self.stopped()=>self.update(|s|{
+                    if let Some(t)=s["turns"].as_array_mut().unwrap().iter_mut()
+                        .find(|t|t["turnId"]==id && t["revision"]==rev && t["luna"]["generation"]==generation){
+                        result["resolvedMs"]=json!(self.ms());
+                        t["luna"]=result;
+                    }
+                }),
                 Command::Pending(id, rev) if live => self.update(|s| {
                     if let Some(t) = s["turns"]
                         .as_array_mut()
@@ -962,9 +1042,11 @@ impl Job {
                 }
                 Command::Shown(display, _data) => {
                     #[cfg(early_live)]
+                    let ms=self.ms();
+                    #[cfg(early_live)]
                     if let Some(early) = &mut self.early {
                         if early.semantic() {
-                            early.painted(display, &_data, &mut self.state.lock().unwrap(), a.as_deref_mut(), live && !self.stop.requested());
+                            early.painted(display, &_data, &mut self.state.lock().unwrap(), a.as_deref_mut(), live && !self.stop.requested(),ms);
                             continue;
                         }
                         // A frame scheduled before retirement cannot acknowledge a local result.
@@ -1016,7 +1098,16 @@ impl Job {
         };
         let retry = {
             let mut state = self.state.lock().unwrap();
+            let previous = state["liveId"].clone();
             let retry = action(early, &mut state);
+            // Only a real Live clear can retire the active final without a
+            // replacement. Retirement into lexical search keeps its request.
+            if !previous.is_null() && state.get("liveId") == Some(&Value::Null) {
+                if let Some(selector) = &self.opts.selector {
+                    selector.invalidate();
+                    Self::mark_superseded(&mut state);
+                }
+            }
             state["sequence"] = json!(state["sequence"].as_u64().unwrap() + 1);
             retry
         };
@@ -1034,6 +1125,24 @@ impl Job {
                 list.push(t)
             }
         });
+    }
+    #[cfg(early_live)]
+    fn supersede(&self) {
+        if let Some(selector) = &self.opts.selector {
+            selector.invalidate();
+            self.update(Self::mark_superseded);
+        }
+    }
+    #[cfg(early_live)]
+    fn mark_superseded(s: &mut Value) {
+        for t in s["turns"].as_array_mut().unwrap() {
+            if t["luna"]["status"] == "Pending" {
+                t["luna"] = json!({"status":"Superseded"})
+            }
+            if t["luna"].is_object() && t["result"] == "Searching…" && t["semantic"] == true {
+                t["result"] = json!("Superseded")
+            }
+        }
     }
     fn turn(
         &mut self,
@@ -1071,17 +1180,33 @@ impl Job {
             return Ok(());
         }
         #[cfg(early_live)]
-        if let Some(early) = &self.early {
-            if early.semantic() {
-                if live && !self.stopped() {
-                    self.route(|early, state| early.submit(t, query, false, state));
+        let t = {
+            let mut t = t;
+            let early = self.early.as_ref();
+            if early.is_some_and(|e| !e.accepts_final(&t)) {
+                return Ok(());
+            }
+            let semantic = early.is_some_and(|e| e.semantic());
+            if live && !self.stopped() {
+                if let Some(selector) = &self.opts.selector {
+                    if query || (semantic && crate::early::request(&t)) {
+                        self.supersede();
+                        if t.get("result").is_none() {
+                            t["finalMs"] = json!(self.ms());
+                            selector.submit(&mut t);
+                        }
+                    }
                 }
+                if semantic {
+                    self.route(|early, state| early.submit(t, query, false, state));
+                    return Ok(());
+                }
+            }
+            if semantic {
                 return Ok(());
             }
-            if !early.accepts_final(&t) {
-                return Ok(());
-            }
-        }
+            t
+        };
         self.final_lookup(t, query, live);
         Ok(())
     }
@@ -1118,7 +1243,22 @@ impl Job {
             "Search off"
         });
         t["cards"] = json!([]);
-        t["finalMs"] = json!(self.ms());
+        if t["finalMs"].is_null() {
+            t["finalMs"] = json!(self.ms());
+        }
+        #[cfg(early_live)]
+        if t["luna"].is_object() {
+            // The semantic worker may have retired after the selector answered.
+            if let Some(old) = self.state.lock().unwrap()["turns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["turnId"] == t["turnId"] && r["revision"] == t["revision"])
+            {
+                t["luna"] = old["luna"].clone();
+            }
+            t["semantic"] = json!(false);
+        }
         #[cfg(debug_assertions)]
         if let Some(p) = self.opts.probe.as_mut().filter(|p| p.select) {
             if live {
@@ -1196,6 +1336,185 @@ impl Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn luna_grant_binds_mode_topic_and_revision() {
+        let lib = fixture();
+        let base = Options {
+            provider: "import".into(),
+            mode: "typed".into(),
+            library_id: "v1".into(),
+            early_pack: std::env::temp_dir(),
+            luna: Some(Grant {
+                provider: "import".into(),
+                revision: "v1".into(),
+                mode: "typed".into(),
+                tag: String::new(),
+            }),
+            ..Default::default()
+        };
+        assert!(base.authorized(true, &lib.cards));
+        assert!(!base.authorized(false, &lib.cards));
+        for opts in [
+            Options {
+                luna: None,
+                ..base.clone()
+            },
+            Options {
+                library_id: "v2".into(),
+                ..base.clone()
+            },
+            Options {
+                tag: "other".into(),
+                ..base.clone()
+            },
+            Options {
+                mode: "device".into(),
+                ..base.clone()
+            },
+            Options {
+                provider: "connected".into(),
+                ..base.clone()
+            },
+            Options {
+                gpt: true,
+                ..base.clone()
+            },
+            Options {
+                direct_consent: true,
+                ..base.clone()
+            },
+            Options {
+                allow: true,
+                ..base.clone()
+            },
+            Options {
+                translator: "model".into(),
+                ..base.clone()
+            },
+        ] {
+            assert!(!opts.authorized(true, &lib.cards))
+        }
+        for mode in ["demo", "replay"] {
+            let mut opts = base.clone();
+            opts.mode = mode.into();
+            opts.luna.as_mut().unwrap().mode = mode.into();
+            assert!(!opts.authorized(true, &lib.cards))
+        }
+        let mut folder = base;
+        folder.provider = "folder".into();
+        folder.revision = "v1".into();
+        folder.luna.as_mut().unwrap().provider = "folder".into();
+        assert!(folder.authorized(true, &lib.cards));
+        folder.stale = true;
+        assert!(!folder.authorized(true, &lib.cards));
+    }
+
+    #[cfg(early_live)]
+    #[test]
+    fn skipped_speech_cannot_cancel_or_resubmit_a_pending_final() {
+        let (mut job, _rank) = early_job();
+        job.early = None;
+        let (selector, take) = crate::luna::Selector::controlled();
+        job.opts.selector = Some(Arc::new(selector));
+        let row = |id: &str| json!({"channel":"Call","turnId":id,"revision":1,"manual":true,"text":"Question?"});
+        job.turn(None, row("q"), true, true).unwrap();
+        assert_eq!(take(), "q");
+        job.turn(None, row("neutral"), false, true).unwrap();
+        let state = job.state.lock().unwrap();
+        assert_eq!(state["turns"][0]["luna"]["status"], "Pending");
+        assert!(state["turns"][1]["luna"].is_null());
+    }
+
+    #[cfg(early_live)]
+    #[test]
+    fn luna_call_never_sends_mic_prefix_duplicate_or_stale_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut archive = Archive::start(dir.path(), "test", "", "replay").unwrap();
+        let (mut job, rank) = early_job();
+        let (selector, take) = crate::luna::Selector::controlled();
+        job.opts.selector = Some(Arc::new(selector));
+        let state = job.state.clone();
+        let tx = job.tx.clone();
+        let stop = job.stop.clone();
+        let mut send = |cmd| {
+            tx.send(cmd).unwrap();
+            job.commands(Some(&mut archive), true).unwrap();
+        };
+        let speech = |at: u64, channel: &str| {
+            Command::Speech(Ok(vec![Turn {
+                channel: channel.into(),
+                start_ms: at,
+                segment_ms: at,
+                end_ms: at + 10,
+                text: "What is a cache?".into(),
+                turn_id: format!("voice-{at}"),
+                revision: 1,
+                query: true,
+            }]))
+        };
+        send(speech(1, "Mic"));
+        send(Command::Prefix(
+            json!({"segmentMs":10,"text":"What is a cache","revision":2,"endMs":20}),
+        ));
+        send(Command::Ranked(rank(Some(0))));
+        assert!(state.lock().unwrap()["turns"][0]["luna"].is_null());
+        send(Command::shown(json!({"turnId":"early-1","revision":2,"documentKey":"guide","blockKey":"b0","index":0,"field":"answer","translated":false,"visible":true,"firstLine":true,"following":true})).unwrap());
+        send(Command::PrefixFailed);
+        send(speech(10, "Call"));
+        assert_eq!(take(), "voice-10");
+        let first = state.lock().unwrap()["turns"][1].clone();
+        assert_eq!(first["previewId"], "early-1");
+        assert_eq!(first["cards"][0]["blockKey"], "b0");
+        send(speech(10, "Call"));
+        assert_eq!(state.lock().unwrap()["turns"].as_array().unwrap().len(), 2);
+        send(Command::Prefix(
+            json!({"segmentMs":20,"text":"The weather","revision":2,"endMs":30}),
+        ));
+        assert_eq!(
+            state.lock().unwrap()["turns"][1]["luna"]["status"],
+            "Pending"
+        );
+        send(speech(20, "Call"));
+        assert_eq!(take(), "voice-20");
+        send(Command::Ranked(rank(None)));
+        let generation = |row: &Value| row["luna"]["generation"].as_u64().unwrap();
+        let reply = |row: &Value| {
+            Command::Luna(
+                row["turnId"].as_str().unwrap().into(),
+                1,
+                generation(row),
+                json!({"status":"No match"}),
+            )
+        };
+        send(reply(&first));
+        assert_eq!(
+            state.lock().unwrap()["turns"][1]["luna"]["status"],
+            "Superseded"
+        );
+        let second = state.lock().unwrap()["turns"][2].clone();
+        assert_eq!(second["result"], "No match");
+        assert_eq!(second["turnId"], "voice-20");
+        send(reply(&second));
+        assert_eq!(
+            state.lock().unwrap()["turns"][2]["luna"]["status"],
+            "No match"
+        );
+        send(Command::Ask("Describe DNS".into()));
+        let third = state.lock().unwrap()["turns"][3].clone();
+        assert_eq!(take(), third["turnId"]);
+        send(Command::Ranked(rank(Some(1))));
+        assert_eq!(
+            state.lock().unwrap()["turns"][3]["cards"][0]["blockKey"],
+            "b1"
+        );
+        stop.request();
+        send(reply(&third));
+        assert_eq!(
+            state.lock().unwrap()["turns"][3]["luna"]["status"],
+            "Pending"
+        );
+    }
+
     #[test]
     fn unresolved_hits_block_fallback_without_disabling_future_searches() {
         use mt_memora_client::Error;
@@ -2095,6 +2414,7 @@ mod tests {
         hub.stop();
         let (finished, wait_finish) = mpsc::channel();
         thread::spawn(move || {
+            job.stop.request();
             drop(job);
             done.store(true, SeqCst);
             finished.send(()).unwrap();
@@ -2153,3 +2473,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, early_live))]
+mod batch;
