@@ -16,3 +16,36 @@ Base 34da60a. [H2](https://github.com/MicrowaveDev/micro-trainer/pull/134) selec
 ## Scope review · #137
 
 Proposed separate authorization ceiling of 13 calls and USD 0.015. No dispatch before approval. Validate draft or abstain, zero choice and citations in positions 1–10 independently of the general reader. Verify identity and share grades for the 17 unchanged outcomes. Report fact losses and new declines among all routed cases. J tests revision and instruction together and cannot isolate their individual contributions.
+
+## Results · #137
+
+**Keep the single-call path.** J did not meet the no-loss criterion. Revision corrected a clear capability error and one disputed claim, preserved two unsupported details and withheld a useful answer. The small net gain depends on one review judgment.
+
+| Measure | H2 regraded | J |
+| --- | ---: | ---: |
+| Ready on sufficient contexts | 18/24 | 19/24 |
+| Unsupported answers across all cases | 4/30 | 2/30 |
+| Unsupported answers among routed cases | 4/13 | 2/13 |
+| Actor errors | 2 | 1 |
+| Credited facts | 40/45 | 40/45 |
+| Exact controls | 9/10 | 9/10 |
+| Cards / drafts / declines | 9 / 13 / 8 | 9 / 12 / 9 |
+| Necessary declines / declines on positives | 6 / 2 | 6 / 3 |
+| Wrong cards / invalid outcomes | 0 / 0 | 0 / 0 |
+| Median / nearest-rank p95 ms, all questions | 852.5 / 2507 | 1522.5 / 3046 |
+| Estimated cost for 30 questions, USD | 0.008561 | 0.01224015 |
+
+### Paired findings
+
+- Two gains, one loss and 21 ties on positive cases. Q23 gained a fact by preserving the difference between capability and action. Q11 narrowed a statement about a workflow to its scope. Q13 became a decline despite support, losing a fact. The two repairs were actual drafts. No new unsupported answers appeared.
+- Q20 still confused requesting examples with personally choosing them. Q21 still attributed one interface's capabilities to another. The second pass retained both errors even with the evidence in context. This comparison cannot determine whether seeing the earlier draft caused that persistence.
+- Only Q11 changed relative to the original H2 assessment. The new reviewer drew a stricter line between a workflow's intended scope and completed activity. The original reviewer accepted the answer. Retaining that judgment gives 19/24 in both arms and three versus two unsupported answers. Q24 also received different judgments across the earlier I and current J reviews. Readiness comparisons use the same reviewer within each study.
+- Treating Q19, Q20 and Q24 as insufficient gives 16/21 versus 17/21 ready with two gains and one loss. Both arms declined six of nine insufficient cases. The six original negatives and all nine selected cards bypassed revision by design. This provides no new evidence about routing accuracy.
+
+### Cost and verification
+
+The coordinator froze the plan after subagent review. A new Astra Medium session passed 28 Python tests and graded 60 shuffled outputs before decoding. The coordinator verified five Rust fixtures, replayed the 90-response H archive and checked the 13 new responses with the desktop reader. All 13 passed strict V1 and the revision-only checks. Nine card negative controls were rejected by the narrower rule. The 17 bypasses remained byte-identical with consistent assessments. Stage D checked cited positions, proofs and paired outcomes. Repeated scoring reproduced the results.
+
+Only 13 calls were billed in J. Estimated incremental spend was USD 0.00367915 of the authorized USD 0.015 using [Luna rates](https://developers.openai.com/api/docs/models/gpt-6-luna). No retries. Authorization closed. Median revision time was 1,203 ms and nearest-rank p95 was 2,450 ms, the maximum of 13 samples. On those 13 questions the estimated serial median rose from 937 to 2,201 ms. Totals sum historical first-call and measured revision times per case. No live application latency was measured.
+
+Before further paid work, use the saved examples to clarify how reviewers distinguish intended capability, actual use and ownership. Evaluate any revised rule on independent questions. No deployment.

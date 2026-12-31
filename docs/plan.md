@@ -6,6 +6,8 @@
 
 [Stage C · #123](luna-replay-c.md) checks the desktop response reader against 180 archived responses. No runtime change.
 
+[Draft revision J · #137](luna-revision-j.md) kept routing fixed. One useful answer was lost and the net gain depended on a disputed grade. No rollout.
+
 [Reference audit G · #131](luna-reference-g.md) checks alternate evidence and diagnoses incomplete card selections on the frozen F responses.
 
 [Stage E · #127](luna-capture-e.md) adds opt-in capture and verification for new experiment scripts.
