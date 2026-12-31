@@ -50,7 +50,7 @@ pub struct Options {
     selector: Option<Arc<crate::luna::Selector>>,
     #[cfg(early_live)]
     #[serde(skip)]
-    key_source: crate::key_file::Source,
+    key_source: crate::key_file::Access,
     #[cfg(all(test, early_live))]
     #[serde(skip)]
     paid: bool,
@@ -98,7 +98,7 @@ pub fn fixture() -> Library {
 #[derive(Default)]
 pub struct Hub {
     #[cfg(early_live)]
-    pub key_source: crate::key_file::Source,
+    pub keys: crate::key_file::Credentials,
     pub folder: crate::connection::Connection,
     pub imported: Option<Library>,
     pub import_id: String,
@@ -108,6 +108,8 @@ pub struct Hub {
     pub active: Option<Handle>,
 }
 pub struct Handle {
+    #[cfg(all(test, early_live))]
+    pub access: crate::key_file::Access,
     #[cfg(early_live)]
     pub runtime: crate::e5::Runtime,
     pub id: String,
@@ -281,6 +283,20 @@ impl Hub {
             return Err("Review the interview, topic and AI-assisted permission.".into());
         }
         let partials = opts.partials(cfg!(early_live), &lib.cards)?;
+        #[cfg(early_live)]
+        let opts = {
+            let mut opts = opts;
+            if opts.luna.is_some() {
+                opts.key_source = self
+                    .keys
+                    .authorize()
+                    .ok_or("AI-assisted key unavailable. Retry or choose Local.")?;
+            }
+            if let Some(previous) = &self.active {
+                opts.runtime = previous.runtime.clone()
+            }
+            opts
+        };
         self.folder.generation += 1;
         if opts.stale {
             self.folder.revision.clear();
@@ -292,16 +308,9 @@ impl Hub {
         ));
         let stop = StopSignal::default();
         let done = Arc::new(AtomicBool::new(false));
-        #[cfg(early_live)]
-        let opts = {
-            let mut opts = opts;
-            opts.key_source = self.key_source.clone();
-            if let Some(previous) = &self.active {
-                opts.runtime = previous.runtime.clone()
-            }
-            opts
-        };
         self.active = Some(Handle {
+            #[cfg(all(test, early_live))]
+            access: opts.key_source.clone(),
             #[cfg(early_live)]
             runtime: opts.runtime.clone(),
             id: id.clone(),
@@ -2401,6 +2410,7 @@ mod tests {
             folder: Default::default(),
             imported: None,
             active: Some(Handle {
+                access: Default::default(),
                 id: "delayed".into(),
                 snapshot: job.state.clone(),
                 stop: job.stop.clone(),

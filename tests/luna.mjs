@@ -189,18 +189,27 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await page.reload();
   await offline.waitFor();
   await offline.click();
-  assert(!(await page.evaluate(() => window.checked)));
+  assert(!(await page.evaluate(() => window.check)));
   await assisted.click();
   await pane.getByText("Key saved in Keychain").waitFor();
   await done();
   await configured.waitFor();
+  assert.equal(await page.evaluate(() => window.check), 1);
+  await page.evaluate(() => (sessionStorage.unreadable = "1"));
+  await page.reload();
+  await offline.waitFor();
+  assert(!(await page.evaluate(() => window.check)));
+  await page.evaluate(() => {
+    delete sessionStorage.unreadable;
+    delete localStorage.cardSelection;
+  });
   const checking = mode.filter({ hasText: "Checking…" });
   await page.evaluate(() => {
     sessionStorage.holdPack = "1";
     sessionStorage.holdKey = "1";
   });
   await page.reload();
-  await page.waitForFunction(() => !!window.releasePack);
+  await page.waitForFunction(() => !!window.releasePack && !!window.releaseKey);
   await checking.waitFor();
   assert(await toggle.isDisabled());
   await page.evaluate(() => {
@@ -226,29 +235,88 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await configured.waitFor();
   await page.evaluate(() => {
     sessionStorage.noPack = "1";
+    sessionStorage.holdKey = "1";
   });
   await page.reload();
+  await page.waitForFunction(() => !!window.releaseKey);
   await offline.waitFor();
   assert(await toggle.isEnabled());
-  assert(!(await page.evaluate(() => window.checked)));
+  assert.equal(await page.evaluate(() => window.check), 1);
+  await toggle.click();
+  await button("Stop").waitFor();
+  assert(await page.evaluate(() => !window.starts.at(-1).luna));
+  await toggle.click();
+  await offline.waitFor();
   await page.evaluate(() => {
     delete sessionStorage.noPack;
     sessionStorage.locked = "1";
   });
   await page.reload();
+  await checking.click();
+  await pane.getByText("Checking Keychain…").waitFor();
+  await replace.click();
+  await field.fill(dummy);
+  await page.getByTestId("save-key").click();
+  await replace.waitFor();
+  await page.evaluate(() => {
+    delete sessionStorage.holdKey;
+    window.releaseKey();
+  });
+  await done();
+  await configured.waitFor();
+  await configured.click();
+  await pane.getByText("Key saved in Keychain").waitFor();
+  await page.evaluate(() => {
+    sessionStorage.locked = "1";
+  });
+  await page.reload();
   await offline.click();
   await pane.getByText("Keychain key unavailable").waitFor();
+  await plain.click();
+  await assisted.click();
+  await done();
+  await offline.click();
+  await pane.getByText("Keychain key unavailable").waitFor();
+  assert.equal(await page.evaluate(() => window.check), 1);
+  await shot("luna-denied");
   await page.evaluate(() => {
     sessionStorage.disconnect = "1";
   });
-  await button("Retry").click();
+  await page.getByTestId("retry-key").click();
   await pane.getByRole("alert").waitFor();
   await page.evaluate(() => {
     delete sessionStorage.disconnect;
     delete sessionStorage.locked;
+    sessionStorage.holdKey = "1";
   });
-  await button("Retry").click();
+  await page.getByTestId("retry-key").click();
+  await pane.getByText("Checking Keychain…").waitFor();
+  await plain.click();
+  await done();
+  await offline.waitFor();
+  assert(await toggle.isEnabled());
+  await page.evaluate(() => {
+    delete sessionStorage.holdKey;
+    window.releaseKey();
+  });
+  await offline.click();
+  assert.equal(await plain.getAttribute("aria-pressed"), "true");
+  await assisted.click();
   await pane.getByText("Key saved in Keychain").waitFor();
+  await done();
+  for (let i = 0; i < 2; i++) {
+    await configured.waitFor();
+    await toggle.click();
+    await button("Stop").waitFor();
+    assert(await page.evaluate(() => !!window.starts.at(-1).luna));
+    await toggle.click();
+    await configured.waitFor();
+  }
+  assert.deepEqual(
+    await page.evaluate(() => [window.check, window.retry]),
+    [1, 2],
+  );
+  await configured.click();
   await remove.click();
   await shot("luna-remove");
   await page.evaluate(() => (window.failPreference = true));

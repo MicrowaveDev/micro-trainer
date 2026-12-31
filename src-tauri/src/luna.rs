@@ -128,7 +128,7 @@ pub(crate) fn key_line(input: &str) -> Option<String> {
 #[cfg(early_live)]
 fn send(
     bytes: Vec<u8>,
-    selected: &crate::key_file::Source,
+    selected: &crate::key_file::Access,
     current: impl Fn() -> bool,
 ) -> Result<Value> {
     // A stopped session can still have a request on the wire.
@@ -137,22 +137,32 @@ fn send(
     if !current() {
         return Err("cancelled");
     }
+    dispatch(selected, |key| {
+        let client = reqwest::blocking::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .timeout(Duration::from_secs(12))
+            .build()
+            .map_err(network)?;
+        let req = client
+            .post("https://api.openai.com/v1/responses")
+            .bearer_auth(key.trim())
+            .header("Content-Type", "application/json")
+            .body(bytes);
+        if !current() {
+            return Err("cancelled");
+        }
+        receive(req)
+    })
+}
+
+#[cfg(early_live)]
+pub(crate) fn dispatch(
+    selected: &crate::key_file::Access,
+    transport: impl FnOnce(&str) -> Result<Value>,
+) -> Result<Value> {
     let key = selected.resolve().ok_or("key unavailable")?;
-    let client = reqwest::blocking::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .retry(reqwest::retry::never())
-        .timeout(Duration::from_secs(12))
-        .build()
-        .map_err(network)?;
-    let req = client
-        .post("https://api.openai.com/v1/responses")
-        .bearer_auth(key.trim())
-        .header("Content-Type", "application/json")
-        .body(bytes);
-    if !current() {
-        return Err("cancelled");
-    }
-    receive(req)
+    transport(&key)
 }
 #[cfg(early_live)]
 fn receive(req: reqwest::blocking::RequestBuilder) -> Result<Value> {
@@ -221,7 +231,7 @@ mod worker {
         epoch: &Arc<AtomicU64>,
         generation: u64,
         stop: &StopSignal,
-        selected: crate::key_file::Source,
+        selected: crate::key_file::Access,
     ) -> Result<Value> {
         // Never wait on HTTP at Stop or keep the ORT runtime on a detached thread.
         let (reply, received) = mpsc::channel();
@@ -379,7 +389,7 @@ mod worker {
             stop: StopSignal,
             tx: mpsc::Sender<Command>,
             dry: bool,
-            selected: crate::key_file::Source,
+            selected: crate::key_file::Access,
         ) -> Self {
             let (wake, rx) = mpsc::sync_channel(1);
             let pending = Arc::new(std::sync::Mutex::new(None::<Task>));

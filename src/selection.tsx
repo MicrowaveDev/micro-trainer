@@ -6,7 +6,7 @@ export type LunaKey = {
   available: boolean | null;
   runtime?: boolean;
 };
-export type KeyAction = "save" | "remove" | "file" | "runtime" | "check";
+export type KeyAction = "save" | "remove" | "file" | "runtime";
 
 export function Selection({
   credential,
@@ -16,6 +16,7 @@ export function Selection({
   pack,
   setup,
   choose,
+  retry,
   update,
 }: {
   credential: LunaKey;
@@ -25,6 +26,7 @@ export function Selection({
   pack: boolean;
   setup: React.ReactNode;
   choose: (mode: "local" | "assisted") => void;
+  retry: () => void;
   update: (action: KeyAction, value?: string) => Promise<boolean>;
 }) {
   const [pane, show] = useState(preferred);
@@ -120,7 +122,13 @@ export function Selection({
             pairs from this topic. Charges apply. OpenAI may retain data.
           </p>
           {source !== "none" && (
-            <div role="status">
+            <div
+              role={
+                source === "keychain" && available === false
+                  ? "alert"
+                  : "status"
+              }
+            >
               {source === "broken"
                 ? "Key preference unreadable"
                 : source === "file"
@@ -207,7 +215,14 @@ export function Selection({
           ) : (
             <div className="card-import">
               {source === "keychain" && available === false && (
-                <button disabled={busy} onClick={() => change("check")}>
+                <button
+                  data-testid="retry-key"
+                  disabled={busy}
+                  onClick={() => {
+                    report("");
+                    retry();
+                  }}
+                >
                   Retry
                 </button>
               )}

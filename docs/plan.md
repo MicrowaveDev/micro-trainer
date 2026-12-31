@@ -20,6 +20,7 @@ This document incorporates the [initial review](plan-review.md) and defines the 
 - [Acceptance criteria](#acceptance-criteria)
 - [Decision log](#decision-log)
 - [Early release preparation](#early-release-preparation)
+- [Keychain startup](#keychain-startup--72)
 
 ## User journey
 
@@ -371,3 +372,11 @@ Implemented in bb65b85 from 8becac5. Build, formatting and full mocked IPC tests
 ## Card selection settings · #70
 
 [Setup and verification](luna-settings.md). Implemented in f3eca8e and 53a97c7. Native Keychain prompts remain unverified.
+
+## Keychain startup · #72
+
+[K1 and K2](keychain-startup.md) implemented. The app shares one native Keychain check across interviews. Local defers the first read. After denial, only Retry or a new launch requests access again. E5 setup proceeds independently. See [Settings](luna-settings.md#keychain-access-across-interviews--72) for replacement, removal and restart behavior.
+
+Offline vault and transport tests counted one read across five typed sessions and 100 dispatches after credential resolution. Denial blocked assisted Start and Local dispatched nothing. Tests also cover concurrent checks, stale reads, conflicting writes, failed persistence and a fresh process state. Locked offline desktop Rust tests passed with default features (38), whisper-cpu (73) and whisper (73). Real macOS permissions, signing changes, native WebView behavior and paid requests remain unverified.
+
+The frontend build and Chromium mock IPC suites passed in both themes at 360 × 460 and 440 × 540. Checks covered Local and assisted startup, unreadable preferences, Local Start during a pending check without E5, delayed Retry, replacement, removal and repeated Live sessions through Stop. A visual self-check confirmed that the unavailable message and Retry, Replace key and Remove key fit together at both sizes. Both Whisper variants passed offline cargo check.

@@ -61,6 +61,7 @@ fn luna_batch() {
         .open(path("MT_LUNA_OUTPUT"))
         .expect("new output required");
     let mut hub = Hub {
+        keys: crate::key_file::Credentials::batch(paid),
         imported: Some(lib),
         import_id: "batch".into(),
         ..Default::default()

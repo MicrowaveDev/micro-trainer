@@ -36,6 +36,13 @@ try {
         bad = "2026-03-01-broken";
       await page.addInitScript(
         ({ a, b, bad }) => {
+          if (sessionStorage.unreadable) {
+            const read = Storage.prototype.getItem;
+            Storage.prototype.getItem = function (key) {
+              if (key === "cardSelection") throw Error("Storage unavailable");
+              return read.call(this, key);
+            };
+          }
           const folder = (window.folder = JSON.parse(
             sessionStorage.saved ?? "null",
           ) ?? {
@@ -203,8 +210,8 @@ try {
                   return { source: "file", available: true };
                 case "luna_key": {
                   const { action, value } = args;
-                  if (action === "check") {
-                    window.checked = true;
+                  if (action === "check" || action === "retry") {
+                    window[action] = (window[action] ?? 0) + 1;
                     if (sessionStorage.holdKey)
                       await new Promise(
                         (resolve) => (window.releaseKey = resolve),
