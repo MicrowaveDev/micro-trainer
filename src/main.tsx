@@ -10,6 +10,7 @@ import { Section, Switch, Location, Shortcuts, type Group } from "./settings";
 import { Icon, Picker, Tool, choices, elapsed } from "./controls";
 import { topicMenu, type Catalog, type Entry } from "./topics";
 type Loaded = { id: string; cards: Card[]; search: boolean };
+const refreshError = "Cannot refresh the interview. Reload in Settings.";
 const termsVersion = "1";
 const themes = { system: "System", light: "Light", dark: "Dark" };
 const languages = { auto: "Auto language", en: "English", ru: "Русский" };
@@ -172,6 +173,9 @@ function App() {
   const [folder, setFolder] = useState<Interview | null>(null);
   const [useStale, allowStale] = useState(false);
   const changing = useRef(false);
+  const focusRead = useRef<Promise<void> | null>(null);
+  const library = useRef<HTMLDivElement>(null);
+  const anchor = useRef<{ row: HTMLElement; top: number } | null>(null);
   const explicitTopic = useRef(false);
   const [refreshing, refresh] = useState(false);
   const [sessionGpt, setSessionGpt] = useState(false);
@@ -936,6 +940,83 @@ function App() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
+  // Refresh changes the native revision. Let foreground commands take priority,
+  // but drain the pending read before asking Rust to change it again.
+  async function foregroundFolder(request: FolderRequest) {
+    if (focusRead.current) await focusRead.current;
+    return folderRequest(request);
+  }
+
+  const focusTarget = React.useEffectEvent(() =>
+    localFolder &&
+    folder?.label &&
+    s.status === "Idle" &&
+    !settings &&
+    !busy &&
+    !changing.current &&
+    !document.querySelector("dialog[open]")
+      ? folder.selected
+      : undefined,
+  );
+  const receiveRefresh = React.useEffectEvent((next: Interview | null) => {
+    if (!next || next.selected !== folder?.selected) {
+      report(refreshError);
+      return;
+    }
+    fail((message) => (message === refreshError ? "" : message));
+    const list = library.current;
+    if (list && list.scrollTop && list.clientHeight) {
+      const top = list.getBoundingClientRect().top;
+      const row = Array.from(list.querySelectorAll("details")).find(
+        (item) => item.getBoundingClientRect().bottom > top,
+      );
+      if (row) anchor.current = { row, top: row.getBoundingClientRect().top };
+    }
+    applyFolder(next, true);
+  });
+  useLayoutEffect(() => {
+    const saved = anchor.current;
+    anchor.current = null;
+    if (saved?.row.isConnected && library.current?.clientHeight)
+      library.current.scrollTop +=
+        saved.row.getBoundingClientRect().top - saved.top;
+  }, [folder]);
+  useEffect(() => {
+    let returning = document.hasFocus();
+    let repeat = false;
+    function blur() {
+      returning = true;
+    }
+    async function refreshSelection(selected: string) {
+      try {
+        do {
+          repeat = false;
+          const next = await folderRequest({ action: "refresh" }).catch(
+            () => null,
+          );
+          if (focusTarget() !== selected) return;
+          if (!repeat)
+            receiveRefresh(next && "cancelled" in next ? null : next);
+        } while (repeat);
+      } finally {
+        focusRead.current = null;
+      }
+    }
+    function focus() {
+      const selected = returning && focusTarget();
+      returning = true;
+      if (!selected) return;
+      allowStale(false);
+      if (focusRead.current) repeat = true;
+      else focusRead.current = refreshSelection(selected);
+    }
+    window.addEventListener("blur", blur);
+    window.addEventListener("focus", focus);
+    return () => {
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", focus);
+    };
+  }, []);
   async function start(trial = false) {
     if (
       !accepted ||
@@ -955,8 +1036,9 @@ function App() {
     fail("");
     try {
       let reviewed = folder;
+      const approvedStale = useStale && !focusRead.current;
       if (localFolder) {
-        const next = await folderRequest({ action: "refresh" });
+        const next = await foregroundFolder({ action: "refresh" });
         if (!next || "cancelled" in next)
           throw new Error("Reload your interview.");
         const changed =
@@ -965,7 +1047,7 @@ function App() {
         reviewed = next;
         applyFolder(next);
         if (
-          (next.stale && !useStale) ||
+          (next.stale && !approvedStale) ||
           !next.cards ||
           changed ||
           next.stale !== folder?.stale
@@ -983,7 +1065,7 @@ function App() {
           ...cfg,
           libraryId: loadedSource?.id,
           ...(localFolder
-            ? { revision: reviewed?.revision, stale: useStale }
+            ? { revision: reviewed?.revision, stale: approvedStale }
             : {}),
           timing: trial ? "afterSpeech" : cfg.timing,
           assistance: !trial && (translation || styleEnabled),
@@ -1273,7 +1355,7 @@ function App() {
       setCatalogError("Cannot index interviews. Check the folder in Settings.");
     }
   }
-  function applyFolder(next: Interview | null) {
+  function applyFolder(next: Interview | null, preserveSearch = false) {
     const same = next?.selected && next.selected === folder?.selected;
     const valid =
       same &&
@@ -1284,7 +1366,7 @@ function App() {
     rememberFolder(next);
     allowStale(false);
     set((c) => ({ ...c, tag }));
-    if (!same || tag !== cfg.tag) search("");
+    if (!same || (!preserveSearch && tag !== cfg.tag)) search("");
   }
   async function changeFolder(request: FolderRequest, fromMenu = false) {
     if (busy || active || changing.current) return;
@@ -1293,7 +1375,7 @@ function App() {
     wait(true);
     fail("");
     try {
-      const next = await folderRequest(request);
+      const next = await foregroundFolder(request);
       if (next && "cancelled" in next) return;
       if (request.action === "select") {
         if (!next?.cards)
@@ -1342,7 +1424,7 @@ function App() {
     try {
       if (localFolder || provider === "folder") {
         wait(true);
-        const response = await folderRequest({
+        const response = await foregroundFolder({
           action: localFolder ? "leave" : "open",
         });
         if (response && "cancelled" in response) return;
@@ -2857,6 +2939,7 @@ function App() {
             )}
           </div>
           <div
+            ref={library}
             className="library"
             data-testid="library"
             key={JSON.stringify([
@@ -2869,7 +2952,8 @@ function App() {
             {matches.length ? (
               <div className="tile">
                 {matches.map((c) => (
-                  <details key={JSON.stringify([c.documentKey, c.blockKey])}>
+                  // Interview titles are unique within a preparation. Its block keys are positional.
+                  <details key={localFolder ? c.question : cardKey(c)}>
                     <summary>
                       {c.question}
                       <Icon name="down" />
