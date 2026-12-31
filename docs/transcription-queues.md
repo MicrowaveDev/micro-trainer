@@ -68,3 +68,11 @@ The worker has a one-hour deadline, an 8 MiB cumulative turn budget and no outpu
 - Locked offline Rust tests passed for archive (6), audio (6), Memora client (12), transcription (5 default and 14 with Whisper), translation (6) and GPT fallback (2). Desktop tests passed with default features (50), whisper-cpu (86) and whisper (86). Locked offline desktop checks passed in all three configurations. Ignored opt-in tests stayed excluded.
 - Synthetic tests cover archive-first saturation, mixed packets, wake and drain, timeouts, worker release across typed sessions, late suggestions, journal write failure, ordered offline replay with a stub decoder, invalid WAVs, destination replacement, no-clobber publication and cancellation. These results do not establish native speech accuracy, device performance, native window teardown or packaging.
 - Prettier, rustfmt for changed files, archive formatting and Git whitespace checks passed. The full desktop formatting check reports a pre-existing import order in `src-tauri/src/language.rs`, outside this change.
+
+## Independent integration check
+
+An isolated copy delayed the recognition worker by 6.5 seconds before the first dequeue. Both mock inputs replayed the same 11.5-second synthetic English WAV with local Whisper base and Silero. The delay and the probe were confined to the test copy.
+
+In the final run each queue reached 96,000 samples. Each rejected 12 blocks covering 6,000–6,480 ms. The precise rejection window depends on scheduling. Both saved WAVs matched all 184,000 input samples per track. Metadata reported Saved for audio and Partial with queueFull for recognition. Automatic recovery returned Restored. Text and segment end times in transcript-restored.json matched an uninterrupted offline pass on both tracks. Both passes transcribed “cache” as “cash”. Recovery addresses missed input and cannot guarantee correct words.
+
+A debug macOS Whisper app bundled successfully and passed strict ad hoc signature verification. No installation, physical capture, private recording or external request was involved. A local Git merge-tree check against the separate recording directory change in #75 found no conflicts.
