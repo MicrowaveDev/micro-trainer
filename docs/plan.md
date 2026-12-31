@@ -8,6 +8,8 @@
 
 [Reference audit G · #131](luna-reference-g.md) checks alternate evidence and diagnoses incomplete card selections on the frozen F responses.
 
+[Draft fidelity I · #135](luna-fidelity-i.md) repaired three unsupported drafts but lost three ready answers in the paired review. No rollout.
+
 [Stage E · #127](luna-capture-e.md) adds opt-in capture and verification for new experiment scripts.
 
 [Luna workflow and archive inventory](luna-fixture-ab.md) records stages A and B. Use the [testing guide](luna-testing.md) for future changes.
