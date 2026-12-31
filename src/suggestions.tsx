@@ -106,6 +106,7 @@ export function useSuggestions(restore: boolean) {
       );
     },
     checking,
+    damaged,
     path: manual || installed,
     busy,
     select,

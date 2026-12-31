@@ -152,6 +152,7 @@ try {
                     await new Promise(
                       (resolve) => (window.releasePack = resolve),
                     );
+                  if (sessionStorage.damaged) throw "Invalid E5 files";
                   if (sessionStorage.noPack) return null;
                   return "/mock/pack";
                 case "choose_path":
@@ -573,6 +574,10 @@ try {
       await page.evaluate(() => (window.invalid = true));
       await refocus();
       await page.getByText("Previous cards", { exact: true }).waitFor();
+      assert.match(
+        await page.getByTestId("selection-mode").innerText(),
+        /Local only · Reload interview/,
+      );
       await source();
       assert(!(await page.getByLabel("Use previous cards once").isChecked()));
       await page.getByLabel("Use previous cards once").check();

@@ -12,7 +12,7 @@ export function Selection({
   credential,
   preferred,
   busy,
-  supported,
+  status,
   choose,
   retry,
   update,
@@ -20,7 +20,7 @@ export function Selection({
   credential: LunaKey;
   preferred: boolean;
   busy: boolean;
-  supported: boolean;
+  status: string;
   choose: (mode: "local" | "assisted") => void;
   retry: () => void;
   update: (action: KeyAction, value?: string) => Promise<boolean>;
@@ -109,6 +109,7 @@ export function Selection({
           AI-assisted
         </button>
       </div>
+      {pane && <small role="status">{status}</small>}
       {!pane ? (
         <p>Match questions to cards on this device.</p>
       ) : (
@@ -247,12 +248,6 @@ export function Selection({
             </div>
           )}
           {error && <small role="alert">{error}</small>}
-          {!supported && (
-            <small>
-              Local only. Use typed or Call input with current answered cards
-              and other assistance off.
-            </small>
-          )}
           {!confirm && !edit && source !== "keychain" && (
             <details
               className="models"
