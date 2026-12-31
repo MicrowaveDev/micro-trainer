@@ -54,3 +54,5 @@ E and G alternated order. Timings cover dispatch through HTTP response, excludin
 All 72 distinct reservations reconciled to 72 successful strict parses with no retries. Usage totaled 110,457 input tokens including 110,241 cache writes, zero cached reads and 6,626 output tokens. Estimated USD 0.017114725 at [published rates](https://developers.openai.com/api/docs/models/gpt-6-luna). Authorization closed. Only aggregate findings are public.
 
 No strategy met both six-of-six gates. Retain E as the simpler baseline. Before proposing two calls, test whether one combined candidate list can preserve interview coverage and supply missing facts on independent questions. Investigate false refusals separately from retrieval misses.
+
+One attribution is borderline. We credited the M1 draft because the source describes setting the rule and coordinating its enforcement. If personal enforcement requires explicit hands-on implementation, Draft falls to 10/18 and F/G to 9/18. The decision holds.
