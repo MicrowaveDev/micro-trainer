@@ -1,5 +1,7 @@
 # Micro Trainer development plan
 
+[Unified Suggestions and grounded drafts · #80](suggestions-rag.md) covers the shared matching and timing controls, the topic menu shortcut and the [private pilot results](suggestions-rag.md#r--observed-results). Runtime generation remains outside this change.
+
 [Final answer retrieval with paraphrases and abstention](retrieval-ad.md) · #66 · [Results and follow-up](retrieval-ad.md#results). E5 ranked 94/99 targets in its raw top three, but accepted 17/33 unsupported near-neighbors. Keep production unchanged.
 
 [Unified topic menu and automatic interview discovery](unified-topics.md) · #59 · Implemented and verified locally. See the [verification results](unified-topics.md#implementation-and-verification).
