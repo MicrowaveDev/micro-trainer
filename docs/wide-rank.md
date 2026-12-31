@@ -13,3 +13,30 @@ Base main 3da9c73. Follow [I–K](https://github.com/MicrowaveDev/micro-trainer/
 ### Review decisions · #108
 
 Each L2 turn takes the next unseen ID from that list. Duplicates consume no turn. Include zero scores. Use sorted unique query terms for deterministic summation. Hash the ordered lists before reading gold labels. Both strategies must retain all 14 C successes and add at least one. Compare whole strategies since only L1 scores the original question as well. First-three results are diagnostic. Check exact equality to C on all 18 untouched lists as an implementation invariant. Reuse existing rankings without new inference.
+
+## Results · #108
+
+L2 kept all 14 original successes and recovered M2, qualifying for independent testing. L1 produced no complete-case gain. Neither strategy has been tested here for answer quality or live use.
+
+| Strategy | Complete at 3 /18 | Complete at limit /18 | Composites at limit /6 | Facts at limit /24 |
+| --- | ---: | ---: | ---: | ---: |
+| C original | 13 | 14 | 3 | 19 |
+| J three from each part, then fill | 12 | 14 | 3 | 20 |
+| L1 rank fusion | 12 | 14 | 3 | 19 |
+| L2 alternating BM25 | 11 | 15 | 4 | 21 |
+| Uncapped union, 17–20 per composite | — | 16 | 5 | 22 |
+
+The limit was ten for every deployable comparison. The union is an availability bound. The 24 required facts belong to the 18 positives. Six unsupported questions had no required facts and did not enter those denominators.
+
+- **M2** gained both required sources within five positions with L2. One had been absent from C. L1 missed it.
+- **M6** had both in the pool but both rerankers discarded one. **M5** lacked one source even in the pool. L2 retained the other. **R4** stayed outside the split path and lacked the required source.
+- **M3 and M4** lost complete coverage at three under L2. Their last required sources moved to positions six and seven. No previous complete case was lost at ten. An interface using only the first three would see a regression.
+- All six direct controls remained covered. All 18 unsplit lists, including six unsupported cases, stayed identical by construction. This gives no new evidence on erroneous suggestions or refusal quality.
+
+### Verification and decision
+
+The original and split-fill lists matched the earlier replay. Predictions were frozen before scoring. The coordinator corrected an average document length error in the independent checker and then matched all 120 ordered lists, including the uncapped union. The worker's frozen rankings never changed.
+
+Synthetic checks covered ties, duplicates, zero scores, lexical scoring, partial evidence and determinism. In one local Python replay over six pools, median merge time was about 0.001 ms, L1 ranking 0.008 ms and L2 ranking 0.081 ms. Building lexical statistics once took about 2.5 ms. The previous E5 run measured another 7.05 ms median for the pair of subqueries. These measurements exclude automatic decomposition and live application overhead.
+
+Test L2 next on new composite questions with a frozen automatic splitting rule. Include unsplit controls and unsupported questions that might trigger splitting. Compare at the actual display depth before considering integration. Do not infer a better generated answer from better source coverage.
