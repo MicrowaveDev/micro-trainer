@@ -24,7 +24,7 @@ python3 -I "${MT_REPLAY_DIR:?}/prepare.py" &&
 MT_LUNA_REPLAY="$MT_REPLAY_DIR/manifest.json" cargo test --locked --offline --manifest-path src-tauri/Cargo.toml luna::contract::replay::historical_responses -- --ignored --exact --nocapture
 ```
 
-Preparation checks frozen requests, source order, unique settlements and response checksums. The private JSON contains six arrays of 30 rows in study order (E, A/B, A/B, C). Each row supplies the original file path, settlement SHA-256 as 32 bytes, candidate count, archived strict flag and expected outcome. Rust rechecks the bytes before decoding and compares decisions, choices and ordered citations per claim. Report the reader rule separately from archived strictness. Acceptance alone establishes neither exact desktop replay nor factual support.
+Preparation checks frozen request hashes, ordered source ID lists, unique settlements and response checksums. The private JSON contains six arrays of 30 rows in study order (E, A/B, A/B, C). Each row supplies the original file path, settlement SHA-256 as 32 bytes, candidate count, archived strict flag and expected outcome. Rust rechecks the bytes before decoding and compares decisions, choices and ordered citations per claim. Report the reader rule separately from archived strictness. Acceptance alone establishes neither exact desktop replay nor factual support.
 
 ## Report
 

@@ -12,3 +12,29 @@ Base 70b3bcb. Build on the [inventory](luna-fixture-ab.md) and [testing guide](l
 ## Scope review · #123
 
 Keep archive reconciliation, checksums and missing or duplicate record controls in the private preparation step. Preserve that step and independent expectations outside Git. Keep Rust to one ignored entry point in a test-only child of the contract plus a synthetic check for swapped valid citations. Read original bytes within MAX_BYTES. Do not construct fake cards for resolution. Avoid logging private data even on failure. Distinguish invalid responses, provider refusals and valid abstentions in six groups of 30. Block on archive corruption and surface unexpected decision changes as regression failures.
+
+## Results · #123
+
+The coordinator cross-checked the six groups against frozen records. Rows count unique responses, including multiple variants of the same questions. The 30 baseline responses reused by the simplified study count only in their original typed group.
+
+| Historical variant | Card | Draft | Abstain | Invalid | Archived strict passes | Changed outcomes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Source use E](luna-use.md) | 10 | 8 | 12 | 0 | 30 | 0 |
+| [Paired A](luna-prompt-pair.md) | 10 | 8 | 11 | 1 | 29 | 0 |
+| Paired B | 10 | 10 | 10 | 0 | 30 | 0 |
+| [Typed A](typed-return.md) | 16 | 5 | 9 | 0 | 30 | 0 |
+| Typed B | 11 | 9 | 9 | 1 | 29 | 0 |
+| [Simple C](simple-luna.md) | 0 | 0 | 30 | 0 | 30 | 0 |
+| **Total** | **57** | **40** | **81** | **2** | **178** | **0** |
+
+The desktop reader accepted 148 flat responses under strict_v1 and 30 nested responses under strict_v2. No compatibility recovery or provider refusal occurred. Paired A contained a card with a nonempty claims array. Typed B contained an abstention with a nonzero card choice. Both decisions contradict the contract and remained invalid. All accepted decisions matched the archived kind, selected position and ordered citation positions per claim.
+
+The simplified variant reproduced 30 valid abstentions. The earlier assessment identified 21 missed opportunities in that group. A zero-difference replay can preserve that failure. The 97 card or draft decisions are not a count of correct or displayable answers.
+
+## Decision
+
+Keep the current reader. Use this baseline for handler changes and investigate any changed decisions before updating expectations. The next comparison should join outcomes with the frozen source eligibility and fact rubrics. Track wrong selections, omissions and false declines separately. This check does not grade sentence meaning, rebuild a desktop request, resolve real library identities, run E5 or exercise Live.
+
+## Verification
+
+The implementation session delivered 06976fb. The coordinator repeated the [private check](luna-testing.md#private-response-replay) and the default offline Rust suite. Replay passed with 180 distinct responses and no changes. The default suite passed 63 tests with three opt-in tests ignored, including this replay. A synthetic test detected swapped valid citation positions. Preparation controls rejected missing records, duplicate records, duplicate response identities and corruption. The reader also rechecks each settlement checksum immediately before parsing. No provider calls or archive edits.
