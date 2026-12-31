@@ -129,20 +129,22 @@
   text-overflow: ellipsis;
 }
 .location > button,
-.fields form button {
+.fields form > button {
   flex: none;
   background: var(--soft);
   border: 1px solid var(--line);
   border-radius: 7px;
   padding: 0 10px;
 }
+.help-anchor {
+  flex: none;
+}
 .help {
   border: 1px solid var(--muted);
   color: var(--muted);
   font-size: 11px;
-  height: 15px;
-  min-height: 15px;
-  width: 15px;
+  min-height: 24px;
+  width: 24px;
   border-radius: 50%;
 }
 .help[aria-describedby] {
@@ -150,11 +152,9 @@
   color: var(--accent);
   background: var(--soft);
 }
-.help [role="tooltip"] {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
+.settings-tip {
+  position: fixed;
+  width: min(300px, calc(100vw - 16px));
   z-index: 1;
   padding: 5px 10px;
   background: #23202c;
@@ -170,7 +170,7 @@
   font-size: 12px;
   font-weight: 450;
   line-height: 1.35;
-  max-height: 110px;
+
   overflow: auto;
 }
 .models summary,
@@ -268,11 +268,6 @@
   margin-top: 8px;
 }
 
-.speech-info {
-  display: grid;
-  gap: 3px;
-  line-height: 1.45;
-}
 .download-status {
   display: flex;
   align-items: center;
@@ -378,7 +373,7 @@
 }
 #suggestions .requirement > summary {
   gap: 6px;
-  min-height: 34px;
+  min-height: 30px;
   color: var(--ink);
   font-weight: 600;
 }
@@ -395,7 +390,44 @@
 .requirement .models:not([open]) svg {
   transform: none;
 }
+
+.with-help,
+.credential {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.with-help > :first-child {
+  flex: 1;
+}
+.credential input {
+  flex: 1;
+  min-width: 0;
+}
+.credential > span:first-child {
+  flex: 0 0 108px;
+}
+.settings code {
+  user-select: text;
+  display: block;
+  overflow-wrap: anywhere;
+}
+.session-key {
+  display: grid;
+  gap: 4px;
+}
 #suggestions .scope {
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
+  margin: 0;
+  color: var(--ink);
+  line-height: 1.35;
+}
+#suggestions .line .help-anchor {
+  margin-left: 0;
+}
+#suggestions .line .pick {
+  margin-left: auto;
+}
+
+#suggestions .pack-options {
+  gap: 5px;
 }

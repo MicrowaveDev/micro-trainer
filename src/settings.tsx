@@ -1,4 +1,5 @@
 import React, { useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "./controls";
 
 const groups = {
@@ -6,7 +7,7 @@ const groups = {
   audio: ["Question input", "microphone"],
   library: ["Answer source", "book"],
   suggestions: ["Suggestions", "search"],
-  assistance: ["AI assistance", "chat"],
+  assistance: ["Answer tools", "chat"],
   appearance: ["Appearance", "display"],
 } as const;
 export type Group = keyof typeof groups;
@@ -57,42 +58,116 @@ export function Section({
   );
 }
 
-function Help({ label, text }: { label: string; text: string }) {
-  const [shown, show] = useState(false);
-  const id = useId();
-  React.useEffect(() => {
-    if (!shown) return;
-    function dismiss(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        show(false);
-      }
-    }
-    window.addEventListener("keydown", dismiss, true);
-    return () => window.removeEventListener("keydown", dismiss, true);
-  }, [shown]);
+type Tip = { id: string; pinned: boolean };
+const HelpContext = React.createContext<{
+  active?: Tip;
+  set: React.Dispatch<React.SetStateAction<Tip | undefined>>;
+} | null>(null);
+
+export function SettingsHelp({ children }: { children: React.ReactNode }) {
+  const [active, set] = useState<Tip>();
   return (
-    <button
-      type="button"
-      className="help"
-      aria-label={label + " details"}
-      aria-describedby={shown ? id : undefined}
-      onMouseEnter={() => show(true)}
-      onMouseLeave={() => show(false)}
-      onFocus={() => show(true)}
-      onClick={(e) => {
-        e.currentTarget.focus();
-        show(true);
+    <HelpContext.Provider value={{ active, set }}>
+      <section className="settings">{children}</section>
+    </HelpContext.Provider>
+  );
+}
+
+export function Help({ label, text }: { label: string; text: string }) {
+  const { active, set } = React.useContext(HelpContext)!;
+  const id = useId();
+  const shown = active?.id === id;
+  const trigger = useRef<HTMLButtonElement>(null);
+  const bubble = useRef<HTMLSpanElement>(null);
+
+  function dismiss() {
+    set((current) => (current?.id === id ? undefined : current));
+  }
+  React.useLayoutEffect(() => {
+    if (!shown) return;
+    const button = trigger.current!;
+    const tip = bubble.current!;
+    function position() {
+      const rect = button.getBoundingClientRect();
+      const bounds = button.closest(".settings")!.getBoundingClientRect();
+      if (
+        !rect.height ||
+        rect.bottom <= bounds.top ||
+        rect.top >= bounds.bottom
+      ) {
+        dismiss();
+        return;
+      }
+      const above = rect.top > innerHeight - rect.bottom;
+      tip.style.maxHeight =
+        (above ? rect.top : innerHeight - rect.bottom) - 8 + "px";
+      tip.style.left =
+        Math.max(
+          8,
+          Math.min(
+            innerWidth - tip.offsetWidth - 8,
+            rect.left + (rect.width - tip.offsetWidth) / 2,
+          ),
+        ) + "px";
+      tip.style.top =
+        (above ? rect.top - tip.offsetHeight : rect.bottom) + "px";
+    }
+    function outside(e: Event) {
+      if (!button.contains(e.target as Node) && !tip.contains(e.target as Node))
+        dismiss();
+    }
+    function key(e: KeyboardEvent) {
+      if (e.key === "Escape") e.preventDefault();
+      if (e.key === "Escape" || e.key === "Tab") dismiss();
+    }
+    position();
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("pointerdown", outside, true);
+    window.addEventListener("focusin", outside, true);
+    window.addEventListener("scroll", position, true);
+    window.addEventListener("resize", position);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("focusin", outside, true);
+      window.removeEventListener("scroll", position, true);
+      window.removeEventListener("resize", position);
+    };
+  }, [shown, id, text]);
+  return (
+    <span
+      className="help-anchor"
+      onMouseEnter={() => {
+        if (!active?.pinned) set({ id, pinned: false });
       }}
-      onBlur={() => show(false)}
+      onMouseLeave={() => {
+        if (!active?.pinned && document.activeElement !== trigger.current)
+          dismiss();
+      }}
     >
-      ?
-      {shown && (
-        <span id={id} role="tooltip">
-          {text}
-        </span>
-      )}
-    </button>
+      <button
+        ref={trigger}
+        type="button"
+        className="help"
+        aria-label={label + " details"}
+        aria-describedby={shown ? id : undefined}
+        onFocus={() => set({ id, pinned: false })}
+        onClick={(event) => {
+          event.currentTarget.focus();
+          if (shown && active.pinned) dismiss();
+          else set({ id, pinned: true });
+        }}
+      >
+        ?
+      </button>
+      {shown &&
+        createPortal(
+          <span ref={bubble} id={id} role="tooltip" className="settings-tip">
+            {text}
+          </span>,
+          document.body,
+        )}
+    </span>
   );
 }
 
@@ -157,6 +232,8 @@ export function Switch({
 }
 
 export function Shortcuts() {
+  const mac = navigator.platform.includes("Mac");
+  const mod = mac ? "⌘ " : "Ctrl + ";
   const ref = useRef<HTMLDialogElement>(null);
   return (
     <>
@@ -169,13 +246,13 @@ export function Shortcuts() {
         {[
           ["Choose in menu", "↑ ↓ Enter"],
           ["Close menu or Settings", "Esc"],
-          ["Search", "⌘ / Ctrl F"],
-          ["Live / All Q&A", "⌘ / Ctrl 1 / 2"],
+          ["Search", mod + "F"],
+          ["Live / All Q&A", mod + "1 / 2"],
           ["Answer style", "1 / 2 / 3"],
           ["Matches", "← →"],
           ["Scroll", "↑ ↓"],
-          ["History", "Alt ↑ ↓"],
-          ["Submit", "⌘ / Ctrl Enter"],
+          ["History", mac ? "⌥ ↑ ↓" : "Alt ↑ ↓"],
+          ["Submit", mod + "Enter"],
         ].map(([label, key]) => (
           <div key={label}>
             {label}

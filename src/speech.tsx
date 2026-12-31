@@ -74,10 +74,14 @@ export function useSpeech(apply: (pair: Files) => void) {
     controls(files: Files, choose: (key: keyof Files) => void) {
       return (
         <>
-          <div className="speech-info">
-            <span>Offline speech recognition</span>
-            <small>149 MB · Hugging Face</small>
-          </div>
+          {!checking && !managed(files) && (
+            <>
+              {files.model && files.silero && (
+                <b role="status">Files selected · Checked at Start</b>
+              )}
+              <small>149 MB · Hugging Face</small>
+            </>
+          )}
           {message && <small role="alert">{message}</small>}
           {checking ? (
             <small>Checking files…</small>
@@ -106,7 +110,7 @@ export function useSpeech(apply: (pair: Files) => void) {
           ) : (
             <>
               {managed(files) ? (
-                <b role="status">Installed · Ready offline</b>
+                <b role="status">Ready offline</b>
               ) : (
                 <button className="primary" id="download" onClick={install}>
                   {message ? "Retry download" : "Download & set up"}
@@ -120,22 +124,21 @@ export function useSpeech(apply: (pair: Files) => void) {
                   Advanced <Icon name="down" />
                 </summary>
                 <small>
-                  Setup installs multilingual Whisper base and Silero v6.2.
-                  Choose both trusted GGML files to override the pair until
-                  restart.
+                  Use two trusted GGML files until quit. Auto and Russian
+                  require multilingual Whisper.
                 </small>
                 <OpenModels />
                 <Location
                   label="Speech model"
                   id="whisper"
-                  hint="Whisper converts speech to text. Auto and Russian require multilingual Whisper."
+                  hint="The download uses multilingual Whisper base to convert speech to text."
                   path={files.model}
                   choose={() => choose("model")}
                 />
                 <Location
                   label="Pause detection"
                   id="silero"
-                  hint="Silero VAD detects when a spoken question ends."
+                  hint="The download uses Silero v6.2 to detect when a spoken question ends."
                   path={files.silero}
                   choose={() => choose("silero")}
                 />

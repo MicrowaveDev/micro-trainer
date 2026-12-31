@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
+import { Help } from "./settings";
 import { Icon } from "./controls";
 
 export type LunaKey = {
@@ -12,7 +13,7 @@ export function Selection({
   credential,
   preferred,
   busy,
-  status,
+  blocker,
   choose,
   retry,
   update,
@@ -20,7 +21,7 @@ export function Selection({
   credential: LunaKey;
   preferred: boolean;
   busy: boolean;
-  status: string;
+  blocker: string;
   choose: (mode: "local" | "assisted") => void;
   retry: () => void;
   update: (action: KeyAction, value?: string) => Promise<boolean>;
@@ -111,7 +112,22 @@ export function Selection({
           AI-assisted
         </button>
       </div>
-      {pane && <small role="status">{status}</small>}
+      {pane && (
+        <>
+          <div className="with-help">
+            <p className="scope">
+              OpenAI receives typed and final Call questions plus up to 10 Q&A
+              pairs. Charges apply. OpenAI may retain data. Answers may be
+              wrong.
+            </p>
+            <Help
+              label="AI-assisted answers"
+              text="On-device search finds relevant cards in this topic. OpenAI can select a prepared answer or draft one with references."
+            />
+          </div>
+          {blocker && <small role="status">Local only · {blocker}</small>}
+        </>
+      )}
       {!pane ? (
         <p>Match questions to cards on this device.</p>
       ) : (
@@ -141,14 +157,14 @@ export function Selection({
                   ? "Key preference unreadable"
                   : source === "file"
                     ? available
-                      ? "Key file saved"
+                      ? "Saved file"
                       : "Key file unavailable"
                     : source === "runtime"
-                      ? "Runtime key configured"
+                      ? "Runtime key"
                       : available === null
                         ? "Checking Keychain…"
                         : available
-                          ? "Key saved in Keychain"
+                          ? "Keychain"
                           : "Keychain key unavailable"}
             </span>
             <Icon name="down" />
