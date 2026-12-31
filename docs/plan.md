@@ -1,5 +1,7 @@
 # Micro Trainer development plan
 
+[Knowledge Packs · #145](knowledge-plan.md) tracks optional background evidence and the A–G acceptance criteria.
+
 [Actor attribution F · #129](luna-attribution-f.md) compares paired instructions and separates frozen scores from alternative-source credit. No rollout.
 
 [Stage D · #125](luna-quality-d.md) compares answer quality across six groups using frozen references and saved assessments.
