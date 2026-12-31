@@ -13,3 +13,7 @@ Start from main 3da9c73. Use the [automatic split holdout](https://github.com/Mi
 ### Review decisions · #112
 
 Use 32 required facts in the 22 sufficient contexts as the main fact denominator. The two other retrieved facts belong to cases requiring abstention. Keep /34 and /36 diagnostic. Count each fact once. Distinguish omission, incorrect content and correct content without valid support. For cards, inspect the original answer. Keep technical failures and any unattempted cases separate from semantic losses. If interrupted, show attempted and unattempted denominators explicitly.
+
+## Offline verification · #112
+
+All 30 ordered lists matched the original C snapshot and the frozen request projection. The 12 composite questions contained ten complete contexts and two incomplete ones. All 12 supported single-source questions had complete contexts. The two missing facts belong to Q18 and Q27. Six challenges have no supported answer. The independent scorer reproduced these counts and passed synthetic checks. This stage establishes retrieval availability only.
