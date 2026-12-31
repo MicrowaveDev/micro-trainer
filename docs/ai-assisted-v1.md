@@ -21,3 +21,20 @@ Test production request parity with synthetic fixtures, fewer than ten candidate
 ## Preflight review
 
 Check duplicate keys before any lossy Value conversion at both JSON layers. Adapt the ten-card instruction and choices to smaller inputs. Test shuffled candidates. Add a dedicated generated visibility path without fake library IDs, draft text or source content in archives. Verify open source focus and reset on revision. Show a dot for an unseen answer even if Local was explicitly selected and finished empty. Test both arrival orders, including selection while pending. Explain drafting on Ready for existing AI-assisted users. Update the dry response and batch evidence to distinguish card, draft, abstain, errors and recovery without leaking text. Keep compatibility with existing measurement fields for prepared results.
+
+## Integration results
+
+AI-assisted now makes one V1 decision. A complete prepared answer takes priority. If the evidence covers the whole question across cards, Luna can draft up to four sentences with references. Missing evidence should yield No match. The existing AI-assisted preference enables all three outcomes. The output cap rose from 512 to 1,024 tokens, so a request can cost more. The request still includes at most ten pairs.
+
+### Offline verification
+
+- Compared the Rust request with the Python reference at 18d54f5 using ten answered fixture cards in reverse order. The JSON objects matched, including the serialized input, instructions, schema and limits.
+- A separate temporary harness compared the Rust reader with the reference on 1,494 distinct synthetic responses. There were zero mismatches in acceptance, outcome, choice, claims or recovery rule. The matrix varied flat and nested shapes, missing and neutral fields, invalid types, conflicting sources, duplicate keys and envelope failures. These are parser cases, not interview accuracy measurements.
+- Ran three synthetic typed turns through the session worker with a local E5 pack and a scripted transport in an isolated test copy. Verified both original question and answer for references 2 and 1 against the actual ranking, abstention with omitted inactive fields, and recovery of prepared card 2 from a mixed result without displaying generated text.
+- Locked offline desktop suites passed with 54 default tests and 92 each for whisper and whisper-cpu. The usual 2, 10 and 10 ignored tests respectively were outside those totals.
+- Frontend build and full mock IPC suite passed in light and dark at 360×460 and 440×540. Review caught two regressions. Closing a long source or changing tabs now restores the draft position, and hidden answers retain the unseen indicator. Regression tests cover both.
+- Packaged a macOS debug app with Whisper and verified its ad hoc signature. The installed app was left alone. Native WebView behavior was not tested.
+
+### Limits
+
+No paid calls, private interview data, microphone capture or live Call audio were used for this integration check. Citations prove that a referenced card exists. They cannot establish that the text follows from it. Live latency, accuracy on new speech and memory use over a long interview remain unmeasured.
