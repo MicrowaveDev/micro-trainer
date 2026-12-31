@@ -1,5 +1,7 @@
 # H · Can Luna avoid choosing incomplete cards?
 
+**Final decision.** [Fresh results](#fresh-results) favor H2 numerically. No variant passed the adoption criteria.
+
 Base 34da60a. [G](luna-reference-g.md) found seven incomplete or unrelated decisions with enough evidence to draft. Test the selection instruction while holding retrieval and response format fixed. Experiment only.
 
 ## Protocol
@@ -20,7 +22,7 @@ H1 already requires coverage. Test reinforcement and order of checking. Reuse A�
 
 Source titles can scope a report to its named project. Its answer must supply the actual fact. Preserve the audited content baseline and also score a conservative sensitivity analysis treating three fresh composites and one diagnostic with generic evidence lacking explicit project scope as insufficient. Require any improvement to survive that check. No edits to prompts or questions after audit.
 
-## Results · #133
+## Pilot results · #133
 
 **Stopped at the prespecified technical gate after 18 diagnostic calls.** No fresh requests were sent and no winner can be selected. Keep runtime behavior unchanged.
 
@@ -49,7 +51,7 @@ Both comparisons gave zero gains, zero losses and five ties. No false declines, 
 
 Estimated total USD 0.00389612 using [Luna rates](https://developers.openai.com/api/docs/models/gpt-6-luna) and reported usage. The authorization is closed. Six observations per arm and variable caching preclude latency or cost rankings. No audio, Live test or production change.
 
-### Decision
+### Pilot decision
 
 Retain the 30 unseen questions for a future authorized comparison. First exercise contradictory outputs offline against existing fixtures. Separate transport or capture failures from isolated invalid answers in the next protocol. Count invalid answers as failures and predefine a repeated-error stopping threshold before collecting any new responses. Preserve strict rejection. The pilot offers no evidence of improved card coverage.
 
@@ -58,3 +60,34 @@ Retain the 30 unseen questions for a future authorized comparison. First exercis
 Resume from 5b8b592 with separate authorization for 90 serial calls up to USD 0.09. Reuse only Q01–30 from the original frozen manifest, in the same order. No reranking, new references, prompt edits, retries or diagnostic calls. Keep the pilot separate. The coordinator owns dispatch, replay and reporting. A new Astra Medium session owns offline checks and blind grading of all fresh triples.
 
 A completed response with contradictory or invalid output counts as an unready technical result. Continue after an isolated invalid result. Stop for three consecutive invalid results in the same arm. Stop immediately for uncertain delivery, capture or usage failure, or insufficient budget. Keep the original promotion bar including zero invalid responses. Verify the rule on synthetic sequences before sending. Recheck paired readiness with Q19, Q20 and Q24 treated as insufficient.
+
+## Fresh results
+
+All 30 fresh triples completed under amendment 8e8705d. The pilot remained separate. No runtime change.
+
+| Measure | H1 · Typed B | H2 · card alone | H3 · facts first |
+| --- | ---: | ---: | ---: |
+| Ready on sufficient contexts | 17/24 | 19/24 | 17/24 |
+| Exact control cards | 9/10 | 9/10 | 9/10 |
+| Ready report answers | 3/6 | 5/6 | 3/6 |
+| Ready composites | 5/8 | 5/8 | 5/8 |
+| Credited facts | 37/45 | 40/45 | 37/45 |
+| Correct declines on negatives | 6/6 | 6/6 | 6/6 |
+| Declines on frozen positives | 4 | 2 | 4 |
+| Unsupported answers (including actor errors) | 3 | 3 | 3 |
+| Actor errors alone | 1 | 2 | 1 |
+| Cards / drafts / declines | 9 / 11 / 10 | 9 / 13 / 8 | 9 / 11 / 10 |
+| Median / nearest-rank p95 ms | 742 / 1162 | 852.5 / 2507 | 724 / 1203 |
+| Estimated USD | 0.0081185 | 0.008561 | 0.0085225 |
+
+All 27 selected cards were eligible, correct and complete. No technical errors occurred. The fresh sample therefore cannot demonstrate fewer incomplete card selections. H2 gained Q12 by keeping two interfaces distinct and Q13 and Q24 by drafting instead of declining. It lost Q20 by assigning a selection decision to the candidate without support. Twenty sufficient cases tied. H3 tied H1 on readiness in all 24. Six negatives were scored separately.
+
+All arms conflated capabilities of two interfaces on Q21 and turned a capability into personal practice on Q23. All declined Q15 despite relevant first-ranked evidence. Q07 exposes a reference problem. The question asks who chose the inputs. The target establishes that inputs were predefined without identifying who chose them. A decline is defensible. Retain the original scores and flag this case for revision before reuse.
+
+Under the prespecified stricter project check, readiness was 15/21, 17/21 and 15/21. Necessary declines were 7/9, 6/9 and 7/9. H2 gained two without losses on those 21 but answered one more ambiguous case. No variant cleared the original safety and control requirements. Keep current behavior. A useful next test would check whether draft claims preserve the actor, interface and distinction between capability and action. One synthetic pass cannot establish general superiority or typical latency.
+
+### Verification and costs
+
+The coordinator verified the frozen manifest, matched all 90 unused requests and checked disjointness against the 18 pilot reservations. Each variant went first ten times. The independent Astra Medium session passed 28 Python tests and four synthetic captures. Both the operator and reviewer checked isolated, interleaved and repeated failures offline. Five Rust fixtures passed. Stage E recorded 90 unique completed responses without retries. Stage C verified all checksums and 90 strict V1 outcomes through the desktop reader. The reviewer graded all 90 shuffled outputs before decoding. Stage D validated proofs against actual cited positions and frozen source IDs. Identical decisions received consistent grades.
+
+Fresh usage cost an estimated USD 0.025202 of the separately authorized USD 0.09 at the linked rates. Including the pilot, estimated total cost was USD 0.02909812 across 108 calls. Both authorizations are closed. No audio or live application session was used.

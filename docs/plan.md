@@ -1,6 +1,7 @@
 # Micro Trainer development plan
 
-[Card coverage H · #133](luna-card-coverage-h.md) stopped after 18 diagnostics on a contradictory abstention. The 30 fresh questions remain unused. No rollout.
+[Card coverage H · #133](luna-card-coverage-h.md) completed 30 fresh triples separately from the 18-call pilot. H2 reached 19/24 with one regression and three unsupported answers. No rollout.
+
 [Actor attribution F · #129](luna-attribution-f.md) compares paired instructions and separates frozen scores from alternative-source credit. No rollout.
 
 [Stage D · #125](luna-quality-d.md) compares answer quality across six groups using frozen references and saved assessments.
