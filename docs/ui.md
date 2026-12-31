@@ -16,7 +16,7 @@ Choose **Settings → Question input** independently of **Answer source**. Use *
 | Demo | Start demo | Synthetic tracks with scripted questions |
 | WAV replay | Play replay | Local Call.wav and Mic.wav from the chosen folder |
 
-Demo and replay leave the physical microphone off. Network options still apply to supported questions. Review the folder and any external processing before starting. After Stop, check the outcome and elapsed session time. An incomplete recording shows a warning and reason. **Open recording folder** opens the archive in the file manager. Expand **Folder path** to select and copy its location. **Back to home** returns to setup without starting capture.
+Demo and replay leave the physical microphone off. With direct GPT, Demo sends only typed questions to OpenAI. Memora search can send scripted questions to the connected server. Live names the service and warns about possible GPT charges before Start. Review the folder and any external processing before starting. After Stop, check the outcome and elapsed session time. An incomplete recording shows a warning and reason. **Open recording folder** opens the archive in the file manager. Expand **Folder path** to select and copy its location. **Back to home** returns to setup without starting capture.
 
 ## Settings and contextual help
 
@@ -71,9 +71,9 @@ Use consecutive numbered level-three headings starting at 1. Match each title ex
 
 An optional `company` in the metadata sets the company tag. A local `2026-03-03-practice.trainer.json` containing only `{"company":"example"}` overrides it. Each card uses the full stem as document key and a block key such as `q01`. Tags are company if known, role, interview and then the original topics.
 
-Before Start, save your edits and switch back to the Micro Trainer window in **Live** or **All Q&A**. With Interview folder active, the app rereads the selected preparation on return. It keeps your search and any topic that still applies. An expanded question stays open if its title is unchanged and it still matches. Check the topic and answer timing after editing. In Settings, use **Reload** to discover new files and reread the selection.
+Before Start, save your edits and switch back to the Micro Trainer window in **Live** or **All Q&A**. With Interview folder active, the app rereads the selected preparation on return. It keeps your search and any topic that still applies. An expanded question stays open if its title is unchanged and it still matches. Check the topic in Live and answer timing in Suggestions after editing. In Settings, use **Reload** to discover new files and reread the selection.
 
-Start checks the selection again. If cards changed since review, check the updated topic and timing and start again. Cards stay fixed throughout the session. A missing interview never selects a different document.
+Start checks the selection again. If cards changed since review, check the updated topic and start again. Cards stay fixed throughout the session. A missing interview never selects a different document.
 
 If you see **Previous cards**, repair the files and switch back or use **Reload**. To use the last good copy instead, choose **Use previous cards once** in Settings. Returning to the window for another automatic refresh clears that choice. On a fresh launch there is no cached copy.
 
@@ -97,7 +97,7 @@ Only the exact argument `--demo` selects demo on startup. It leaves Start demo i
 | Timing | Choose when to suggest answers for Call or WAV. Changing matching modes preserves the timing choice. Timing stays hidden for typed input or when transcription is off. Local matching of typed questions works without E5. |
 | Local card search | Prepare the shared pack for local suggestions during speech and AI-assisted ranking, even before loading cards. Local setup needs no key. |
 | OpenAI key | Save a masked value in macOS Keychain. Cancel, Local, switching sections and leaving Settings discard the unsaved value. Use Advanced key options for a private file. |
-| Ready | Check which mode will actually start. Even for a saved preference, review what OpenAI receives, how it selects or drafts an answer, the cost and possible errors. Select the mode to open Suggestions. Done returns focus to the mode with the same topic and input. |
+| Ready | Check which mode will actually start. For Local + AI-assisted, review what OpenAI receives, charges, possible retention and errors. Select the mode to review selection, drafting and timing in Suggestions. Done returns focus to the mode with the same topic and input. |
 
 **Local** keeps the saved source without opening Keychain. **AI-assisted** can open with no key or pack. OpenAI can select a prepared answer or draft one with references. Both may be wrong. OpenAI receives each eligible question and up to ten question/answer pairs. Charges apply and the provider may retain data. Press Enter or **Save key** to store a pasted value in Keychain after a local format check. Expand **OpenAI key** to replace or remove a saved key. **Replace key** always starts empty. Opening the search row closes key setup and discards unsaved edits. If access fails, unlock Keychain and retry. Confirm **Remove key** to delete the entry and return to Local. Forgetting a file or disabling a runtime key leaves the original source untouched. Use Advanced key options to reuse a runtime key after removal.
 
@@ -110,6 +110,10 @@ With AI-assisted preferred and a Keychain key saved, the app checks access once 
 If an otherwise eligible session is waiting on pack restoration or key access, Ready shows **Checking…** and pauses Start. The mode still opens Settings so you can switch to Local immediately. When E5 is missing, Local Start stays available during the key check. A missing pack, inaccessible key or incompatible setup leaves Ready on Local. If deletion succeeds but the preference cannot be cleared, the app reports the missing key and lets you retry removal. Compatible starts use the selected mode automatically without another checkbox.
 
 ## Live matches
+
+**Preparing…**, **Stopping…** and **Finalizing…** appear beside Stop. A failed start returns to setup with the reason. The timer and meters indicate active recording. **Listening…** applies to Call with speech recognition. **Recording without transcription** captures both tracks. Type a question for manual lookup. Demo and WAV replay identify their own inputs.
+
+A skipped turn stays out of the reader. In a library session, if **Ask** stays enabled with an empty field, use it to submit the latest skipped turn. A search in progress, a failed search and a completed search with no match have distinct results. The question, source labels and match counter help identify the answer. **New question** stays within reach while you scroll.
 
 On each new question, Local appears first. A dot marks an unseen draft or a different prepared answer, even when you explicitly stay on an empty Local tab. When Local has no match and AI-assisted does, the reader switches once unless you chose a tab or held the reader. A refusal, invalid response, unavailable service or **No match** leaves Local usable. Each tab retains its scroll position. Use Left and Right when focused on the tabs.
 
@@ -178,7 +182,7 @@ For a synthetic folder replay, follow [offline verification](early-live.md#offli
 
 ## Answer timing
 
-For Call or WAV, choose **Local JSON** or **Interview folder** under **Settings → Answer source**, load cards and open **Suggestions**. With transcription off, type questions while recording. With recognition on, answers normally appear after a question ends. Check the summary before Start.
+For Call or WAV, choose **Local JSON** or **Interview folder** under **Settings → Answer source**, load cards and open **Suggestions**. With transcription off, type questions while recording. With recognition on, answers normally appear after a question ends. Open **Local timing** help in Suggestions for the difference between Automatic and After speech. Live keeps runtime warnings about changes to timing and search.
 
 On Apple silicon with Whisper, **Automatic** can suggest one answer during English speech. Choose English or Auto, include at least two answered cards in the topic, set up Whisper and Silero and turn off Answer tools. Auto still needs a matching English word or ASCII term. Choose **After speech** to wait for completed questions. Changing the topic, language or assistance preserves your timing preference. Russian and the separate Answer tools use completed questions. With AI-assisted answers, early suggestions stay local and OpenAI receives only eligible final or typed questions.
 
@@ -198,7 +202,7 @@ Suggestions can be wrong or missing. When the recognizer receives the next stret
 | Topic menu and source settings | Distinguish preparations | Show the date and role at selection time. Keep exact identifiers in Settings for troubleshooting. |
 | After Stop | Verify the outcome, inspect files or prepare another session | A path alone does not confirm success. An isolated plus has no stated effect. Use a status heading, session elapsed time, an explicit folder action and a labeled return to setup. Expand the selectable path only when needed. |
 
-Keep failures visible independently of folder availability. A partial archive may have gaps. Elapsed time is session time, not measured audio length. Avoid inferring transcript completeness or a total question count from the live display.
+Keep failures visible independently of folder availability. A partial archive may have gaps. After capture, **Recording failed** shows the reason, session time and any available path for inspection. Only saved and partial recordings support **Open recording folder**. Check the cause before starting again. Elapsed time is session time, not measured audio length. Avoid inferring transcript completeness or a total question count from the live display.
 
 The mocked Chromium suite covered keyboard disclosure, folder opening, return to setup, partial results, stale cards and selection. A separate local check exercised a long path and a failed open at 360 × 460 and 440 × 540 in both themes. The installed macOS build restored the remembered interview and showed the compact header on both tabs. No live recording was made for this review.
 

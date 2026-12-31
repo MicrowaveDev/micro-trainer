@@ -148,9 +148,10 @@ try {
             else if (window.holdArchive) {
               window.frame.status = "Preparing";
               delete window.frame.path;
-            } else if (args.options.earlyPack && window.prepareEarly)
+            } else if (args.options.earlyPack && window.prepareEarly) {
               window.frame.status = "Preparing";
-            else window.add(1);
+              delete window.frame.path;
+            } else window.add(1);
             return sessionId;
           }
           if (cmd === "local_styles") {
@@ -748,6 +749,10 @@ try {
   );
   assert.equal(await page.getByRole("checkbox").count(), 0);
   await fits();
+  assert.match(
+    await page.locator(".readiness").innerText(),
+    /Memora receives questions.*company tag.*External embeddings/,
+  );
   await shot("company-selected");
   await page.setViewportSize({ width: 440, height: 540 });
   await fits();
@@ -809,9 +814,9 @@ try {
   await page.getByLabel("OpenAI API key").fill("mock-only");
   await button("Done").click();
   assert.match(await page.getByTestId("source-summary").innerText(), /GPT/);
-  assert.doesNotMatch(
-    await page.locator(".workspace").innerText(),
-    /OpenAI|charges/i,
+  assert.match(
+    await page.locator(".readiness").innerText(),
+    /OpenAI receives unmatched typed questions.*Charges may apply/,
   );
   const language = button("Interview language");
   assert.equal(await language.textContent(), "Auto language");
@@ -1418,6 +1423,10 @@ try {
   const question = page.getByLabel("Question", { exact: true });
   await page.getByText("Text only · No recording").waitFor();
   assert.equal(await question.inputValue(), "What is a cache?");
+  assert.equal(
+    await page.locator(".reading").innerText(),
+    "Edit the sample or press Enter to ask.",
+  );
   await shot("sample-practice");
   await page.locator(".ask button:enabled").waitFor();
   await question.press("Enter");
@@ -1485,9 +1494,9 @@ try {
   await button("Done").click();
   await matrix("typed");
   assert.match(await page.getByTestId("source-summary").innerText(), /GPT/);
-  assert.doesNotMatch(
-    await page.locator(".workspace").innerText(),
-    /OpenAI|charges/i,
+  assert.match(
+    await page.locator(".readiness").innerText(),
+    /OpenAI receives typed questions.*Charges may apply/,
   );
   assert.equal(await agreement.count(), 0);
   await reviewWithdrawal();
@@ -2140,10 +2149,16 @@ try {
   await accept();
   await choose("Interview language", "Русский");
   assert(await toggle.isEnabled());
-  assert.match(await page.getByTestId("timing").innerText(), /after speech/i);
+  await button("Settings").click();
+  await expand("suggestions");
+  await page.getByText(/Choose English or Auto/).waitFor();
+  await button("Done").click();
   await matrix("after-speech");
   await choose("Interview language", "English");
-  assert.match(await page.getByTestId("timing").innerText(), /during English/);
+  assert.doesNotMatch(
+    await page.locator(".readiness").innerText(),
+    /during English|after speech/,
+  );
   await matrix("automatic-ready");
   await button("Settings").click();
   await expand("suggestions");
@@ -2202,6 +2217,7 @@ try {
   await earlyStatus({ speechBackend: "CPU · GPU setup failed" });
   await backend.filter({ hasText: "GPU setup failed" }).waitFor();
   await page.mouse.move(0, 0);
+  assert.equal(await page.locator(".reading").innerText(), "");
   await matrix("early-preparing");
   await toggle.click();
   await backend.waitFor({ state: "hidden" });
@@ -2386,10 +2402,10 @@ try {
   assert.equal(await button("Answer timing").count(), 0);
   assert.equal(await button("Choose temporary folder").count(), 0);
   await button("Done").click();
-  await page
-    .getByTestId("timing")
-    .filter({ hasText: "after speech" })
-    .waitFor();
+  assert.doesNotMatch(
+    await page.locator(".readiness").innerText(),
+    /after speech/,
+  );
   await toggle.click();
   await page.getByLabel("Recording").waitFor();
   assert.equal(await page.evaluate(() => window.options.earlyPack), "");

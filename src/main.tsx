@@ -1158,9 +1158,7 @@ function App() {
           next.stale !== folder?.stale
         ) {
           if (!next.error)
-            fail(
-              "Interview updated. Review the topic and timing, then start again.",
-            );
+            fail("Interview updated. Check the topic and start again.");
           configure("library", "#library .pick");
           return;
         }
@@ -1342,8 +1340,10 @@ function App() {
       ) ?? [],
     [cards, cfg.tag, filter],
   );
-  if (["Saved", "Partial"].includes(s.status)) {
-    const partial = s.status === "Partial";
+  // Only a recording checkpoint supplies a path. Failed starts stay in setup.
+  const failedRecording = s.status === "Failed" && !!s.path;
+  if (failedRecording || ["Saved", "Partial"].includes(s.status)) {
+    const partial = s.status === "Partial" || failedRecording;
     const repairing = !partial && s.repair === "Running";
     const transcript = !partial && s.recognition?.status === "Partial";
     const cause = {
@@ -1360,13 +1360,22 @@ function App() {
             <Icon name={partial ? "warning" : "check"} />
           </div>
           <h1 role="status">
-            {partial ? "Recording incomplete" : "Recording saved"}
+            {failedRecording
+              ? "Recording failed"
+              : partial
+                ? "Recording incomplete"
+                : "Recording saved"}
           </h1>
           <p className="duration">
             Session time · <span>{elapsed(s.elapsedMs)}</span>
           </p>
           {(partial || s.error) && (
-            <p role="alert">{s.error || "Some audio may be missing."}</p>
+            <p role="alert">
+              {s.error ||
+                (failedRecording
+                  ? "No usable recording."
+                  : "Some audio may be missing.")}
+            </p>
           )}
           {transcript &&
             (repairing ? (
@@ -1389,15 +1398,17 @@ function App() {
             ))}
           {s.path && (
             <>
-              <button
-                className="open-recording"
-                onClick={() => {
-                  fail("");
-                  void control("open");
-                }}
-              >
-                <Icon name="folder" /> Open recording folder
-              </button>
+              {!failedRecording && (
+                <button
+                  className="open-recording"
+                  onClick={() => {
+                    fail("");
+                    void control("open");
+                  }}
+                >
+                  <Icon name="folder" /> Open recording folder
+                </button>
+              )}
               <details>
                 <summary>
                   Folder path <Icon name="down" />
@@ -1734,11 +1745,6 @@ function App() {
   const eligible =
     localSpeech && !!cards && cfg.timing === "automatic" && !timingReason;
   const canSuggest = eligible && !!suggestions.path;
-  const timingSummary = canSuggest
-    ? lunaEnabled
-      ? "Local suggestions may appear during English speech. AI-assisted matching waits for the final question."
-      : "Answers may appear during English speech if checks pass at Start."
-    : "Answers appear after speech.";
   const missingSilero =
     !typed && !noSpeech && cfg.mode !== "demo" && !cfg.silero.trim();
   function pendingSetup():
@@ -1917,6 +1923,18 @@ function App() {
       />
     </label>
   );
+  function waitingMessage() {
+    if (!recording || stopping) return null;
+    if (typed) {
+      if (trial) return "Edit the sample or press Enter to ask.";
+      return direct ? "Ask GPT" : "Ready for questions";
+    }
+    if (cfg.mode === "demo")
+      return direct ? "Only typed questions go to GPT." : "Playing demo…";
+    if (noSpeech) return "Recording without transcription";
+    return cfg.mode === "replay" ? "Transcribing replay…" : "Listening…";
+  }
+  const prompt = current?.text ?? waitingMessage();
   const sourceLabel =
     assisted && card
       ? "Prepared"
@@ -2032,32 +2050,19 @@ function App() {
           </>
         )}
     </>
-  ) : (
+  ) : !current ? null : (
     <p>
       {assisted
         ? luna?.status === "Pending"
           ? "Preparing an answer…"
           : luna?.status === "Unavailable"
-            ? "AI-assisted selection unavailable"
+            ? "AI-assisted answers unavailable"
             : luna?.status === "Refused"
               ? "OpenAI declined this question"
               : luna?.status === "Invalid response"
                 ? "Invalid response from OpenAI"
                 : luna?.status
-        : (current?.result ??
-          (typed
-            ? trial
-              ? "Press Enter to try the sample or write your own question."
-              : direct
-                ? "Type a question to ask GPT."
-                : "Questions stay out of your interview archive."
-            : cfg.mode === "demo"
-              ? direct
-                ? "Type a question to ask GPT. Scripted prompts stay local."
-                : "First scripted question at 4.7 seconds."
-              : cfg.model
-                ? "Local transcription enabled."
-                : "Audio only. Type a question below."))}
+        : current?.result}
     </p>
   );
 
@@ -2125,9 +2130,15 @@ function App() {
       )}
       {active && (
         <div className="bar levels">
-          {typed ? (
+          {stopping || s.status === "Finalizing" ? (
+            <b role="status">
+              {s.status === "Finalizing" ? "Finalizing…" : "Stopping…"}
+            </b>
+          ) : !recording ? (
+            <b role="status">{s.status}…</b>
+          ) : typed ? (
             <b>Text only · No recording</b>
-          ) : recording ? (
+          ) : (
             <>
               <time aria-label="Recording">● {elapsed(s.elapsedMs)}</time>
               {["Call", "Mic"].map((n, i) => (
@@ -2137,8 +2148,6 @@ function App() {
                 </span>
               ))}
             </>
-          ) : (
-            <b>{s.status}…</b>
           )}
           {startButton}
         </div>
@@ -2903,13 +2912,15 @@ function App() {
             <div className="welcome">
               <h2>Get answers during a call</h2>
               <p>
-                {speech.checking
-                  ? "Checking speech files…"
-                  : speech.message
-                    ? "Speech files need attention."
-                    : info?.speech
-                      ? "Recognize questions on this device."
-                      : "This build supports typed questions."}
+                {!info
+                  ? "Loading…"
+                  : speech.checking
+                    ? "Checking speech files…"
+                    : speech.message
+                      ? "Speech files need attention."
+                      : info?.speech
+                        ? "Recognize questions on this device."
+                        : "Speech recognition unavailable in this build."}
               </p>
               {info?.speech && (
                 <button
@@ -2955,13 +2966,17 @@ function App() {
                   <h2>
                     {needsSetup
                       ? "Finish setup"
-                      : typed
-                        ? "Type questions"
-                        : cfg.mode === "demo"
-                          ? "Practice with sample questions"
-                          : noSpeech
-                            ? "Transcription is off"
-                            : "Ready to start"}
+                      : !typed && speech.checking
+                        ? "Checking speech files…"
+                        : typed && !searchable
+                          ? "Browse All Q&A"
+                          : typed
+                            ? "Type questions"
+                            : cfg.mode === "demo"
+                              ? "Scripted demo"
+                              : noSpeech
+                                ? "Transcription is off"
+                                : "Ready to start"}
                   </h2>
                   {showSelection &&
                     cards &&
@@ -2982,24 +2997,38 @@ function App() {
                     )}
                   {lunaEnabled && (
                     <p className="disclosure">
-                      OpenAI receives the question and up to 10 Q&A pairs to
-                      select or draft an answer. Charges apply. Answers may be
-                      wrong. OpenAI may retain data.
+                      OpenAI receives the question and up to 10 Q&A pairs and
+                      may retain data. Charges apply. Answers may be wrong.
                     </p>
                   )}
                   {typed ? (
                     <p>
-                      {cfg.provider === "browse"
-                        ? "Browse cards in All Q&A. Live search is off."
-                        : "No audio or recording files."}
+                      {searchable ? "No recording." : "Live search is off."}
                     </p>
                   ) : cfg.mode !== "device" ? (
                     <p>{audioNotice}</p>
                   ) : noSpeech && searchable ? (
                     <p>Type questions while recording.</p>
                   ) : null}
-                  {spoken && searchable && cards && !manualInput && (
-                    <p data-testid="timing">{timingSummary}</p>
+                  {cfg.provider === "connected" && (
+                    <p>
+                      Memora receives questions and may receive the company tag.
+                      External embeddings may apply.
+                    </p>
+                  )}
+                  {gpt && (
+                    <p>
+                      OpenAI receives {direct ? "" : "unmatched "}
+                      {typed || noSpeech || cfg.mode === "demo"
+                        ? "typed questions"
+                        : cfg.mode === "replay"
+                          ? "replayed Call and typed questions"
+                          : "Call and typed questions"}
+                      . Charges may apply.
+                      {cfg.mode === "demo" &&
+                        direct &&
+                        " Scripted prompts stay local."}
+                    </p>
                   )}
                   <button
                     className="change-input"
@@ -3011,7 +3040,7 @@ function App() {
                       : "Change input"}
                     <Icon name="next" />
                   </button>
-                  {noSpeech && info?.speech && (
+                  {noSpeech && info?.speech && !speech.checking && (
                     <button onClick={() => configure("speech", "#download")}>
                       Set up speech recognition →
                     </button>
@@ -3133,14 +3162,7 @@ function App() {
                         e.currentTarget.scrollTop;
                   }}
                 >
-                  <h2>
-                    {current?.text ??
-                      (typed
-                        ? "Type a question below"
-                        : recording
-                          ? "Listening…"
-                          : s.status)}
-                  </h2>
+                  {prompt && <h2>{prompt}</h2>}
                   {ranked.length > 1 ? (
                     ranked.map((item, i) => (
                       <div className="match-row" key={cardKey(item)}>
