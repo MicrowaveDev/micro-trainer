@@ -23,3 +23,20 @@ Test fresh, legacy, custom, interrupted, unavailable and conflicting paths, veri
 ## Preflight review · #92
 
 Handle both old home preference keys. Preserve an explicitly saved Documents path and explicit re-selection of the old home default after transition. Recover only the last recording location until a successful non-text Start, never scan Documents indiscriminately. Check managed ownership, active markers, regular files and directory ancestors before migration and destructive operations. Track completion or intentional removal independently per pack. Allow retry after failed staging. Preserve manual versus managed verification during Start and repair. Keep the #91 focus targets for the key field, Retry and expanded search summary. Experimental folders remain outside automatic migration.
+
+## Results · #92
+
+The new default is `~/MicroTrainer/records`. Each managed installer uses a private staging directory and activates verified files in its own subtree of `~/MicroTrainer/models`. The app retains the old managed files for rollback. Allow additional disk space for the copy. A per-pack completion marker keeps removal from importing the old copy again. A pack used only by an experiment is outside the managed roots. Use Local card search to install it, or select a trusted folder temporarily.
+
+The setup shortcut opens the missing requirement. A working key stays collapsed. The download shows the size and origin, while Advanced holds temporary folder selection and technical details. Local timing is separate. Clearing a temporary speech override restores the managed pair when available.
+
+### Review and independent checks
+
+- The original code saved the new recording root as soon as the worker returned its ID. A synthetic delayed startup failure reproduced loss of the previous recovery location. The fix waits for an archive path on a matching recording or completed session. A manual folder choice can still check for interrupted sessions.
+- A separate Chromium harness exercised nine preference combinations with failed and successful starts, reloads and explicit old-folder choices. It also checked the setup shortcut, recovery, damaged files and a blocked key in both themes at both sizes.
+- Two independent Rust tests in a temporary copy used tiny synthetic speech and search packs. Both rejected corrupt content, retried successfully, ignored unrelated files, preferred the installed copy, preserved unknown files and stayed removed on reopen.
+- The frontend build and offline mock IPC suite passed. Locked desktop tests passed with 57 default and 96 each for whisper and whisper-cpu (2, 10 and 10 ignored). Archive tests passed (6), as did transcription tests (5 default and 14 with Whisper). The macOS debug app with Whisper passed ad hoc signature verification.
+
+Checks were local to macOS with synthetic stores and mocked IPC. No real upgrade, microphone, Keychain, download or paid request was exercised. Windows and Linux execution and native WebView behavior remain unverified locally.
+
+At 360×460 the expanded search setup shows the reason and download action immediately. Reading the entire data disclosure in this state requires scrolling.
