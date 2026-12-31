@@ -67,3 +67,62 @@ The synthetic suite checks schema structure and local parsing only. Provider
 acceptance, generation reliability, factual accuracy, latency and cost remain
 untested. This proposal cannot repair or replace any observation from the
 frozen study. Keep the two protocols separate.
+
+## Stage E · Opt-in capture
+
+Run from the repository root with cached Rust dependencies. Each demo creates
+a private temporary run outside Git and removes it on exit. Use a trusted
+system temporary directory. The examples need no key or network.
+
+```sh
+export PATH="$HOME/.cargo/bin:$PATH" CARGO_PROFILE_TEST_DEBUG=0
+(cd experiments/luna-single-call && python3 -B -m unittest -v)
+python3 -B experiments/luna-single-call/capture_demo.py
+python3 -B experiments/luna-single-call/capture_demo.py --rust
+cargo test --locked --offline --manifest-path src-tauri/Cargo.toml luna::fixtures
+cargo test --locked --offline --manifest-path src-tauri/Cargo.toml
+```
+
+[The demo](capture_demo.py) freezes four cases before injecting any response.
+It rebuilds the v1 requests and ordered IDs from the original plan for fresh
+reads. Expect four synthetic dispatches and four verified captures. The
+optional command passes anonymous folder names, response digests, candidate
+counts and independent expectations to the ignored Rust test. It requires
+confirmation for all rows. The desktop reader should select card 2, cite 2
+then 9 in separate claims, abstain on missing color information and reject
+truncated JSON. These checks cover byte fidelity and decision structure only.
+
+### Using capture.py in a new experiment
+
+1. Prepare one fresh, trusted, owner-only run directory outside Git. Keep the
+   independent plan and reference material private. Use one `Attempt` per
+   case and variant. Supply an experiment revision, explicit `synthetic` or
+   `authorized` origin, stable case and variant IDs, frozen reference bytes,
+   the ordered tuple of distinct (document key, block key) pairs used to
+   build the request and its final serialized bytes (at most 16,000).
+   Preflight every attempt with `attempt.freeze()` before starting.
+2. Call `raw = record(run, attempt, send)`. The helper exclusively reserves
+   the hash of the case and variant, writes the versioned freeze and exact
+   request, then calls `send(request_bytes)` once. The caller must disable
+   retries and redirects, send those bytes unchanged and return the HTTP
+   status and original body bytes without parsing. Keep all credentials,
+   headers and error details out of inputs and logs. A 2xx body up to
+   96 KiB is saved verbatim, even if malformed. The final `complete.json`
+   binds the freeze and response checksums. Only then parse the result.
+3. Stop on any error or interruption. An oversized body, non-2xx or transport
+   exception leaves the reservation unresolved. Never replace, retry or
+   recreate an attempt in another run. Use `replay(run, independent_attempt)`
+   for read-only verification against the original plan. Check every planned
+   row. Missing or inconsistent data must stop the study.
+
+The helper trusts the caller's plan, private filesystem and transport. POSIX
+directories use mode 0700 and files 0600. On other systems enforce access
+with private ACLs. Checksums detect corruption and do not authenticate the
+writer. The raw response SHA-256 covers the entire envelope. Stage D must
+separately fingerprint the parsed answer at grading time, bind it to the
+frozen reference and attempt, and review semantic support.
+
+Recording grants no permission to spend. Real dispatch requires separate
+authorization, a budget and an external reservation and settlement ledger.
+The demo provides no provider transport. It leaves the desktop batch,
+historical replay and billing controls unchanged.
