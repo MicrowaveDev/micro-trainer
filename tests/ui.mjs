@@ -348,7 +348,9 @@ try {
     assert.equal(await agreement.count(), 0);
   };
   const checkRecordingConsent = async () => {
-    await page.getByText("System audio + mic", { exact: true }).waitFor();
+    await page
+      .getByText(/^(Records system audio|System audio) \+ mic$/)
+      .waitFor();
     assert.equal(await page.getByRole("checkbox").count(), 1);
     assert(await toggle.isDisabled());
   };
@@ -694,7 +696,7 @@ try {
   await button("Done").click();
   assert.equal(await toggle.textContent(), "Start session");
   assert(await toggle.isEnabled());
-  await page.getByText("Ready to start").waitFor();
+  await page.getByRole("heading", { name: "Start recording" }).waitFor();
   await shot("ready");
   assert.deepEqual(await startGeometry(), initialStart);
   await choose("Audio input", /WAV replay/);

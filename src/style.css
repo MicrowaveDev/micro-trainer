@@ -1175,3 +1175,22 @@ dialog .connect {
 .terms-copy:focus-visible {
   outline-offset: 2px;
 }
+
+.readiness .recording-guide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  margin: 4px 0 10px;
+}
+.recording-guide .help {
+  border: none;
+  padding: 0;
+  width: 26px;
+  min-height: 28px;
+  cursor: help;
+}
+.recording-guide .help svg {
+  width: 15px;
+  height: 15px;
+}

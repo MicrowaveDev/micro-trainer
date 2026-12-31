@@ -1890,6 +1890,13 @@ function App() {
       report(e);
     });
   }
+  const recordingGuide =
+    cfg.mode === "device" &&
+    searchable &&
+    !noSpeech &&
+    !needsSetup &&
+    !speech.checking &&
+    !checkingLuna;
   const startButton = (
     <button
       className={"primary" + (active ? " stop" : "")}
@@ -2976,8 +2983,30 @@ function App() {
                               ? "Scripted demo"
                               : noSpeech
                                 ? "Transcription is off"
-                                : "Ready to start"}
+                                : checkingLuna
+                                  ? "Checking setup…"
+                                  : recordingGuide
+                                    ? "Start recording"
+                                    : "Ready to start"}
                   </h2>
+                  {recordingGuide && (
+                    <p className="recording-guide">
+                      Get suggestions as you listen or type.
+                      <Help
+                        key={String(lunaEnabled)}
+                        label="Live suggestions"
+                        text={
+                          "Questions come from the call or your keyboard. Allow system audio and microphone access if prompted." +
+                          (localLibrary || cfg.provider === "fixture"
+                            ? " We search your cards on this device."
+                            : "") +
+                          (lunaEnabled
+                            ? " OpenAI receives each typed or final Call question and up to 10 Q&A pairs to select or draft an answer. Charges apply. OpenAI may retain data. Check answers for mistakes."
+                            : "")
+                        }
+                      />
+                    </p>
+                  )}
                   {showSelection &&
                     cards &&
                     (typed || cfg.mode === "device") && (
@@ -2995,7 +3024,7 @@ function App() {
                         {selectionStatus} <Icon name="next" />
                       </button>
                     )}
-                  {lunaEnabled && (
+                  {lunaEnabled && !recordingGuide && (
                     <p className="disclosure">
                       OpenAI receives the question and up to 10 Q&A pairs and
                       may retain data. Charges apply. Answers may be wrong.
@@ -3036,7 +3065,9 @@ function App() {
                     onClick={() => configure("audio", "#audio .pick")}
                   >
                     {cfg.mode === "device"
-                      ? "System audio + mic"
+                      ? recordingGuide
+                        ? "Records system audio + mic"
+                        : "System audio + mic"
                       : "Change input"}
                     <Icon name="next" />
                   </button>
