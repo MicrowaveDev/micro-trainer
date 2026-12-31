@@ -13,3 +13,22 @@ Base 34da60a. [K](https://github.com/MicrowaveDev/micro-trainer/pull/140) found 
 ## Scope review · #141
 
 Use short answer prefixes supported within the same source. Avoid global ownership labels for mixed roles. Check E5 truncation and request size. Track reorderings, replacements and byte-identical requests separately. Recompute eligible positions and resolve citations against each ranking. Count unsupported declines only on the six negatives. Require zero new unsupported answers. If the three missing project associations cannot be established, interpret L as highlighting existing evidence only.
+
+## Offline results · #141
+
+The Astra Medium session inspected the 120 sources before receiving any evaluation cases. It added 46 short prefixes (5 interview, 34 bank and 7 report entries). All 125 supporting excerpts were checked against their own source. The other 74 entries stayed unchanged. The longest prefix had 126 characters. The longest enriched passage used 357 of 512 E5 tokens. No truncation occurred.
+
+None of K's three missing project associations could be verified from the individual source. L tests making existing context more prominent. It does not test adding independently verified metadata from other documents.
+
+| Cutoff | Baseline facts / 45 | Enriched facts / 45 | Baseline complete questions / 24 | Enriched complete questions / 24 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 31 | 31 | 14 | 14 |
+| 3 | 43 | 42 | 22 | 21 |
+| 5 | 44 | 43 | 23 | 22 |
+| 10 | 45 | 45 | 24 | 24 |
+
+The original E5 run reproduced all 30 ordered lists. Enrichment changed membership for 25 questions and only the order for four. Overall 260/300 source memberships persisted. Three required facts rose, three fell and 39 retained their best rank. All ten control targets remained present. These counts use frozen eligible IDs and cannot establish a missing relationship. The baseline already saturated top-ten coverage.
+
+Q05 was byte-identical and can reuse its archived response. The other 29 requests differ. Total serialized size across all 30 grew from 289,711 to 304,324 bytes. This is a byte comparison, not a token bill. Five Rust fixtures passed and desktop replay verified the 90 archived H responses including the 30 H2 controls.
+
+The independent check reproduced coverage and confirmed that the first result stayed identical on every question. There is no retrieval improvement on these cutoffs. The effect on answer quality requires a separate authorized comparison. No Luna requests were sent during the offline phase.

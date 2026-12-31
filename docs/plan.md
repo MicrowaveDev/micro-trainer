@@ -12,6 +12,8 @@
 
 [Luna workflow and archive inventory](luna-fixture-ab.md) records stages A and B. Use the [testing guide](luna-testing.md) for future changes.
 
+[Context enrichment L · #141](luna-enrichment-l.md) reproduced H2 retrieval and compared verified prefixes. Answer evaluation pending.
+
 [Luna fixture review · #120](luna-fixture-review.md) covers synthetic effect tests, exact replay and the boundary between offline checks and live evaluation.
 
 [Simplified typed Luna results · #118](simple-luna.md#results--118) records the nested format failure and parser checks. No runtime change.
