@@ -15,3 +15,7 @@ Base 34da60a. [G](luna-reference-g.md) found seven incomplete or unrelated decis
 ## Scope review
 
 H1 already requires coverage. Test reinforcement and order of checking. Reuse A–E without a new evaluator. G06 has no exact target. G17 requires both screens but no implementation detail. G23 requires both parts. Check all ten fresh control targets in context and check negatives against combined evidence before sending. Stage D wrong IDs and independently judged incomplete cards can overlap. Apply promotion criteria to fresh cases alone.
+
+## Preflight · #133
+
+Source titles can scope a report to its named project. Its answer must supply the actual fact. Preserve the audited content baseline and also score a conservative sensitivity analysis treating three fresh composites and one diagnostic with generic evidence lacking explicit project scope as insufficient. Require any improvement to survive that check. No edits to prompts or questions after audit.
