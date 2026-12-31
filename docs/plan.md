@@ -1,5 +1,7 @@
 # Micro Trainer development plan
 
+[Actor attribution F · #129](luna-attribution-f.md) compares paired instructions and separates frozen scores from alternative-source credit. No rollout.
+
 [Stage D · #125](luna-quality-d.md) compares answer quality across six groups using frozen references and saved assessments.
 
 [Stage C · #123](luna-replay-c.md) checks the desktop response reader against 180 archived responses. No runtime change.
