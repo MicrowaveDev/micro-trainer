@@ -103,6 +103,10 @@ This runs the typed Hub after E5 warmup. The fake transport returns a strict pre
 
 Only the coordinator may run the separately authorized metered comparison. It requires `MT_LUNA_PAID=YES`, `MT_LUNA_LIMIT` equal to the exact number of queries and a runtime credential. Cargo's offline flag only controls dependency access. Reserve calls externally before starting, use a single query per process for individual cost control and stop on technical failures or unknown outcomes. Never rerun an uncertain request.
 
+### Recording a Luna experiment
+
+The [offline example](experiments/luna-single-call/README.md) captures synthetic request and response bytes for a [stage E replay](docs/luna-capture-e.md). Experiment scripts opt in explicitly. The desktop app and typed batch keep their existing storage behavior.
+
 ## Verify
 
 First install dependencies and the Chromium binary. Default tests use synthetic data, mock IPC and loopback fixtures. No live devices or paid services are required.

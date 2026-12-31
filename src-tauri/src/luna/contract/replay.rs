@@ -66,16 +66,7 @@ fn historical_responses() -> Result<()> {
     for (label, rows) in labels.into_iter().zip(groups) {
         let mut counts = BTreeMap::new();
         for row in rows {
-            let mut bytes = Vec::new();
-            File::open(row.path)
-                .and_then(|file| file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
-                .map_err(|_| "cannot read response")?;
-            if bytes.len() > MAX_BYTES {
-                return Err("oversize response");
-            }
-            if Sha256::digest(&bytes)[..] != row.sha256 {
-                return Err("response checksum mismatch");
-            }
+            let bytes = checked_response(row.path, row.sha256)?;
             let (actual, rule, kind) = observe(&bytes, row.candidates);
             let changed = actual != row.expected;
             changes += usize::from(changed);
@@ -86,5 +77,66 @@ fn historical_responses() -> Result<()> {
         }
     }
     assert_eq!(changes, 0, "historical decisions changed");
+    Ok(())
+}
+
+fn checked_response(path: PathBuf, checksum: [u8; 32]) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|file| file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
+        .map_err(|_| "cannot read response")?;
+    if bytes.len() > MAX_BYTES {
+        return Err("oversize response");
+    }
+    if Sha256::digest(&bytes)[..] != checksum {
+        return Err("response checksum mismatch");
+    }
+    Ok(bytes)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SyntheticRow {
+    folder: String,
+    sha256: [u8; 32],
+    candidates: usize,
+    expected: Outcome,
+}
+
+#[test]
+#[ignore = "requires the offline capture_demo.py synthetic run"]
+fn synthetic_capture() -> Result<()> {
+    let root = PathBuf::from(std::env::var_os("MT_LUNA_SYNTHETIC").ok_or("missing synthetic run")?);
+    let manifest = std::env::var("MT_LUNA_SYNTHETIC_ROWS").map_err(|_| "missing synthetic rows")?;
+    let rows: Vec<SyntheticRow> =
+        serde_json::from_str(&manifest).map_err(|_| "invalid synthetic rows")?;
+    let mut seen = std::collections::BTreeSet::new();
+    if rows.is_empty() {
+        return Err("empty synthetic run");
+    }
+    for row in rows {
+        if row.folder.len() != 64
+            || !row
+                .folder
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            || !(1..=10).contains(&row.candidates)
+            || !seen.insert(row.folder.clone())
+        {
+            return Err("invalid synthetic row");
+        }
+        let folder = root.join(row.folder);
+        let path = folder.join("response");
+        if folder.is_symlink() || path.is_symlink() || !path.is_file() {
+            return Err("invalid synthetic path");
+        }
+        let bytes = checked_response(path, row.sha256)?;
+        let (actual, rule, kind) = observe(&bytes, row.candidates);
+        if actual != row.expected {
+            return Err("synthetic decision changed");
+        }
+        println!("origin=synthetic rule={rule} outcome={kind}");
+    }
+    println!("synthetic capture verified={}", seen.len());
     Ok(())
 }
