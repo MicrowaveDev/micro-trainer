@@ -1,5 +1,6 @@
 # Micro Trainer development plan
 
+[Card coverage H](luna-card-coverage-h.md) tests complete-card selection and fact checks against Typed B.
 [Actor attribution F · #129](luna-attribution-f.md) compares paired instructions and separates frozen scores from alternative-source credit. No rollout.
 
 [Stage D · #125](luna-quality-d.md) compares answer quality across six groups using frozen references and saved assessments.
