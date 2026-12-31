@@ -10,6 +10,8 @@
 
 [Home folders and Suggestions · #92](home-and-suggestions.md) covers the recording default, verified model migration and compact setup. See [results](home-and-suggestions.md#results--92).
 
+[Answer support across retrieval pools · #102](luna-bcd.md#results--102) compares typed answers, report selections and historical offline displacement. No production change.
+
 [Unified Suggestions and grounded drafts · #80](suggestions-rag.md) covers the shared matching and timing controls, the topic menu shortcut and the [private pilot results](suggestions-rag.md#r--observed-results). Runtime generation remains outside this change.
 
 [Local + AI-assisted readiness · #90](assisted-readiness.md) explains setup blockers on the start screen and links to the relevant control. See the [follow-up UX review](assisted-readiness.md#follow-up-ux-review-proposal-only).
