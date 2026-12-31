@@ -85,6 +85,8 @@ Select a numbered reference to check the original question and main answer for t
 
 Generated text and citation details stay in the in-memory session snapshot. They are never added to All Q&A, preferences, the recording archive or displayed-card hashes. Reading a prepared card retains the existing archive behavior. Call transcripts and audio follow the normal recording policy. OpenAI may retain the submitted data.
 
+For Luna changes, start with the [offline fixtures and contributor guide](docs/luna-testing.md). The fixtures check which answer and sources the handler returns without calling a provider.
+
 ### Offline typed comparison
 
 The [evaluation plan](docs/luna-selection.md) separates offline wiring from metered evaluation. On a supported Mac, supply absolute paths for `MT_LUNA_RUNTIME` (trusted pack), `MT_LUNA_INPUT` (JSON) and `MT_LUNA_OUTPUT` (new private JSONL file). Use synthetic data outside Git. Input contains `cards` in [import format](contracts/cards.json), optional `tag` and `queries` with unique string or numeric `id` and trimmed `text` of up to 2,000 characters. Adjacent identical questions would be deduplicated and are rejected.
