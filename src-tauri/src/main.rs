@@ -403,7 +403,9 @@ fn main() {
             #[cfg(early_live)]
             if matches!(_event, tauri::RunEvent::Exit) {
                 let hub = _app.state::<Store>();
-                if let Some(handle) = &hub.lock().unwrap().active {
+                let mut hub = hub.lock().unwrap();
+                hub.keys.clear();
+                if let Some(handle) = &hub.active {
                     handle.runtime.lock().unwrap().take();
                 };
             }

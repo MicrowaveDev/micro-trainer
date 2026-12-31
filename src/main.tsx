@@ -370,28 +370,42 @@ function App() {
       );
     }
   }
-  const checkKey =
-    !active &&
-    preferLuna &&
-    credential?.source === "keychain" &&
-    credential.available === null &&
-    ((lunaSupported && !!suggestions.path) ||
-      (settings && open === "selection"));
-  useEffect(() => {
-    if (!checkKey || !credential) return;
-    let cancelled = false;
-    invoke<LunaKey>("luna_key", { action: "check" })
-      .catch(() => ({ ...credential, available: false }))
+  // Keep the pending check alive across Local, Start and Stop. A newer
+  // credential descriptor (save/remove) supersedes even a late IPC reply.
+  const lastKeyCheck = useRef<LunaKey | undefined>(undefined);
+  function checkKey(key: LunaKey, action: "check" | "retry") {
+    if (lastKeyCheck.current === key) return;
+    lastKeyCheck.current = key;
+    invoke<LunaKey>("luna_key", { action })
+      .catch(() => ({ ...key, available: false }))
       .then((lunaKey) => {
-        if (!cancelled)
-          setInfo((old) =>
-            old?.lunaKey === credential ? { ...old, lunaKey } : old,
-          );
+        setInfo((old) => (old?.lunaKey === key ? { ...old, lunaKey } : old));
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [credential, checkKey]);
+  }
+  useEffect(() => {
+    if (
+      preferLuna &&
+      credential?.source === "keychain" &&
+      credential.available === null
+    )
+      checkKey(credential, "check");
+  }, [credential, preferLuna]);
+
+  function retryKeychain() {
+    if (
+      busy ||
+      active ||
+      changing.current ||
+      credential?.source !== "keychain" ||
+      credential.available !== false
+    )
+      return;
+    const pending = { ...credential, available: null };
+    setInfo((old) =>
+      old?.lunaKey === credential ? { ...old, lunaKey: pending } : old,
+    );
+    checkKey(pending, "retry");
+  }
 
   async function updateKey(action: KeyAction, value?: string) {
     if (busy || active || changing.current) return false;
@@ -2313,6 +2327,7 @@ function App() {
                         credential={
                           credential ?? { source: "none", available: false }
                         }
+                        retry={retryKeychain}
                         preferred={preferLuna}
                         busy={busy}
                         supported={lunaSupported}

@@ -6,6 +6,7 @@ use std::{
     io::{Read, Write},
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
+    sync::{Arc, OnceLock, Weak},
 };
 use tauri::{Manager, State};
 
@@ -134,7 +135,7 @@ impl Source {
         match self {
             Self::Runtime => luna::runtime_key(),
             Self::File(path) => key(path),
-            Self::Keychain => secret(&Keychain),
+            Self::Keychain => None,
             _ => None,
         }
     }
@@ -213,53 +214,214 @@ fn change(
     Ok(())
 }
 
-pub fn initial(app: &tauri::AppHandle, store: &Store) -> Value {
-    let mut hub = store.lock().unwrap();
-    if !hub.busy() {
-        hub.key_source = location(app).map(|p| restore(&p)).unwrap_or(Source::Broken);
+#[derive(Default)]
+enum Cache {
+    #[default]
+    Unchecked,
+    Loading(Arc<OnceLock<Option<String>>>),
+    Unavailable,
+    Ready(Arc<String>),
+}
+
+#[derive(Default)]
+pub struct Credentials {
+    source: Option<Source>,
+    cache: Cache,
+    writing: bool,
+    revision: u64,
+}
+
+// A worker can outlive Stop. Only the Hub owns the saved key between sends.
+#[derive(Clone, Default)]
+pub struct Access {
+    source: Option<Source>,
+    saved: Weak<String>,
+}
+
+impl Access {
+    pub fn resolve(&self) -> Option<String> {
+        match self.source.as_ref()? {
+            Source::Keychain => Some((*self.saved.upgrade()?).clone()),
+            source => source.resolve(),
+        }
     }
-    hub.key_source.status(None)
+}
+
+impl Credentials {
+    fn status(&self) -> Value {
+        self.source
+            .as_ref()
+            .unwrap_or(&Source::Broken)
+            .status(match self.cache {
+                Cache::Ready(_) => Some(true),
+                Cache::Unavailable => Some(false),
+                _ => None,
+            })
+    }
+
+    pub fn authorize(&self) -> Option<Access> {
+        if self.writing {
+            return None;
+        }
+        let source = self.source.as_ref()?;
+        let saved = match (source, &self.cache) {
+            (Source::Keychain, Cache::Ready(key)) => Arc::downgrade(key),
+            (Source::Keychain, _) => return None,
+            _ => {
+                source.resolve()?;
+                Weak::new()
+            }
+        };
+        Some(Access {
+            source: Some(source.clone()),
+            saved,
+        })
+    }
+
+    pub fn clear(&mut self) {
+        self.cache = Cache::Unavailable;
+        self.source = None;
+        self.revision += 1;
+    }
+
+    #[cfg(test)]
+    pub fn batch(paid: bool) -> Self {
+        if paid {
+            Self {
+                source: Some(Source::Runtime),
+                ..Default::default()
+            }
+        } else {
+            Self {
+                source: Some(Source::Keychain),
+                cache: Cache::Ready(Arc::new("dry".into())),
+                ..Default::default()
+            }
+        }
+    }
+}
+
+fn initialize(store: &Store, source: impl FnOnce() -> Source) -> Value {
+    let mut hub = store.lock().unwrap();
+    hub.keys.source.get_or_insert_with(source);
+    hub.keys.status()
+}
+
+pub fn initial(app: &tauri::AppHandle, store: &Store) -> Value {
+    initialize(store, || {
+        location(app).map(|p| restore(&p)).unwrap_or(Source::Broken)
+    })
+}
+
+const CHANGED: &str = "Key settings changed.";
+
+fn check(store: &Store, retry: bool, vault: &impl Vault) -> ResultKey<Value> {
+    let pending = {
+        let mut hub = store.lock().unwrap();
+        if hub.busy() || hub.keys.writing || hub.keys.source != Some(Source::Keychain) {
+            return Err(CHANGED);
+        }
+        match &hub.keys.cache {
+            Cache::Loading(pending) => pending.clone(),
+            Cache::Ready(_) => return Ok(hub.keys.status()),
+            Cache::Unavailable if !retry => return Ok(hub.keys.status()),
+            _ => {
+                let pending = Arc::new(OnceLock::new());
+                hub.keys.cache = Cache::Loading(pending.clone());
+                pending
+            }
+        }
+    };
+    // Join the same prompt without blocking Start, Stop or a source change.
+    let result = pending.get_or_init(|| secret(vault));
+    let mut hub = store.lock().unwrap();
+    if matches!(&hub.keys.cache, Cache::Loading(active) if Arc::ptr_eq(active, &pending)) {
+        hub.keys.cache = result
+            .as_ref()
+            .map_or(Cache::Unavailable, |v| Cache::Ready(Arc::new(v.clone())));
+    }
+    Ok(hub.keys.status())
+}
+
+fn modify(
+    store: &Store,
+    path: &Path,
+    next: Source,
+    value: Option<&str>,
+    vault: &impl Vault,
+    picker: Option<(u64, u64)>,
+) -> ResultKey<Value> {
+    let (mut current, revision) = {
+        let mut hub = store.lock().unwrap();
+        if hub.busy()
+            || hub.keys.writing
+            || picker.is_some_and(|p| p != (hub.folder.generation, hub.keys.revision))
+        {
+            return Err(CHANGED);
+        }
+        let current = hub.keys.source.clone().ok_or(STORAGE)?;
+        hub.keys.writing = true;
+        (current, hub.keys.revision)
+    };
+    let result = change(path, &mut current, next, value, vault);
+    let mut hub = store.lock().unwrap();
+    let keys = &mut hub.keys;
+    keys.writing = false;
+    if keys.revision != revision {
+        return Err(CHANGED);
+    }
+    if result == Err(REMOVED) {
+        keys.cache = Cache::Unavailable;
+        keys.revision += 1;
+    }
+    result?;
+    keys.revision += 1;
+    keys.cache = if current == Source::Keychain {
+        Cache::Ready(Arc::new(value.ok_or(FORMAT)?.trim().to_owned()))
+    } else {
+        Cache::Unchecked
+    };
+    keys.source = Some(current);
+    Ok(keys.status())
 }
 
 #[tauri::command]
 pub async fn luna_key(
     app: tauri::AppHandle,
-    store: State<'_, Store>,
     action: String,
     value: Option<String>,
 ) -> Result<Value, String> {
-    let mut hub = store.lock().unwrap();
-    if hub.busy() {
-        return Err("Stop the session first.".into());
-    }
-    let next = match action.as_str() {
-        "check" if hub.key_source == Source::Keychain => {
-            drop(hub);
-            return Ok(Source::Keychain.status(Some(secret(&Keychain).is_some())));
-        }
-        "save" => Source::Keychain,
-        "remove" => Source::Disabled,
-        "runtime" => Source::Runtime,
-        _ => return Err(STORAGE.into()),
-    };
-    change(
-        &location(&app)?,
-        &mut hub.key_source,
-        next,
-        value.as_deref(),
-        &Keychain,
-    )?;
-    Ok(hub.key_source.status(Some(true)))
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = app.state::<Store>();
+        let next = match action.as_str() {
+            "check" | "retry" => return check(&store, action == "retry", &Keychain),
+            "save" => Source::Keychain,
+            "remove" => Source::Disabled,
+            "runtime" => Source::Runtime,
+            _ => return Err(STORAGE),
+        };
+        modify(
+            &store,
+            &location(&app)?,
+            next,
+            value.as_deref(),
+            &Keychain,
+            None,
+        )
+    })
+    .await
+    .map_err(|_| STORAGE)?
+    .map_err(String::from)
 }
 
 #[tauri::command]
 pub async fn luna_file(app: tauri::AppHandle, store: State<'_, Store>) -> Result<Value, String> {
-    let (generation, source) = {
+    let picker = {
         let hub = store.lock().unwrap();
-        if hub.busy() {
-            return Err("Stop the session first.".into());
+        if hub.busy() || hub.keys.writing {
+            return Err(CHANGED.into());
         }
-        (hub.folder.generation, hub.key_source.clone())
+        (hub.folder.generation, hub.keys.revision)
     };
     let Some(handle) = rfd::AsyncFileDialog::new()
         .set_title("Choose a file containing OPENAI_KEY · ⌘⇧. shows hidden files")
@@ -268,18 +430,14 @@ pub async fn luna_file(app: tauri::AppHandle, store: State<'_, Store>) -> Result
     else {
         return Ok(Value::Null);
     };
-    let mut hub = store.lock().unwrap();
-    if hub.busy() || generation != hub.folder.generation || source != hub.key_source {
-        return Err("Session changed.".into());
-    }
-    change(
+    Ok(modify(
+        &store,
         &location(&app)?,
-        &mut hub.key_source,
         Source::File(handle.path().to_owned()),
         None,
         &Keychain,
-    )?;
-    Ok(hub.key_source.status(None))
+        Some(picker),
+    )?)
 }
 
 #[cfg(test)]
@@ -294,10 +452,12 @@ mod tests {
     struct Mock {
         key: RefCell<Option<Vec<u8>>>,
         locked: Cell<bool>,
+        reads: Cell<usize>,
         fail_commit: RefCell<Option<PathBuf>>,
     }
     impl Vault for Mock {
         fn get(&self) -> ResultKey<Vec<u8>> {
+            self.reads.set(self.reads.get() + 1);
             if self.locked.get() {
                 return Err(LOCKED);
             }
@@ -329,6 +489,218 @@ mod tests {
 
     const FIRST: &str = "sk-synthetic-fixture-first";
     const SECOND: &str = "sk-synthetic-fixture-second";
+
+    fn prepared(path: &Path) -> (Store, Mock) {
+        let vault = Mock::default();
+        change(
+            path,
+            &mut Source::Runtime,
+            Source::Keychain,
+            Some(FIRST),
+            &vault,
+        )
+        .unwrap();
+        let store = Store::default();
+        assert_eq!(
+            initialize(&store, || restore(path))["available"],
+            Value::Null
+        );
+        (store, vault)
+    }
+
+    fn start(store: &Store, dir: &Path, assisted: bool) -> Result<Access, String> {
+        let mut hub = store.lock().unwrap();
+        hub.imported = Some(crate::session::fixture());
+        hub.import_id = "v1".into();
+        let options = json!({
+            "provider":"import","libraryId":"v1","mode":"typed","earlyPack":dir,
+            "luna":assisted.then(|| json!({"revision":"v1","tag":"","mode":"typed","provider":"import"}))
+        });
+        hub.start(serde_json::from_value(options).unwrap())?;
+        Ok(hub.active.as_ref().unwrap().access.clone())
+    }
+
+    fn stop(store: &Store) {
+        store.lock().unwrap().stop();
+        for _ in 0..200 {
+            if !store.lock().unwrap().busy() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("session did not stop");
+    }
+
+    #[test]
+    fn one_read_for_five_interviews_and_one_hundred_dispatches() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("path.json");
+        let (store, vault) = prepared(&path);
+        let local = start(&store, dir.path(), false).unwrap();
+        stop(&store);
+        assert_eq!(vault.reads.get(), 0);
+        let mut sends = 0;
+        for _ in 0..5 {
+            assert_eq!(check(&store, false, &vault).unwrap()["available"], true);
+            let session = start(&store, dir.path(), true).unwrap();
+            assert!(local.resolve().is_none());
+            for _ in 0..20 {
+                luna::dispatch(&session, |key| {
+                    assert!(key == FIRST);
+                    sends += 1;
+                    Ok(Value::Null)
+                })
+                .unwrap();
+            }
+            stop(&store);
+        }
+        assert_eq!((vault.reads.get(), sends), (1, 100));
+        let access = store.lock().unwrap().keys.authorize().unwrap();
+        store.lock().unwrap().keys.clear();
+        assert!(access.resolve().is_none());
+        let next = Store::default();
+        initialize(&next, || restore(&path));
+        check(&next, false, &vault).unwrap();
+        assert_eq!(vault.reads.get(), 2);
+    }
+
+    #[test]
+    fn denial_is_sticky_until_retry_and_writes_revoke_only_on_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("path.json");
+        let (store, vault) = prepared(&path);
+        vault.locked.set(true);
+        assert_eq!(check(&store, false, &vault).unwrap()["available"], false);
+        vault.locked.set(false);
+        assert_eq!(initialize(&store, || panic!())["available"], false);
+        assert_eq!(check(&store, false, &vault).unwrap()["available"], false);
+        assert!(start(&store, dir.path(), true).is_err());
+        let local = start(&store, dir.path(), false).unwrap();
+        assert!(luna::dispatch(&local, |_| panic!("unexpected send")).is_err());
+        stop(&store);
+        assert_eq!(vault.reads.get(), 1);
+        assert_eq!(check(&store, true, &vault).unwrap()["available"], true);
+        let access = || store.lock().unwrap().keys.authorize();
+        let old = access().unwrap();
+        let replace = || modify(&store, &path, Source::Keychain, Some(SECOND), &vault, None);
+        vault.locked.set(true);
+        assert_eq!(replace(), Err(LOCKED));
+        assert!(old.resolve().as_deref() == Some(FIRST));
+        vault.locked.set(false);
+        assert!(!replace().unwrap().to_string().contains("synthetic"));
+        assert!(old.resolve().is_none());
+        let new = access().unwrap();
+        assert!(new.resolve().as_deref() == Some(SECOND));
+        vault.fail_commit.replace(Some(path.clone()));
+        let remove = || modify(&store, &path, Source::Disabled, None, &vault, None);
+        assert_eq!(remove(), Err(REMOVED));
+        assert!(new.resolve().is_none() && access().is_none());
+        assert_eq!(check(&store, false, &vault).unwrap()["available"], false);
+        remove().unwrap();
+        assert!(access().is_none());
+        assert_eq!(vault.reads.get(), 2);
+    }
+
+    #[test]
+    fn concurrent_init_and_checks_share_one_prompt_even_during_changes() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering::SeqCst},
+            Barrier,
+        };
+        struct Delayed {
+            gate: Barrier,
+            reads: AtomicUsize,
+        }
+        impl Vault for Delayed {
+            fn get(&self) -> ResultKey<Vec<u8>> {
+                if self.reads.fetch_add(1, SeqCst) == 0 {
+                    self.gate.wait();
+                    self.gate.wait();
+                }
+                Ok(FIRST.as_bytes().to_vec())
+            }
+            fn set(&self, _: &[u8]) -> ResultKey<()> {
+                Ok(())
+            }
+            fn remove(&self) -> ResultKey<()> {
+                Ok(())
+            }
+        }
+        for next in [None, Some(Source::Keychain), Some(Source::Disabled)] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("path.json");
+            let (store, vault) = prepared(&path);
+            let delayed = Delayed {
+                gate: Barrier::new(2),
+                reads: AtomicUsize::new(0),
+            };
+            std::thread::scope(|scope| {
+                let first = scope.spawn(|| check(&store, false, &delayed));
+                delayed.gate.wait();
+                assert!(initialize(&store, || panic!())["available"].is_null());
+                assert!(start(&store, dir.path(), true).is_err());
+                if let Some(source) = next.clone() {
+                    modify(&store, &path, source, Some(SECOND), &vault, None).unwrap();
+                } else {
+                    scope.spawn(|| check(&store, false, &delayed).unwrap());
+                }
+                delayed.gate.wait();
+                first.join().unwrap().unwrap();
+            });
+            assert_eq!(delayed.reads.load(SeqCst), 1);
+            let access = store.lock().unwrap().keys.authorize();
+            assert!(
+                access.and_then(|a| a.resolve()).as_deref()
+                    == match next {
+                        None => Some(FIRST),
+                        Some(Source::Keychain) => Some(SECOND),
+                        _ => None,
+                    }
+            );
+        }
+    }
+
+    #[test]
+    fn save_seeds_cache_and_reserves_mutation_without_blocking_local() {
+        struct Saving<'a>(&'a Store, &'a Path);
+        impl Vault for Saving<'_> {
+            fn get(&self) -> ResultKey<Vec<u8>> {
+                panic!("unexpected readback")
+            }
+            fn set(&self, _: &[u8]) -> ResultKey<()> {
+                assert_eq!(
+                    modify(self.0, self.1, Source::Disabled, None, self, None),
+                    Err(CHANGED)
+                );
+                let dir = self.1.parent().unwrap();
+                assert!(start(self.0, dir, true).is_err());
+                assert!(start(self.0, dir, false).unwrap().resolve().is_none());
+                stop(self.0);
+                Ok(())
+            }
+            fn remove(&self) -> ResultKey<()> {
+                panic!("unexpected deletion")
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("path.json");
+        let store = Store::default();
+        initialize(&store, || Source::Runtime);
+        let vault = Saving(&store, &path);
+        modify(&store, &path, Source::Keychain, Some(FIRST), &vault, None).unwrap();
+        assert_eq!(check(&store, false, &vault).unwrap()["available"], true);
+        assert!(
+            store
+                .lock()
+                .unwrap()
+                .keys
+                .authorize()
+                .unwrap()
+                .resolve()
+                .as_deref()
+                == Some(FIRST)
+        );
+    }
 
     #[test]
     fn legacy_path_and_failed_migration_preserve_the_file() {
