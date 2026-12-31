@@ -1,5 +1,7 @@
 # Micro Trainer development plan
 
+[Paired Luna instructions · #114](luna-prompt-pair.md#results--114) compares desktop and revised wording with fixed retrieval and masked assessment. No runtime change.
+
 [Interview retrieval A–D · #100](knowledge-ad.md#results--100) documents offline source coverage, ranking misses and the limits of reserving interview slots. No runtime change.
 
 [Live recording help · #98](ui.md#interview-window) moves the recurring AI explanation into inline help on the recording screen. Settings and Terms retain the scope and charges. Verify hover, focus, pinning and dismissal with synthetic IPC. Native WebView and device permissions remain manual checks.
