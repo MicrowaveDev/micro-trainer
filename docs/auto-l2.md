@@ -19,3 +19,29 @@ Use the first Python regex search with ASCII case-insensitive matching on the or
 ```
 
 Slice before and after the match, preserving case and the right question word. Strip only ASCII whitespace and characters in `.,?!;:` at both edges. Count tokens with `[a-zA-Z0-9]+`. If either side is short, stop without retrying. Audit semantic separation manually after freezing. A missed trigger has no observed counterfactual. Apply identical advancement criteria to J and L2, requiring the original interview ID on each control at ten. Prefer J if eligible strategies tie. Check normalized wording against the 24 prior queries, 12 manual parts, 189 historical questions and all 120 titles.
+
+## Results · #110
+
+Keep C as the reference. Neither challenger passed. The gain from the earlier manual splits did not recur. This pilot changed both questions and splitting method, so it cannot isolate the cause.
+
+| Method | Complete at 3 /24 | Complete at 10 /24 | Composite at 10 /12 | Facts at 10 /36 |
+| --- | ---: | ---: | ---: | ---: |
+| C original | 18 | 22 | 10 | 34 |
+| J split and fill | 17 | 22 | 10 | 34 |
+| L2 alternating BM25 | 17 | 21 | 9 | 33 |
+
+All three preserved six original control cards. At ten J gained and lost zero cases. L2 gained zero and lost Q12. Before trimming, the union covered 23/24, including 11/12 composites and 35/36 facts. These are retrieval results only.
+
+### What changed
+
+- The splitter found 7/12 composites. Manual review confirmed seven meaningful boundaries, though several second clauses needed shared context. Each of the 14 part lists included the intended source at ten. Four of the five missed composites already had complete original coverage. Q18 stayed incomplete. The effect of splitting it is unknown.
+- On Q12 the required source ranked third originally and first for the second part. J moved it to fourth. L2 discarded it. On Q27 the second part recovered a missing source at position eight. Both selection methods removed it. A ranking rule can lose evidence even when the split is meaningful.
+- One of 12 supported singles triggered. Three of six unsupported questions triggered and changed membership under both methods. No model generated answers or evaluated refusals.
+
+### Independence, checks and timing
+
+An isolated writer used the existing source collection. The 30 new questions had no normalized exact matches among the 345 prior prompts, parts and titles checked. Q08 reused a source pair from the earlier study. Excluding it left C and J at 21/23 and L2 at 20/23. This is a synthetic holdout on familiar sources.
+
+The offline desktop harness processed 30 originals and 22 parts. Median original E5 retrieval took 4.64 ms. Two additional queries cost 5.89 ms median per trigger. Local L2 including union took 0.076 ms median. These sequential measurements exclude generation and display.
+
+Synthetic boundary checks, the prior frozen replay and prediction digest checks passed. The coordinator independently matched 120 ordered lists across the three strategies and union. No private fixtures, application changes or paid inference. Future selection tests should track whether high-ranked evidence from each part survives, alongside the original list. Use fresh cases before drawing conclusions about live interviews.
