@@ -112,8 +112,14 @@ try {
                     root: "/mock/archive",
                     speech: true,
                     earlyAvailable: true,
-                    lunaAvailable: true,
-                    lunaRemembered: !!sessionStorage.rememberedKey,
+                    lunaKey: {
+                      source: sessionStorage.source ?? "runtime",
+                      available:
+                        sessionStorage.source === "keychain"
+                          ? null
+                          : sessionStorage.source !== "none",
+                      runtime: sessionStorage.source === "none",
+                    },
                     folder: folder.saved ? read() : null,
                   };
                 case "recover":
@@ -124,6 +130,13 @@ try {
                   if (sessionStorage.first) return null;
                   return { model: "/mock/model", silero: "/mock/vad" };
                 case "suggestion_files":
+                  if (sessionStorage.holdPack)
+                    await new Promise(
+                      (resolve) => (window.releasePack = resolve),
+                    );
+                  if (sessionStorage.noPack) return null;
+                  return "/mock/pack";
+                case "choose_path":
                   return "/mock/pack";
                 case "interview_folder": {
                   const r = args.request;
@@ -172,13 +185,45 @@ try {
                   return read();
                 }
                 case "luna_file":
-                  if (Object.keys(args).join() !== "forget")
-                    throw Error("Unexpected key file argument");
                   if (window.cancelKey) return null;
                   if (window.invalidKey) throw Error("Invalid key file");
-                  if (args.forget) delete sessionStorage.rememberedKey;
-                  else sessionStorage.rememberedKey = "yes";
-                  return { lunaAvailable: true, lunaRemembered: !args.forget };
+                  sessionStorage.source = "file";
+                  return { source: "file", available: true };
+                case "luna_key": {
+                  const { action, value } = args;
+                  if (action === "check") {
+                    window.checked = true;
+                    if (sessionStorage.holdKey)
+                      await new Promise(
+                        (resolve) => (window.releaseKey = resolve),
+                      );
+                    if (sessionStorage.disconnect) throw "Unavailable";
+                    return {
+                      source: "keychain",
+                      available: !sessionStorage.locked,
+                    };
+                  }
+                  if (action === "save" && !value?.startsWith("sk-synthetic-"))
+                    throw "Invalid API key";
+                  if (window.invalidKey) throw "Keychain unavailable";
+                  if (action === "remove" && window.failPreference) {
+                    sessionStorage.locked = "1";
+                    throw "keyRemovedPreferenceFailed";
+                  }
+                  if (action === "save") window.saves = (window.saves ?? 0) + 1;
+                  const source =
+                    action === "remove"
+                      ? "none"
+                      : action === "runtime"
+                        ? "runtime"
+                        : "keychain";
+                  sessionStorage.source = source;
+                  return {
+                    source,
+                    available: source !== "none",
+                    runtime: source === "none",
+                  };
+                }
                 case "start": {
                   window.starts.push(args.options);
                   window.frame = {

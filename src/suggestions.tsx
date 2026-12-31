@@ -10,7 +10,8 @@ export function useSuggestions(restore: boolean) {
   const [message, report] = useState("");
   const [progress, update] = useState<number>();
   const [removing, remove] = useState(false);
-  const [checking, check] = useState(false);
+  const [checked, markChecked] = useState(false);
+  const checking = restore && !checked;
   const [expanded, expand] = useState(false);
   const [detach, confirmDetach] = useState(false);
   const requested = useRef(false);
@@ -19,14 +20,13 @@ export function useSuggestions(restore: boolean) {
   useEffect(() => {
     if (!restore || requested.current) return;
     requested.current = true;
-    check(true);
     invoke<string | null>("suggestion_files")
       .then((path) => mark(path ?? ""))
       .catch((e) => {
         damagedFiles(true);
         report(String(e));
       })
-      .finally(() => check(false));
+      .finally(() => markChecked(true));
   }, [restore]);
 
   async function install() {
@@ -107,10 +107,16 @@ export function useSuggestions(restore: boolean) {
         </div>
       );
     },
+    checking,
     path: manual || installed,
     busy,
     select,
-    controls(eligible: boolean, locked: boolean, choose: () => void) {
+    controls(
+      eligible: boolean,
+      locked: boolean,
+      choose: () => void,
+      label = "During speech setup",
+    ) {
       if (!eligible && !installed && !manual && !damaged && !busy) return null;
       if (downloading)
         return (
@@ -150,7 +156,7 @@ export function useSuggestions(restore: boolean) {
           }}
         >
           <summary>
-            During speech setup <Icon name="down" />
+            {label} <Icon name="down" />
           </summary>
           <div className="pack-options">
             {checking && <small role="status">Checking local files…</small>}

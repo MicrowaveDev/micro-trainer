@@ -69,10 +69,23 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await offline.waitFor();
   await offline.click();
   const choose = page.getByTestId("choose-luna-file"),
-    forget = page.getByTestId("forget-luna-file");
+    remove = page.getByTestId("remove-key"),
+    confirm = page.getByTestId("confirm-remove"),
+    replace = page.getByTestId("replace-key"),
+    pane = page.locator("#selection"),
+    advanced = pane
+      .locator(":scope > details > summary")
+      .filter({ hasText: "Advanced" }),
+    plain = page.getByTestId("mode-local"),
+    assisted = page.getByTestId("mode-assisted"),
+    field = page.getByLabel("OpenAI API key", { exact: true });
+  assert.doesNotMatch(await pane.innerText(), /OpenAI|Keychain|E5/);
+  await shot("luna-local");
+  await assisted.press("Enter");
+  await advanced.click();
   await page.evaluate(() => (window.cancelKey = true));
   await choose.click();
-  assert.equal(await forget.count(), 0);
+  await pane.getByText("Runtime key configured").waitFor();
   await page.evaluate(() => {
     window.cancelKey = false;
     window.invalidKey = true;
@@ -83,19 +96,178 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
     .waitFor();
   await page.evaluate(() => (window.invalidKey = false));
   await choose.click();
-  await forget.waitFor();
+  await pane.getByText("Key file saved").waitFor();
   await shot("luna-key");
   await done();
   await configured.waitFor();
   await page.reload();
   await configured.waitFor();
   await configured.click();
-  await forget.click();
-  await forget.waitFor({ state: "detached" });
+  await remove.click();
+  await confirm.click();
+  assert.equal(await plain.getAttribute("aria-pressed"), "true");
   await done();
   await offline.waitFor();
+  await page.evaluate(() => {
+    sessionStorage.noPack = "1";
+    localStorage.removeItem("cardSelection");
+  });
+  await page.reload();
   await offline.click();
-  await page.getByTestId("mode-assisted").click();
+  await assisted.press("Space");
+  await field.waitFor();
+  assert.equal(await field.getAttribute("type"), "password");
+  await shot("luna-first");
+  const dummy = "sk-synthetic-fixture-for-tests";
+  await field.fill(dummy);
+  await plain.click();
+  await assisted.click();
+  assert.equal(await field.inputValue(), "");
+  await field.fill(dummy);
+  await page.getByTestId("section-selection").click();
+  await page.getByTestId("section-selection").click();
+  assert.equal(await field.inputValue(), "");
+  await field.fill(dummy);
+  await field.press("Escape");
+  await offline.click();
+  assert.equal(await field.inputValue(), "");
+  await field.fill("invalid");
+  await field.press("Enter");
+  await pane.getByRole("alert").waitFor();
+  await field.fill("   " + dummy + " ");
+  await field.press("Enter");
+  await pane.getByText("Key saved in Keychain").waitFor();
+  assert.equal(await page.evaluate(() => window.starts.length), 0);
+  await shot("luna-no-pack");
+  await done();
+  await offline.click();
+  await pane.getByText("Set up E5 for AI-assisted").click();
+  await pane.getByText("Download & enable").waitFor();
+  await shot("luna-e5");
+  await pane.locator("#suggestion-setup").getByText("Advanced").click();
+  await button("Choose offline E5 pack").click();
+  await pane.getByText(/E5 selected/).waitFor();
+  await shot("luna-saved");
+  await done();
+  await configured.waitFor();
+  await configured.click();
+  await replace.click();
+  await field.fill(dummy);
+  await field.press("Escape");
+  await replace.click();
+  assert.equal(await field.inputValue(), "");
+  await page.evaluate(() => (window.invalidKey = true));
+  await field.fill(dummy);
+  await page.getByTestId("save-key").click();
+  await pane.getByRole("alert").waitFor();
+  await field.fill("");
+  await shot("luna-error");
+  await button("Cancel").click();
+  await remove.click();
+  await confirm.click();
+  await pane.getByRole("alert").waitFor();
+  await button("Cancel").click();
+  await page.evaluate(() => (window.invalidKey = false));
+  await replace.click();
+  await field.fill(dummy + "-second");
+  await page.getByTestId("save-key").click();
+  await replace.waitFor();
+  assert.equal(await page.evaluate(() => window.saves), 2);
+  assert(
+    await page.evaluate(
+      () =>
+        !JSON.stringify([localStorage, sessionStorage, window.starts]).includes(
+          "sk-synthetic",
+        ),
+    ),
+  );
+  await plain.click();
+  await done();
+  await page.evaluate(() => {
+    delete sessionStorage.noPack;
+  });
+  await page.reload();
+  await offline.waitFor();
+  await offline.click();
+  assert(!(await page.evaluate(() => window.checked)));
+  await assisted.click();
+  await pane.getByText("Key saved in Keychain").waitFor();
+  await done();
+  await configured.waitFor();
+  const checking = mode.filter({ hasText: "Checking…" });
+  await page.evaluate(() => {
+    sessionStorage.holdPack = "1";
+    sessionStorage.holdKey = "1";
+  });
+  await page.reload();
+  await page.waitForFunction(() => !!window.releasePack);
+  await checking.waitFor();
+  assert(await toggle.isDisabled());
+  await page.evaluate(() => {
+    delete sessionStorage.holdPack;
+    window.releasePack();
+  });
+  await page.waitForFunction(() => !!window.releaseKey);
+  await checking.waitFor();
+  assert(await toggle.isDisabled());
+  await shot("luna-checking");
+  await checking.click();
+  await plain.click();
+  await done();
+  await offline.waitFor();
+  assert(await toggle.isEnabled());
+  await page.evaluate(() => {
+    delete sessionStorage.holdKey;
+    window.releaseKey();
+  });
+  await offline.click();
+  await assisted.click();
+  await done();
+  await configured.waitFor();
+  await page.evaluate(() => {
+    sessionStorage.noPack = "1";
+  });
+  await page.reload();
+  await offline.waitFor();
+  assert(await toggle.isEnabled());
+  assert(!(await page.evaluate(() => window.checked)));
+  await page.evaluate(() => {
+    delete sessionStorage.noPack;
+    sessionStorage.locked = "1";
+  });
+  await page.reload();
+  await offline.click();
+  await pane.getByText("Keychain key unavailable").waitFor();
+  await page.evaluate(() => {
+    sessionStorage.disconnect = "1";
+  });
+  await button("Retry").click();
+  await pane.getByRole("alert").waitFor();
+  await page.evaluate(() => {
+    delete sessionStorage.disconnect;
+    delete sessionStorage.locked;
+  });
+  await button("Retry").click();
+  await pane.getByText("Key saved in Keychain").waitFor();
+  await remove.click();
+  await shot("luna-remove");
+  await page.evaluate(() => (window.failPreference = true));
+  await confirm.click();
+  await pane.getByText("Keychain key unavailable").waitFor();
+  await pane.getByText(/Key deleted/).waitFor();
+  await done();
+  await offline.click();
+  await page.evaluate(() => (window.failPreference = false));
+  await remove.click();
+  await confirm.click();
+  assert.equal(await plain.getAttribute("aria-pressed"), "true");
+  await done();
+  await offline.waitFor();
+  await page.reload();
+  await offline.click();
+  await assisted.click();
+  await advanced.click();
+  await button("Use runtime key").click();
   await done();
   await configured.waitFor();
   await toggle.click();
