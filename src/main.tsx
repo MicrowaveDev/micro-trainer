@@ -139,6 +139,7 @@ type Init = {
   measureView?: boolean;
   provider?: string;
   root: string | null;
+  oldHome?: string | null;
   legacyRoot?: string | null;
   cards: Card[];
   speech: boolean;
@@ -377,8 +378,8 @@ function App() {
       suggestions.path || suggestions.checking
         ? ""
         : suggestions.damaged
-          ? "Check E5 files"
-          : "Set up E5";
+          ? "Check search files"
+          : "Set up search";
     if (!credential || credential.available === false) {
       const missing = !credential || credential.source === "none";
       const retry = credential?.source === "keychain";
@@ -713,6 +714,20 @@ function App() {
       report,
     );
   }
+  // The Start reply identifies a worker. Only a recording checkpoint confirms
+  // its archive. Short sessions can finish between consecutive snapshots.
+  const pendingArchive = useRef<{ sessionId: string; root: string } | null>(
+    null,
+  );
+  useEffect(() => {
+    const pending = pendingArchive.current;
+    if (!pending || pending.sessionId !== s.sessionId) return;
+    if (s.path && ["Recording", "Saved", "Partial"].includes(s.status)) {
+      save("recordingRootV2", pending.root);
+      pendingArchive.current = null;
+    } else if (["Failed", "Idle"].includes(s.status))
+      pendingArchive.current = null;
+  }, [s.sessionId, s.status, s.path]);
   async function recovery(root: string) {
     if (!root) return;
     const found = await invoke<string[][]>("recover", { root });
@@ -740,10 +755,13 @@ function App() {
           return;
         }
         // Old builds persisted the default as if it were a custom choice.
+        const current = preference("recordingRootV2", "");
         const saved = preference("recordingRoot", "");
-        const previous = saved || preference("interviews", "");
-        const migrate = !saved && !!v.root && previous === v.legacyRoot;
-        const root = (migrate ? v.root : previous) || v.root || "";
+        const previous = current || saved || preference("interviews", "");
+        const migrate =
+          !current &&
+          (previous === v.oldHome || (!saved && previous === v.legacyRoot));
+        const root = (migrate ? "" : previous) || v.root || "";
         set((c) => ({
           ...c,
           root,
@@ -1148,6 +1166,8 @@ function App() {
             : {}),
           timing: trial ? "afterSpeech" : cfg.timing,
           assistance: !trial && (translation || styleEnabled),
+          managedPack:
+            !trial && (canSuggest || authorized) && suggestions.managed,
           earlyPack:
             !trial && (canSuggest || authorized) ? suggestions.path : "",
           ...(authorized
@@ -1175,7 +1195,7 @@ function App() {
           key: useKey ? apiKey : "",
         },
       });
-      if (!textOnly) save("recordingRoot", cfg.root);
+      pendingArchive.current = textOnly ? null : { sessionId, root: cfg.root };
       setSessionGpt(useKey && !direct);
       enableGpt(false);
       changeKey("");
@@ -1199,6 +1219,8 @@ function App() {
           document.querySelector<HTMLInputElement>(".ask input")?.select(),
         );
     } catch (e) {
+      if (String(e).startsWith("Search setup changed."))
+        suggestions.invalidate(String(e));
       report(e);
       enableGpt(false);
       changeKey("");
@@ -1566,7 +1588,14 @@ function App() {
       });
       if (!path) return;
       if (key === "earlyPack") suggestions.select(path);
-      else set((c) => ({ ...c, [key]: path }));
+      else
+        set((c) => ({
+          ...c,
+          ...((key === "model" || key === "silero") && speech.managed(c)
+            ? { model: "", silero: "" }
+            : {}),
+          [key]: path,
+        }));
       if (key === "root") await recovery(path);
     } catch (e) {
       report(e);
@@ -2206,8 +2235,21 @@ function App() {
                         choose={() => choosePath("root")}
                       />
                       <small>
+                        {!cfg.root &&
+                          "Home unavailable. Choose a writable folder. "}
                         This folder may sync via iCloud or OneDrive.
                       </small>
+                      <details className="models">
+                        <summary>
+                          Find older recordings <Icon name="down" />
+                        </summary>
+                        <small>
+                          Existing sessions stay in their original folder. Check
+                          MicroTrainer-recordings in your home folder or Micro
+                          Trainer / Interviews in Documents using your file
+                          manager.
+                        </small>
+                      </details>
                     </>
                   )}
                 </Section>
@@ -2484,9 +2526,31 @@ function App() {
                         update={updateKey}
                       />
                     )}
+                    {showSelection &&
+                      suggestions.controls(
+                        busy,
+                        () => choosePath("earlyPack"),
+                        preferLuna,
+                      )}
+                    {showSelection && preferLuna && (
+                      <p className="scope">
+                        OpenAI receives each typed or final Call question and up
+                        to 10 Q&A pairs from this topic to select or draft an
+                        answer with sources. Charges apply. OpenAI may retain
+                        data. Answers may be wrong.
+                      </p>
+                    )}
+                    {showSelection &&
+                      !preferLuna &&
+                      (typed || (localSpeech && manualInput)) && (
+                        <small>
+                          Local typing works without a search model. AI-assisted
+                          matching needs it even for typed questions.
+                        </small>
+                      )}
                     {localSpeech && !manualInput && info?.earlyAvailable && (
                       <div className="line">
-                        Timing
+                        Local timing
                         <Picker
                           label="Answer timing"
                           icon="audio"
@@ -2507,20 +2571,10 @@ function App() {
                           : timingSummary + " "}
                         {timingReason ||
                           (eligible && !suggestions.path
-                            ? "Suggestions during speech require E5."
+                            ? "Suggestions during speech require local card search."
                             : "")}
                       </small>
                     )}
-                    {showSelection &&
-                      !preferLuna &&
-                      (typed || (localSpeech && manualInput)) && (
-                        <small>
-                          Typed questions need E5 only for AI-assisted matching.
-                          Local works without it.
-                        </small>
-                      )}
-                    {showSelection &&
-                      suggestions.controls(busy, () => choosePath("earlyPack"))}
                   </Section>
                 )}
                 {!direct && !localFolder && (
@@ -2870,7 +2924,7 @@ function App() {
                     <p className="disclosure">
                       OpenAI receives the question and up to 10 Q&A pairs to
                       select or draft an answer. Charges apply. Answers may be
-                      wrong.
+                      wrong. OpenAI may retain data.
                     </p>
                   )}
                   {typed ? (

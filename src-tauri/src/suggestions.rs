@@ -1,4 +1,5 @@
 //! Optional, explicit install. No package manager, archive paths or native loading here.
+use crate::home::{self, Pack};
 use crate::{models::Installer, Store};
 use sha2::{Digest, Sha256, Sha512};
 use std::{
@@ -8,7 +9,7 @@ use std::{
     sync::{atomic::Ordering::SeqCst, MutexGuard},
     time::Duration,
 };
-use tauri::{Manager, State};
+use tauri::State;
 use tempfile::{NamedTempFile, TempDir};
 
 type Result<T> = std::result::Result<T, String>;
@@ -43,7 +44,7 @@ pub const FILES: [FileSpec; 3] = [
 ];
 
 fn directory(path: &Path) -> bool {
-    path.symlink_metadata().is_ok_and(|m| m.is_dir())
+    home::directory(path, false) == Ok(true)
 }
 pub fn check_dirs(dir: &Path) -> Result<()> {
     if !directory(dir) || !directory(&dir.join("e5")) || !directory(&dir.join("e5/onnx")) {
@@ -51,15 +52,8 @@ pub fn check_dirs(dir: &Path) -> Result<()> {
     }
     Ok(())
 }
-fn regular(path: &Path) -> Result<u64> {
-    let m = path.symlink_metadata().map_err(|_| INVALID)?;
-    if !m.is_file() {
-        return Err(INVALID.into());
-    }
-    Ok(m.len())
-}
 fn marker(path: &Path) -> Result<String> {
-    if regular(path)? != 11 {
+    if home::regular(path)? != Some(11) {
         return Err(INVALID.into());
     }
     let id = fs::read_to_string(path).map_err(|_| INVALID)?;
@@ -69,8 +63,8 @@ fn marker(path: &Path) -> Result<String> {
     Ok(id)
 }
 fn active(root: &Path) -> Result<Option<PathBuf>> {
-    if !directory(root) {
-        return Err(INVALID.into());
+    if !home::directory(root, false)? {
+        return Ok(None);
     }
     let pointer = root.join("active");
     if matches!(pointer.symlink_metadata(),Err(e) if e.kind()==std::io::ErrorKind::NotFound) {
@@ -83,11 +77,7 @@ fn active(root: &Path) -> Result<Option<PathBuf>> {
         return Err(INVALID.into());
     }
     for spec in &FILES {
-        match dir.join(spec.name).symlink_metadata() {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-            Ok(m) if m.is_file() => (),
-            _ => return Err(INVALID.into()),
-        }
+        home::regular(&dir.join(spec.name))?;
     }
     Ok(Some(dir))
 }
@@ -95,7 +85,7 @@ fn verify(dir: &Path, files: &[FileSpec], cancel: &Installer) -> Result<()> {
     check_dirs(dir)?;
     for spec in files {
         let path = dir.join(spec.name);
-        if regular(&path)? != spec.bytes {
+        if home::regular(&path)? != Some(spec.bytes) {
             return Err(INVALID.into());
         }
         let mut hash = Sha256::new();
@@ -179,12 +169,13 @@ fn retire(
     unlink: impl Fn(&Path) -> std::io::Result<()>,
 ) -> Result<()> {
     check_dirs(dir)?;
+    if Some(marker(&dir.join(".managed"))?.as_str()) != dir.file_name().and_then(|n| n.to_str()) {
+        return Err(INVALID.into());
+    }
     for spec in &FILES {
         let path = dir.join(spec.name);
-        match path.symlink_metadata() {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Ok(m) if m.is_file() => unlink(&path).map_err(|_| INCOMPLETE)?,
-            _ => return Err(INCOMPLETE.into()),
+        if home::regular(&path)?.is_some() {
+            unlink(&path).map_err(|_| INCOMPLETE)?;
         }
     }
     // Leave both ownership markers in place until every payload is gone.
@@ -215,7 +206,10 @@ fn remove(root: &Path, detach: bool) -> Result<bool> {
 }
 
 #[derive(Default, Clone)]
-pub struct Setup(std::sync::Arc<Installer>);
+pub struct Setup(
+    std::sync::Arc<Installer>,
+    std::sync::Arc<std::sync::Mutex<()>>,
+);
 impl Setup {
     pub fn idle(&self) -> Result<MutexGuard<'_, bool>> {
         let busy = self.0.busy.lock().unwrap();
@@ -225,6 +219,10 @@ impl Setup {
         Ok(busy)
     }
     fn begin(&self, store: &Store) -> Result<()> {
+        let _lock = self
+            .1
+            .try_lock()
+            .map_err(|_| "Checking search files. Retry.")?;
         let mut guard = self.idle()?;
         if store.lock().unwrap().busy() {
             return Err("Stop the session first.".into());
@@ -233,7 +231,13 @@ impl Setup {
         *guard = true;
         Ok(())
     }
-    fn publish(&self, root: &Path, dir: TempDir, files: &[FileSpec]) -> Result<PathBuf> {
+    fn publish(
+        &self,
+        root: &Path,
+        dir: TempDir,
+        files: &[FileSpec],
+        migration: bool,
+    ) -> Result<PathBuf> {
         verify(dir.path(), files, &self.0)?;
         let id = dir.path().file_name().unwrap().as_encoded_bytes();
         fs::File::create_new(dir.path().join(".managed"))
@@ -250,7 +254,7 @@ impl Setup {
             return Err(INVALID.into());
         }
         let old = active(root).ok().flatten().filter(|old| old != dir.path());
-        pointer.persist(root.join("active")).map_err(|_| SAVE)?;
+        home::publish(pointer, root, migration)?;
         let path = dir.keep();
         if let Some(old) = old {
             let _ = retire(&old, None, |p| fs::remove_file(p));
@@ -318,29 +322,61 @@ impl Setup {
         }
         let setup = self.clone();
         let root = root.to_owned();
-        tauri::async_runtime::spawn_blocking(move || setup.publish(&root, dir, &FILES))
+        tauri::async_runtime::spawn_blocking(move || setup.publish(&root, dir, &FILES, false))
             .await
             .map_err(|_| INVALID)?
     }
 }
-fn folder(app: &tauri::AppHandle) -> Result<PathBuf> {
-    let root = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|_| SAVE)?
-        .join("suggestions");
-    fs::create_dir_all(&root).map_err(|_| SAVE)?;
-    Ok(root)
+fn folder(app: &tauri::AppHandle) -> Result<Pack> {
+    Pack::new(app, "e5", "suggestions")
+}
+pub fn selected(path: &Path) -> Result<()> {
+    let root = path.parent().ok_or(INVALID)?;
+    if active(root)?.as_deref() != Some(path) {
+        return Err(INVALID.into());
+    }
+    Ok(())
+}
+fn restore(pack: &Pack, files: &[FileSpec], setup: &Setup) -> Result<Option<PathBuf>> {
+    if let Some(dir) = active(&pack.root)? {
+        verify(&dir, files, &setup.0)?;
+        pack.complete()?;
+        return Ok(Some(dir));
+    }
+    if !pack.pending()? {
+        return Ok(None);
+    }
+    let Some(old) = active(&pack.legacy)? else {
+        return Ok(None);
+    };
+    let dir = stage(&pack.root)?;
+    for spec in files {
+        home::copy(
+            &old.join(spec.name),
+            &dir.path().join(spec.name),
+            spec.bytes,
+            &setup.0,
+        )?;
+    }
+    let path = setup.publish(&pack.root, dir, files, true)?;
+    pack.complete()?;
+    Ok(Some(path))
 }
 #[tauri::command]
-pub async fn suggestion_files(app: tauri::AppHandle) -> Result<Option<PathBuf>> {
-    let root = folder(&app)?;
+pub async fn suggestion_files(
+    app: tauri::AppHandle,
+    setup: State<'_, Setup>,
+) -> Result<Option<PathBuf>> {
+    // Restoration is read-only for a running session and may overlap Local Start.
+    let setup = setup.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let dir = active(&root)?;
-        if let Some(path) = &dir {
-            verify(path, &FILES, &Installer::default())?
-        }
-        Ok(dir)
+        let _lock = setup
+            .1
+            .try_lock()
+            .map_err(|_| "Checking search files. Retry.")?;
+        drop(setup.idle()?);
+        setup.0.cancel.store(false, SeqCst);
+        restore(&folder(&app)?, &FILES, &setup)
     })
     .await
     .map_err(|_| INVALID)?
@@ -352,9 +388,13 @@ pub async fn install_suggestions(
     setup: State<'_, Setup>,
     progress: tauri::ipc::Channel<u64>,
 ) -> Result<PathBuf> {
-    let root = folder(&app)?;
+    let pack = folder(&app)?;
     setup.begin(&store)?;
-    let result = setup.download(&root, progress).await;
+    let result = setup.download(&pack.root, progress).await;
+    let result = result.and_then(|path| {
+        pack.complete()?;
+        Ok(path)
+    });
     *setup.0.busy.lock().unwrap() = false;
     result
 }
@@ -371,11 +411,17 @@ pub fn remove_suggestions(
     store: State<Store>,
     setup: State<Setup>,
 ) -> Result<bool> {
+    let _lock = setup
+        .1
+        .try_lock()
+        .map_err(|_| "Checking search files. Retry.")?;
     let _guard = setup.idle()?;
     if store.lock().unwrap().busy() {
         return Err("Stop the session first.".into());
     }
-    remove(&folder(&app)?, detach)
+    let pack = folder(&app)?;
+    pack.complete()?;
+    remove(&pack.root, detach)
 }
 
 #[cfg(test)]
@@ -405,19 +451,19 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         let (first, files) = sample(root);
-        let old = setup.publish(root, first, &files).unwrap();
+        let old = setup.publish(root, first, &files, false).unwrap();
         fs::write(old.join("sentinel"), "keep").unwrap();
         let (bad, _) = sample(root);
         fs::write(bad.path().join("ort.dylib"), "bad").unwrap();
-        assert!(setup.publish(root, bad, &files).is_err());
+        assert!(setup.publish(root, bad, &files, false).is_err());
         let (cancelled, _) = sample(root);
         setup.0.cancel.store(true, SeqCst);
-        assert!(setup.publish(root, cancelled, &files).is_err());
+        assert!(setup.publish(root, cancelled, &files, false).is_err());
         assert_eq!(active(root).unwrap().unwrap(), old);
         let reopened = Setup::default();
         verify(&old, &files, &reopened.0).unwrap();
         let (next, _) = sample(root);
-        let new = reopened.publish(root, next, &files).unwrap();
+        let new = reopened.publish(root, next, &files, false).unwrap();
         assert_eq!(active(root).unwrap().unwrap(), new);
         assert!(old.join("sentinel").is_file());
         assert!(!old.join("ort.dylib").exists());
@@ -434,11 +480,11 @@ mod tests {
             fs::write(root.join("active"), marker).unwrap();
             assert!(active(root).is_err());
             let (dir, files) = sample(root);
-            let pack = setup.publish(root, dir, &files).unwrap();
+            let pack = setup.publish(root, dir, &files, false).unwrap();
             assert_eq!(active(root).unwrap().unwrap(), pack);
             fs::write(pack.join(".managed"), "not managed").unwrap();
             let (dir, files) = sample(root);
-            setup.publish(root, dir, &files).unwrap();
+            setup.publish(root, dir, &files, false).unwrap();
             assert!(pack.join("ort.dylib").is_file());
             assert!(remove(root, false).unwrap());
         }
@@ -449,7 +495,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         let (dir, files) = sample(root);
-        let pack = Setup::default().publish(root, dir, &files).unwrap();
+        let pack = Setup::default().publish(root, dir, &files, false).unwrap();
         let pointer = root.join("active");
         assert_eq!(
             retire(&pack, Some(&pointer), |path| {
@@ -483,7 +529,7 @@ mod tests {
         let setup = Setup::default();
         let (dir, files) = sample(root);
         assert!(extract(b"not an archive", dir.path(), &setup.0).is_err());
-        let pack = setup.publish(root, dir, &files).unwrap();
+        let pack = setup.publish(root, dir, &files, false).unwrap();
         for name in [
             "e5",
             "e5/onnx",
@@ -520,10 +566,52 @@ mod tests {
         for spec in &FILES[1..] {
             fs::copy(model.join(spec.name), dir.path().join(spec.name)).unwrap();
         }
-        let installed = setup.publish(root.path(), dir, &FILES).unwrap();
+        let installed = setup.publish(root.path(), dir, &FILES, false).unwrap();
         assert_eq!(active(root.path()).unwrap().unwrap(), installed);
         verify(&installed, &FILES, &Installer::default()).unwrap();
         assert!(remove(root.path(), false).unwrap());
         assert!(!installed.exists());
+    }
+
+    #[test]
+    fn migrate_verified_search_once_without_touching_originals() {
+        let temp = tempfile::tempdir().unwrap();
+        let pack = Pack::at(
+            &temp.path().join("models"),
+            &temp.path().join("local"),
+            "e5",
+            "suggestions",
+        )
+        .unwrap();
+        home::directory(&pack.legacy, true).unwrap();
+        let setup = Setup::default();
+        let (dir, files) = sample(&pack.legacy);
+        let old = setup.publish(&pack.legacy, dir, &files, false).unwrap();
+        fs::write(old.join("extra"), "keep").unwrap();
+        fs::write(old.join("ort.dylib"), "bad").unwrap();
+        assert!(restore(&pack, &files, &setup).is_err());
+        assert!(pack.pending().unwrap());
+        assert_eq!(pack.root.read_dir().unwrap().count(), 0);
+        fs::write(old.join("ort.dylib"), "abc").unwrap();
+        let pointer = pack.root.join("active");
+        fs::write(&pointer, "unknown").unwrap();
+        assert!(restore(&pack, &files, &setup).is_err());
+        assert_eq!(fs::read(&pointer).unwrap(), b"unknown");
+        fs::remove_file(&pointer).unwrap();
+        setup.0.cancel.store(true, SeqCst);
+        assert!(restore(&pack, &files, &setup).is_err());
+        let next = Setup::default();
+        let new = restore(&pack, &files, &next).unwrap().unwrap();
+        selected(&new).unwrap();
+        assert!(!new.join("extra").exists());
+        assert_eq!(restore(&pack, &files, &next).unwrap(), Some(new.clone()));
+        fs::remove_file(new.join(".managed")).unwrap();
+        assert!(selected(&new).is_err());
+        assert!(!remove(&pack.root, false).unwrap());
+        assert!(remove(&pack.root, true).unwrap());
+        assert!(new.join("ort.dylib").exists());
+        assert_eq!(restore(&pack, &files, &next).unwrap(), None);
+        assert!(old.join("extra").exists());
+        verify(&old, &files, &next.0).unwrap();
     }
 }

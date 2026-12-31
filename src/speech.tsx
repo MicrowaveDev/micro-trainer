@@ -13,6 +13,7 @@ export function useSpeech(apply: (pair: Files) => void) {
   const [checking, check] = useState(false);
   const downloading = progress !== undefined;
   async function restore() {
+    report("");
     check(true);
     try {
       const pair = await invoke<Files | null>("speech_files");
@@ -42,7 +43,11 @@ export function useSpeech(apply: (pair: Files) => void) {
       update(undefined);
     }
   }
-  async function clear() {
+  async function clear(files: Files) {
+    if (!managed(files) && (files.model || files.silero)) {
+      apply(installed ?? { model: "", silero: "" });
+      return;
+    }
     check(true);
     try {
       await invoke("forget_speech");
@@ -107,14 +112,19 @@ export function useSpeech(apply: (pair: Files) => void) {
                   {message ? "Retry download" : "Download & set up"}
                 </button>
               )}
+              {message && !files.model && !files.silero && (
+                <button onClick={restore}>Recheck local speech files</button>
+              )}
               <details className="models" id="advanced">
                 <summary>
                   Advanced <Icon name="down" />
                 </summary>
                 <small>
                   Setup installs multilingual Whisper base and Silero v6.2.
-                  Choose trusted GGML files to override them until restart.
+                  Choose both trusted GGML files to override the pair until
+                  restart.
                 </small>
+                <OpenModels />
                 <Location
                   label="Speech model"
                   id="whisper"
@@ -133,8 +143,12 @@ export function useSpeech(apply: (pair: Files) => void) {
               {(files.model ||
                 files.silero ||
                 message.includes("missing or damaged")) && (
-                <button onClick={clear}>
-                  {installed ? "Remove downloaded models" : "Clear files"}
+                <button onClick={() => clear(files)}>
+                  {managed(files)
+                    ? "Remove downloaded models"
+                    : installed
+                      ? "Use downloaded models"
+                      : "Clear files"}
                 </button>
               )}
             </>
@@ -143,4 +157,21 @@ export function useSpeech(apply: (pair: Files) => void) {
       );
     },
   };
+}
+
+export function OpenModels() {
+  const [error, setError] = useState("");
+  return (
+    <>
+      <button
+        onClick={() => {
+          setError("");
+          void invoke("open_models").catch((e) => setError(String(e)));
+        }}
+      >
+        Open models folder
+      </button>
+      {error && <small role="alert">{error}</small>}
+    </>
+  );
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { OpenModels } from "./speech";
 import { Icon } from "./controls";
 
 const total = 215_410_370;
@@ -20,14 +21,27 @@ export function useSuggestions(restore: boolean) {
   useEffect(() => {
     if (!restore || requested.current) return;
     requested.current = true;
-    invoke<string | null>("suggestion_files")
-      .then((path) => mark(path ?? ""))
-      .catch((e) => {
-        damagedFiles(true);
-        report(String(e));
-      })
-      .finally(() => markChecked(true));
+    void recheck();
   }, [restore]);
+
+  function invalidate(reason: string) {
+    mark("");
+    damagedFiles(true);
+    report(reason);
+  }
+  async function recheck() {
+    markChecked(false);
+    report("");
+    confirmDetach(false);
+    try {
+      mark((await invoke<string | null>("suggestion_files")) ?? "");
+      damagedFiles(false);
+    } catch (e) {
+      invalidate(String(e));
+    } finally {
+      markChecked(true);
+    }
+  }
 
   async function install() {
     report("");
@@ -99,18 +113,22 @@ export function useSuggestions(restore: boolean) {
       if (!installed && !damaged) return null;
       return (
         <div className="pack-options">
-          <small>E5 · {damaged ? "Check files" : "Downloaded"}</small>
+          <small>
+            Local card search · {damaged ? "Check files" : "Downloaded"}
+          </small>
           {message && <small role="alert">{message}</small>}
           {removal(locked)}
         </div>
       );
     },
+    invalidate,
     checking,
     damaged,
+    managed: !!installed && !manual,
     path: manual || installed,
     busy,
     select,
-    controls(locked: boolean, choose: () => void) {
+    controls(locked: boolean, choose: () => void, assisted: boolean) {
       if (downloading)
         return (
           <>
@@ -139,23 +157,34 @@ export function useSuggestions(restore: boolean) {
         );
       return (
         <details
-          className="models"
+          className="models requirement"
+          name="prerequisite"
           id="suggestion-setup"
           open={expanded}
           onToggle={(event) => {
             const target = event.currentTarget;
             expand(target.open);
-            if (target.open) target.scrollIntoView({ block: "nearest" });
+            if (target.open)
+              target.closest(".group")?.scrollIntoView({ block: "start" });
           }}
         >
           <summary>
-            {checking
-              ? "Checking E5…"
-              : manual || installed
-                ? "E5 selected"
-                : damaged
-                  ? "Check E5 files"
-                  : "Set up E5"}{" "}
+            Local card search
+            <span
+              className={!checking && !installed && !manual ? "needed" : ""}
+            >
+              {checking
+                ? "Checking…"
+                : manual
+                  ? "Temporary"
+                  : installed
+                    ? "Downloaded"
+                    : damaged
+                      ? "Check files"
+                      : assisted
+                        ? "Set up search"
+                        : "Optional"}
+            </span>
             <Icon name="down" />
           </summary>
           <div className="pack-options">
@@ -164,15 +193,20 @@ export function useSuggestions(restore: boolean) {
             {(installed || manual) && (
               <small>
                 {manual
-                  ? "Local folder selected · Checked at Start"
+                  ? "Temporary folder · Checked at Start"
                   : "Downloaded · Checked again at Start"}
               </small>
             )}
             {!checking && !manual && (!installed || message) && (
               <>
                 <small>
-                  215.4 MB · E5 from Hugging Face and ONNX Runtime from npm.
-                  Start runs the verified runtime locally.
+                  {assisted
+                    ? "Finds relevant cards for OpenAI on this device, even for typed questions."
+                    : "Finds cards during speech on this device."}
+                </small>
+                <small>
+                  215.4 MB · Model from Hugging Face and runtime from npm. Start
+                  verifies hashes before running it locally.
                 </small>
                 <button
                   className="primary"
@@ -183,7 +217,12 @@ export function useSuggestions(restore: boolean) {
                 </button>
               </>
             )}
-            {removal(locked)}
+            {damaged && !checking && !manual && (
+              <button disabled={locked || busy} onClick={recheck}>
+                Recheck local files
+              </button>
+            )}
+            {removal(locked || checking)}
             <details
               className="models"
               onToggle={(event) => {
@@ -196,9 +235,10 @@ export function useSuggestions(restore: boolean) {
               </summary>
               <div className="pack-options">
                 <small>
-                  Choose a trusted folder with ort.dylib and the e5 model and
-                  tokenizer.
+                  Use a trusted folder until quit. Include ort.dylib, the
+                  multilingual E5 model and tokenizer. Start checks all three.
                 </small>
+                <OpenModels />
                 {manual && <small>{manual}</small>}
                 {manual && installed && (
                   <small>Clear the folder to use the download again.</small>
@@ -208,7 +248,9 @@ export function useSuggestions(restore: boolean) {
                   disabled={locked || busy}
                   onClick={choose}
                 >
-                  {manual ? "Change offline E5 pack" : "Choose offline E5 pack"}
+                  {manual
+                    ? "Change temporary folder"
+                    : "Choose temporary folder"}
                 </button>
                 {manual && (
                   <button disabled={locked || busy} onClick={() => select("")}>

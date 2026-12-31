@@ -93,7 +93,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   assert.match(await page.locator("#suggestions").innerText(), earlyLocal);
   assert.match(
     await page.locator("#suggestions").innerText(),
-    /select a prepared answer or draft one with sources/,
+    /select or draft an answer with sources/,
   );
   await shot("luna-settings");
   await section.click();
@@ -127,17 +127,20 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
     confirm = page.getByTestId("confirm-remove"),
     replace = page.getByTestId("replace-key"),
     pane = page.locator("#suggestions"),
+    keyRow = pane.locator("#key-setup > summary"),
     advanced = pane
-      .locator(":scope > details > summary")
+      .locator("#key-setup details > summary")
       .filter({ hasText: "Advanced" }),
     plain = page.getByTestId("mode-local"),
     assisted = page.getByTestId("mode-assisted"),
     field = page.getByLabel("OpenAI API key", { exact: true });
   assert.doesNotMatch(await pane.innerText(), /OpenAI|Keychain/);
   assert.equal(await pane.locator("#suggestion-setup").count(), 1);
-  await pane.getByText("E5 selected").waitFor();
+  await pane.getByText("Downloaded", { exact: true }).waitFor();
   await shot("luna-local");
   await assisted.press("Enter");
+  assert(!(await replace.isVisible()));
+  await keyRow.click();
   await advanced.click();
   await page.evaluate(() => (window.cancelKey = true));
   await choose.click();
@@ -159,6 +162,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await page.reload();
   await configured.waitFor();
   await configured.click();
+  await keyRow.click();
   await remove.click();
   await confirm.click();
   assert.equal(await plain.getAttribute("aria-pressed"), "true");
@@ -179,7 +183,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
     page.locator(".pick.tag, [data-testid=input-summary]").allInnerTexts();
   const before = await context();
   assert.equal(before.length, 2);
-  assert.equal(await mode.innerText(), "Local · Add key · Set up E5");
+  assert.equal(await mode.innerText(), "Local · Add key · Set up search");
   await shot("luna-both");
   await mode.click();
   await focused(field);
@@ -209,7 +213,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
     sessionStorage.noPack = "1";
   });
   await page.reload();
-  await mode.filter({ hasText: /Add key · Set up E5/ }).press("Enter");
+  await mode.filter({ hasText: /Add key · Set up search/ }).press("Enter");
   await focused(field);
   const dummy = "sk-synthetic-fixture-for-tests";
   await field.fill(dummy);
@@ -233,21 +237,30 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   assert.equal(await page.evaluate(() => window.starts.length), 0);
   await shot("luna-no-pack");
   await done();
-  assert.equal(await mode.innerText(), "Local · Set up E5");
+  assert.equal(await mode.innerText(), "Local · Set up search");
   await shot("luna-pack-missing");
   await offline.press("Enter");
   await focused(summary);
   await pane.getByText("Download & enable").waitFor();
+  assert(!(await replace.isVisible()));
+  assert.match(await pane.innerText(), /even for typed questions/);
   await shot("luna-e5");
+  await keyRow.press("Enter");
+  await replace.waitFor();
+  assert.equal(await summary.count(), 0);
+  await pane.locator("#suggestion-setup > summary").press("Enter");
+  await focused(summary);
+  assert(!(await replace.isVisible()));
   await pane.locator("#suggestion-setup").getByText("Advanced").click();
-  await button("Choose offline E5 pack").click();
-  await pane.getByText(/E5 selected/).waitFor();
+  await button("Choose temporary folder").click();
+  await pane.getByText("Temporary", { exact: true }).waitFor();
   await shot("luna-saved");
   await done();
   await configured.waitFor();
   await focused(mode);
   assert.deepEqual(await context(), before);
   await configured.click();
+  await keyRow.click();
   await replace.click();
   await field.fill(dummy);
   await field.press("Escape");
@@ -268,7 +281,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await replace.click();
   await field.fill(dummy + "-second");
   await page.getByTestId("save-key").click();
-  await replace.waitFor();
+  await replace.waitFor({ state: "hidden" });
   assert.equal(await page.evaluate(() => window.saves), 2);
   assert(
     await page.evaluate(
@@ -304,7 +317,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
     sessionStorage.damaged = "1";
   });
   await page.reload();
-  await mode.filter({ hasText: "Local · Check E5 files" }).click();
+  await mode.filter({ hasText: "Local · Check search files" }).click();
   await focused(summary);
   await pane.getByText("Invalid E5 files").waitFor();
   await shot("luna-damaged");
@@ -350,7 +363,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await offline.waitFor();
   assert(await toggle.isEnabled());
   assert.equal(await page.evaluate(() => window.check), 1);
-  assert.equal(await mode.innerText(), "Local · Set up E5");
+  assert.equal(await mode.innerText(), "Local · Set up search");
   await toggle.click();
   await button("Stop").waitFor();
   assert(await page.evaluate(() => !window.starts.at(-1).luna));
@@ -363,10 +376,11 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await page.reload();
   await checking.click();
   await pane.getByText("Checking Keychain…").waitFor();
+  await keyRow.click();
   await replace.click();
   await field.fill(dummy);
   await page.getByTestId("save-key").click();
-  await replace.waitFor();
+  await replace.waitFor({ state: "hidden" });
   await page.evaluate(() => {
     delete sessionStorage.holdKey;
     window.releaseKey();
@@ -428,6 +442,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
     [1, 2],
   );
   await configured.click();
+  await keyRow.click();
   await remove.click();
   await shot("luna-remove");
   await page.evaluate(() => (window.failPreference = true));
@@ -544,7 +559,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   assert.equal(await button("Answer timing").count(), 0);
   assert.equal(await assisted.getAttribute("aria-pressed"), "true");
   await plain.click();
-  await pane.getByText(/Typed questions need E5 only/).waitFor();
+  await pane.getByText(/Local typing works without/).waitFor();
   await shot("luna-typed-settings");
   await assisted.click();
   await done();

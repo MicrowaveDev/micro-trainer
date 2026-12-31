@@ -2,7 +2,7 @@
 
 Before designing, changing or reviewing UI, use the [interface review checklist](docs/ui.md#interface-review-checklist). Include the affected flows and expected behavior in reviewer handoffs. Check the actual transitions before sign-off.
 
-Read [docs/plan.md](docs/plan.md) for milestones, ownership, privacy boundaries and acceptance tests. Keep progress and remaining verification there. The product name is Micro Trainer. Recordings default to MicroTrainer-recordings in the user’s home directory. Memora is a separate knowledge service.
+Read [docs/plan.md](docs/plan.md) for milestones, ownership, privacy boundaries and acceptance tests. Keep progress and remaining verification there. The product name is Micro Trainer. Use the OS home directory for `MicroTrainer/records` and managed `MicroTrainer/models/{speech,e5}`. Test upgrades only with synthetic home and app-local directories. Keep original packs for rollback and manual overrides temporary. Never move archives or use an experiment directory for automatic setup. Memora is a separate knowledge service.
 
 Use feature branches and pull requests against main. Track work in GitHub issues. Never merge a PR on behalf of the owner. Never commit credentials, private corpora, personal interviews, build products or model weights. Use synthetic fixtures, temporary stores and an isolated test server. Keep tests offline by default. No live microphone, meeting capture, paid calls or publication of releases as part of unattended tests.
 
