@@ -5,8 +5,7 @@ const groups = {
   speech: ["Speech recognition", "audio"],
   audio: ["Question input", "microphone"],
   library: ["Answer source", "book"],
-  selection: ["Card selection", "search"],
-  suggestions: ["Live suggestions", "audio"],
+  suggestions: ["Suggestions", "search"],
   assistance: ["AI assistance", "chat"],
   appearance: ["Appearance", "display"],
 } as const;
@@ -168,6 +167,8 @@ export function Shortcuts() {
       <dialog ref={ref} className="keys" aria-label="Keyboard shortcuts">
         <b>Keyboard shortcuts</b>
         {[
+          ["Choose in menu", "↑ ↓ Enter"],
+          ["Close menu or Settings", "Esc"],
           ["Search", "⌘ / Ctrl F"],
           ["Live / All Q&A", "⌘ / Ctrl 1 / 2"],
           ["Answer style", "1 / 2 / 3"],

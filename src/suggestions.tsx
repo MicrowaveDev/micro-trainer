@@ -99,9 +99,7 @@ export function useSuggestions(restore: boolean) {
       if (!installed && !damaged) return null;
       return (
         <div className="pack-options">
-          <small>
-            Live suggestions · {damaged ? "Check files" : "Downloaded"}
-          </small>
+          <small>E5 · {damaged ? "Check files" : "Downloaded"}</small>
           {message && <small role="alert">{message}</small>}
           {removal(locked)}
         </div>
@@ -111,13 +109,7 @@ export function useSuggestions(restore: boolean) {
     path: manual || installed,
     busy,
     select,
-    controls(
-      eligible: boolean,
-      locked: boolean,
-      choose: () => void,
-      label = "During speech setup",
-    ) {
-      if (!eligible && !installed && !manual && !damaged && !busy) return null;
+    controls(locked: boolean, choose: () => void) {
       if (downloading)
         return (
           <>
@@ -156,7 +148,14 @@ export function useSuggestions(restore: boolean) {
           }}
         >
           <summary>
-            {label} <Icon name="down" />
+            {checking
+              ? "Checking E5…"
+              : manual || installed
+                ? "E5 selected"
+                : damaged
+                  ? "Check E5 files"
+                  : "Set up E5"}{" "}
+            <Icon name="down" />
           </summary>
           <div className="pack-options">
             {checking && <small role="status">Checking local files…</small>}
@@ -168,7 +167,7 @@ export function useSuggestions(restore: boolean) {
                   : "Downloaded · Checked again at Start"}
               </small>
             )}
-            {eligible && !checking && !manual && (!installed || message) && (
+            {!checking && !manual && (!installed || message) && (
               <>
                 <small>
                   215.4 MB · E5 from Hugging Face and ONNX Runtime from npm.
@@ -184,46 +183,39 @@ export function useSuggestions(restore: boolean) {
               </>
             )}
             {removal(locked)}
-            {(eligible || manual) && (
-              <details
-                className="models"
-                onToggle={(event) => {
-                  if (event.currentTarget.open)
-                    event.currentTarget.scrollIntoView({ block: "nearest" });
-                }}
-              >
-                <summary>
-                  Advanced <Icon name="down" />
-                </summary>
-                <div className="pack-options">
-                  <small>
-                    Choose a trusted folder with ort.dylib and the e5 model and
-                    tokenizer.
-                  </small>
-                  {manual && <small>{manual}</small>}
-                  {manual && installed && (
-                    <small>Clear the folder to use the download again.</small>
-                  )}
-                  <button
-                    id="early-pack"
-                    disabled={locked || busy}
-                    onClick={choose}
-                  >
-                    {manual
-                      ? "Change offline E5 pack"
-                      : "Choose offline E5 pack"}
+            <details
+              className="models"
+              onToggle={(event) => {
+                if (event.currentTarget.open)
+                  event.currentTarget.scrollIntoView({ block: "nearest" });
+              }}
+            >
+              <summary>
+                Advanced <Icon name="down" />
+              </summary>
+              <div className="pack-options">
+                <small>
+                  Choose a trusted folder with ort.dylib and the e5 model and
+                  tokenizer.
+                </small>
+                {manual && <small>{manual}</small>}
+                {manual && installed && (
+                  <small>Clear the folder to use the download again.</small>
+                )}
+                <button
+                  id="early-pack"
+                  disabled={locked || busy}
+                  onClick={choose}
+                >
+                  {manual ? "Change offline E5 pack" : "Choose offline E5 pack"}
+                </button>
+                {manual && (
+                  <button disabled={locked || busy} onClick={() => select("")}>
+                    Clear pack
                   </button>
-                  {manual && (
-                    <button
-                      disabled={locked || busy}
-                      onClick={() => select("")}
-                    >
-                      Clear pack
-                    </button>
-                  )}
-                </div>
-              </details>
-            )}
+                )}
+              </div>
+            </details>
           </div>
         </details>
       );

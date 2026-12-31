@@ -216,6 +216,7 @@
   padding: 0 8px;
 }
 .keys {
+  max-height: 92vh;
   margin: auto;
   padding: 16px;
   border-radius: 12px;
@@ -347,10 +348,7 @@
   font-size: 12px;
 }
 
-#selection {
-  padding-inline: 0;
-}
-#selection .answer-sources button {
+#suggestions .answer-sources button {
   flex: 1;
   min-height: 34px;
   border-radius: 8px;
@@ -368,9 +366,9 @@
   border: 1px solid var(--line);
   background: var(--soft);
 }
-#selection label {
+#suggestions label {
   font-weight: 600;
 }
-#selection [role="alert"] {
+#suggestions [role="alert"] {
   padding: 0;
 }

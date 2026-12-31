@@ -13,8 +13,6 @@ export function Selection({
   preferred,
   busy,
   supported,
-  pack,
-  setup,
   choose,
   retry,
   update,
@@ -23,8 +21,6 @@ export function Selection({
   preferred: boolean;
   busy: boolean;
   supported: boolean;
-  pack: boolean;
-  setup: React.ReactNode;
   choose: (mode: "local" | "assisted") => void;
   retry: () => void;
   update: (action: KeyAction, value?: string) => Promise<boolean>;
@@ -255,7 +251,6 @@ export function Selection({
               and other assistance off.
             </small>
           )}
-          {!pack ? setup : <small>E5 selected · Checked at Start</small>}
           {!confirm && !edit && source !== "keychain" && (
             <details
               className="models"
@@ -265,7 +260,7 @@ export function Selection({
               }}
             >
               <summary>
-                Advanced <Icon name="down" />
+                Advanced key options <Icon name="down" />
               </summary>
               <div className="pack-options">
                 <small>

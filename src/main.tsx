@@ -167,6 +167,7 @@ const providers = {
   off: "Record only",
 };
 function App() {
+  const settingsOpener = useRef<HTMLElement | null>(null);
   const [open, expand] = useState<Group | null>(null);
   const [translation, translate] = useState(false);
   const [styleEnabled, enableStyle] = useState(false);
@@ -319,7 +320,7 @@ function App() {
       !active &&
       ((settings && open === "speech") ||
         ((cfg.provider === "import" || localFolder) &&
-          (!!cards || open === "selection"))),
+          (!!cards || (settings && open === "suggestions")))),
   );
   const busy = waiting || suggestions.busy;
   const localLibrary = localFolder || cfg.provider === "import";
@@ -908,7 +909,7 @@ function App() {
       )
         return;
       if (settings) {
-        if (e.key === "Escape" && !busy && !speech.downloading) toggle(false);
+        if (e.key === "Escape" && !busy && !speech.downloading) closeSettings();
         return;
       }
       const mod = e.metaKey || e.ctrlKey;
@@ -1552,7 +1553,22 @@ function App() {
         .filter(Boolean)
         .join(" + ") || "Off";
   const groupProps = { open, expand, locked: busy || speech.downloading };
-  function configure(group: Group, selector: string) {
+  function closeSettings() {
+    toggle(false);
+    const opener = settingsOpener.current;
+    requestAnimationFrame(() => {
+      const fallback = document.querySelector<HTMLElement>(
+        '.workspace [aria-label="Settings"]',
+      );
+      (opener?.getClientRects().length ? opener : fallback)?.focus({
+        preventScroll: true,
+      });
+    });
+  }
+  function configure(group: Group | null, selector: string) {
+    settingsOpener.current = document.querySelector<HTMLElement>(
+      ".workspace button:focus",
+    );
     expand(group);
     toggle(true);
     requestAnimationFrame(() => {
@@ -1623,7 +1639,9 @@ function App() {
     localSpeech && !!cards && cfg.timing === "automatic" && !timingReason;
   const canSuggest = eligible && !!suggestions.path;
   const timingSummary = canSuggest
-    ? "Answers may appear during English speech if checks pass at Start."
+    ? lunaEnabled
+      ? "Local suggestions may appear during English speech. AI-assisted matching waits for the final question."
+      : "Answers may appear during English speech if checks pass at Start."
     : "Answers appear after speech.";
   const missingSilero =
     !typed && !noSpeech && cfg.mode !== "demo" && !cfg.silero.trim();
@@ -1961,10 +1979,7 @@ function App() {
       {settings && (
         <header>
           <h1>Settings</h1>
-          <button
-            disabled={busy || speech.downloading}
-            onClick={() => toggle(false)}
-          >
+          <button disabled={busy || speech.downloading} onClick={closeSettings}>
             Done
           </button>
         </header>
@@ -2032,7 +2047,7 @@ function App() {
                       <div className="speech-controls" inert={suggestions.busy}>
                         {speech.controls(cfg, choosePath)}
                       </div>
-                      {!(localSpeech && cards) &&
+                      {!showSelection &&
                         !speech.downloading &&
                         suggestions.management(busy || speech.checking)}
                     </>
@@ -2358,13 +2373,23 @@ function App() {
                     cfg.provider !== "import" &&
                     libraryStatus}
                 </Section>
-                {showSelection && (
+                {(showSelection || (localSpeech && cards)) && (
                   <Section
                     {...groupProps}
-                    name="selection"
-                    status={selectionStatus}
+                    name="suggestions"
+                    status={[
+                      showSelection && selectionStatus,
+                      localSpeech &&
+                        (manualInput
+                          ? "Manual entry"
+                          : canSuggest
+                            ? "Automatic"
+                            : "After speech"),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   >
-                    {open === "selection" && (
+                    {showSelection && open === "suggestions" && (
                       <Selection
                         credential={
                           credential ?? { source: "none", available: false }
@@ -2373,32 +2398,25 @@ function App() {
                         preferred={preferLuna}
                         busy={busy}
                         supported={lunaSupported}
-                        pack={!!suggestions.path}
-                        setup={suggestions.controls(
-                          true,
-                          busy,
-                          () => choosePath("earlyPack"),
-                          "Set up E5 for AI-assisted",
-                        )}
                         choose={chooseSelection}
                         update={updateKey}
                       />
                     )}
-                  </Section>
-                )}
-                {(localSpeech || (showSelection && typed)) && cards && (
-                  <Section
-                    {...groupProps}
-                    name="suggestions"
-                    status={
-                      manualInput
-                        ? "Manual entry"
-                        : canSuggest
-                          ? "Automatic"
-                          : "After speech"
-                    }
-                  >
-                    {localSpeech && info?.earlyAvailable && (
+                    {showSelection &&
+                      preferLuna &&
+                      lunaSupported &&
+                      !lunaEnabled && (
+                        <small role="status">
+                          {checkingLuna
+                            ? "Checking…"
+                            : !suggestions.path
+                              ? credential?.available
+                                ? "Local until E5 is ready."
+                                : "Local until E5 and a key are ready."
+                              : "Local until a key is available."}
+                        </small>
+                      )}
+                    {localSpeech && !manualInput && info?.earlyAvailable && (
                       <div className="line">
                         Timing
                         <Picker
@@ -2414,21 +2432,27 @@ function App() {
                         />
                       </div>
                     )}
-                    <small role="status">
-                      {typed
-                        ? "Set up local ranking for AI-assisted selection."
-                        : manualInput
+                    {localSpeech && (
+                      <small role="status">
+                        {manualInput
                           ? "Type questions while recording. "
                           : timingSummary + " "}
-                      {!typed && timingReason}
-                    </small>
-                    {info?.earlyAvailable &&
-                      (open !== "selection" || !!suggestions.path) &&
-                      suggestions.controls(
-                        eligible || showSelection,
-                        busy,
-                        () => choosePath("earlyPack"),
+                        {timingReason ||
+                          (eligible && !suggestions.path
+                            ? "Suggestions during speech require E5."
+                            : "")}
+                      </small>
+                    )}
+                    {showSelection &&
+                      !preferLuna &&
+                      (typed || (localSpeech && manualInput)) && (
+                        <small>
+                          Typed questions need E5 only for AI-assisted matching.
+                          Local works without it.
+                        </small>
                       )}
+                    {showSelection &&
+                      suggestions.controls(busy, () => choosePath("earlyPack"))}
                   </Section>
                 )}
                 {!direct && !localFolder && (
@@ -2580,33 +2604,28 @@ function App() {
                 {sessionGpt ? " + GPT" : ""}
               </small>
             ) : (
-              <button
-                className="badge"
-                disabled={busy || !info}
-                title={
-                  cfg.provider === "connected"
-                    ? "Memora search sends questions and the selected company tag if supported. Questions may use external embeddings."
-                    : undefined
-                }
-                data-testid="source-summary"
-                onClick={() => configure("library", "#library .pick")}
-              >
-                {direct
-                  ? "Direct GPT"
-                  : gpt
-                    ? librarySource + " + GPT"
-                    : source}
-                <Icon name="down" />
-              </button>
+              !localFolder && (
+                <small
+                  title={
+                    cfg.provider === "connected"
+                      ? "Memora search sends questions and the selected company tag if supported. Questions may use external embeddings."
+                      : undefined
+                  }
+                  data-testid="source-summary"
+                >
+                  {direct
+                    ? "Direct GPT"
+                    : gpt
+                      ? librarySource + " + GPT"
+                      : source}
+                </small>
+              )
             )}
             <Tool
               icon="settings"
               label="Settings"
               disabled={busy || !info}
-              onClick={() => {
-                expand(null);
-                toggle(true);
-              }}
+              onClick={() => configure(null, "header button")}
             />
           </div>
         </nav>
@@ -2648,6 +2667,17 @@ function App() {
                     </button>
                   </>
                 )}
+                <button
+                  type="button"
+                  className="connect"
+                  disabled={busy}
+                  onClick={(event) => {
+                    event.currentTarget.closest("dialog")?.close();
+                    configure("library", "#library .pick");
+                  }}
+                >
+                  Manage answer sources…
+                </button>
               </Picker>
             )}
             <Picker
@@ -2759,8 +2789,8 @@ function App() {
                         data-testid="selection-mode"
                         onClick={() =>
                           configure(
-                            "selection",
-                            "#selection button[aria-pressed=true]",
+                            "suggestions",
+                            "#suggestions button[aria-pressed=true]",
                           )
                         }
                       >
@@ -2778,7 +2808,7 @@ function App() {
                   ) : noSpeech && searchable ? (
                     <p>Type questions while recording.</p>
                   ) : null}
-                  {spoken && searchable && cards && !noSpeech && (
+                  {spoken && searchable && cards && !manualInput && (
                     <p data-testid="timing">{timingSummary}</p>
                   )}
                   <button

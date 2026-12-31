@@ -333,6 +333,11 @@ try {
   assert.equal(await page.locator(".workspace .pick").count(), 2);
   const indicator = page.getByTestId("audio-mode");
   assert.equal(await indicator.count(), 0);
+  const manageSources = async () => {
+    await button("Company, role or topic").click();
+    await button("Manage answer sources…").click();
+    await page.locator("#library .pick:focus").waitFor();
+  };
   const choose = async (label, value) => {
     if (label === "Audio input") {
       await button("Settings").click();
@@ -544,6 +549,11 @@ try {
   }
   await button("Keyboard shortcuts").click();
   await shot("shortcuts");
+  assert(
+    await page
+      .locator(".keys")
+      .evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
+  );
   await page.getByRole("dialog").waitFor();
   await page.keyboard.press("Escape");
   await button("Done").click();
@@ -627,6 +637,11 @@ try {
   await choose("Library source", "Record only");
   await button("Done").click();
   assert.equal(await toggle.textContent(), "Record");
+  assert.equal(await button("Company, role or topic").count(), 0);
+  assert.equal(
+    await page.getByTestId("source-summary").innerText(),
+    "Record only",
+  );
   await shot("dark");
   await fits();
   await button("Settings").click();
@@ -1262,6 +1277,11 @@ try {
   await upload(readFileSync("contracts/cards.json"));
   await page.getByRole("status").filter({ hasText: "cards" }).waitFor();
   assert.match(await section("suggestions").innerText(), /Manual entry/);
+  await expand("suggestions");
+  assert.equal(await button("Answer timing").count(), 0);
+  await page.getByText(/Typed questions need E5 only/).waitFor();
+  await page.locator("#suggestion-setup > summary").waitFor();
+  await shot("manual-local");
   await expand("assistance");
   assert.match(await section("library").innerText(), /JSON · [0-9]+/);
   assert(!(await gpt.isChecked()));
@@ -1310,8 +1330,7 @@ try {
     location.hash = "";
   });
   await page.reload();
-  await page.getByTestId("source-summary").click();
-  await page.locator("#library .pick:focus").waitFor();
+  await manageSources();
   await button("Done").click();
   await accept();
   await page.getByTestId("try").click();
@@ -1344,8 +1363,7 @@ try {
   assert.equal(await page.evaluate(() => localStorage.language), "auto");
   await choose("Audio input", /Type questions/);
   await button("Start typing").waitFor();
-  await page.getByTestId("source-summary").click();
-  await page.locator("#library .pick:focus").waitFor();
+  await manageSources();
   await button("Library source").click();
   assert.equal(await button("Record only").count(), 0);
   await button("Ask GPT directly").click();
@@ -1943,6 +1961,19 @@ try {
   await choose("Library source", "Local JSON");
   await page.mouse.move(0, 0);
   await matrix("import-empty");
+  await expand("suggestions");
+  await page.locator("#suggestion-setup summary").first().press("Enter");
+  await button("Download & enable").waitFor();
+  assert.equal(await page.locator("#suggestion-setup").count(), 1);
+  assert.equal(await page.getByTestId("save-key").count(), 0);
+  assert.equal(
+    await page.evaluate(
+      () => window.commands.filter((c) => c === "suggestion_files").length,
+    ),
+    1,
+  );
+  await page.locator("#suggestion-setup summary").first().press("Space");
+  await expand("library");
   assert.doesNotMatch(
     await page.locator("#library").innerText(),
     /not loaded|timing/i,
@@ -1967,10 +1998,7 @@ try {
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   const advancedPack = async () => {
     if (!(await page.locator("#suggestion-setup").evaluate((el) => el.open)))
-      await page
-        .locator("#suggestions")
-        .getByText("During speech setup")
-        .click();
+      await page.locator("#suggestions").getByText("Set up E5").click();
     await page.locator("#suggestions").getByText("Advanced").click();
   };
   await advancedPack();
@@ -2293,7 +2321,7 @@ try {
   await localSetup();
   await button("Done").click();
   await choose("Company, role or topic", /micro1/i);
-  await page.getByTestId("source-summary").click();
+  await manageSources();
   const original = JSON.parse(readFileSync("contracts/cards.json"))[0];
   const invalidFiles = [
     "bad",
@@ -2332,7 +2360,7 @@ try {
     );
     await page.getByTestId("library").getByText("What is a cache?").waitFor();
     await button("Live").click();
-    await page.getByTestId("source-summary").click();
+    await manageSources();
   }
   await button("Done").click();
   await choose("Company, role or topic", /All topics/);
@@ -2422,7 +2450,7 @@ try {
   await button("Remove suggestion files").waitFor({ state: "hidden" });
   await button("Done").click();
   assert(await toggle.isEnabled());
-  await page.getByTestId("source-summary").click();
+  await manageSources();
   await choose("Library source", "Memora · search");
   for (const host of ["mock", "reject"]) {
     await page.locator("[name=origin]").fill("https://" + host + ".invalid");
