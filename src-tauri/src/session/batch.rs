@@ -142,7 +142,7 @@ fn luna_batch() {
         }
         failed = !error.is_null();
         writeln!(out,"{}",json!({"id":q.id,"paid":paid,"candidates":evidence["candidates"],"local":local,"localResult":row["result"],
-            "choice":choice,"error":error,"usage":evidence["usage"],"apiMs":luna["apiMs"],"selectorMs":luna["selectorMs"],"appMs":app_ms})).unwrap();
+            "kind":evidence["kind"],"rule":evidence["rule"],"citations":evidence["citations"],"choice":choice,"error":error,"usage":evidence["usage"],"apiMs":luna["apiMs"],"selectorMs":luna["selectorMs"],"appMs":app_ms})).unwrap();
         out.sync_data().unwrap();
         if failed {
             break;

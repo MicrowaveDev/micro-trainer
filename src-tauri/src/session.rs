@@ -128,6 +128,7 @@ pub enum Command {
     #[cfg(all(test, early_live))]
     LunaReady(bool),
     Shown(Display, Value),
+    GeneratedShown(crate::display::GeneratedDisplay),
     #[cfg(debug_assertions)]
     Decision(Value),
     #[cfg(early_live)]
@@ -1165,6 +1166,9 @@ impl Job {
                         self.route(|early,state| early.submit(t, query, true,state));
                     }else{self.stale_call(&t,true);}
                 }
+                Command::GeneratedShown(event) => {
+                    event.record(&mut self.state.lock().unwrap(), self.ms());
+                }
                 Command::Shown(display, _data) => {
                     #[cfg(early_live)]
                     let ms=self.ms();
@@ -1384,6 +1388,9 @@ impl Job {
                 .find(|r| r["turnId"] == t["turnId"] && r["revision"] == t["revision"])
             {
                 t["luna"] = old["luna"].clone();
+                if let Some(shown) = old.get("assistedShownMs") {
+                    t["assistedShownMs"] = shown.clone();
+                }
             }
             t["semantic"] = json!(false);
         }
@@ -1557,6 +1564,87 @@ mod tests {
         assert!(state["turns"][1]["luna"].is_null());
     }
 
+    #[cfg(early_live)]
+    #[test]
+    fn generated_visibility_survives_local_rank_failure() {
+        let (mut job, rank) = early_job();
+        let (selector, take) = crate::luna::Selector::controlled();
+        job.opts.selector = Some(Arc::new(selector));
+        let state = job.state.clone();
+        let mut send = |cmd| {
+            job.tx.send(cmd).unwrap();
+            job.commands(None, true).unwrap();
+        };
+        send(Command::Ask("What is a cache?".into()));
+        let id = take();
+        let row = state.lock().unwrap()["turns"][0].clone();
+        let rev = row["revision"].as_u64().unwrap();
+        send(Command::Luna(
+            id.clone(),
+            rev,
+            row["luna"]["generation"].as_u64().unwrap(),
+            json!({"status":"Generated","claims":[{"sentence":"Private","sources":[1]}]}),
+        ));
+        let paint = || {
+            Command::GeneratedShown(
+                serde_json::from_value(json!({
+                    "turnId":id,"revision":rev,"visible":true,"firstLine":true,"following":true
+                }))
+                .unwrap(),
+            )
+        };
+        send(paint());
+        let shown = state.lock().unwrap()["turns"][0]["assistedShownMs"].clone();
+        assert!(shown.is_u64());
+        send(Command::Ranked(rank(None).failed()));
+        let row = state.lock().unwrap()["turns"][0].clone();
+        assert_eq!(row["luna"]["status"], "Generated");
+        assert_eq!(row["assistedShownMs"], shown);
+    }
+
+    #[cfg(early_live)]
+    #[test]
+    fn generated_visibility_is_revision_bound_and_never_archived() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut archive = Archive::start(dir.path(), "test", "", "replay").unwrap();
+        let before = archive.meta.clone();
+        let (mut job, _) = early_job();
+        let state = job.state.clone();
+        state.lock().unwrap()["turns"] =
+            json!([{"turnId":"t","revision":2,"luna":{"generation":4,"status":"Pending"}}]);
+        let mut send = |cmd| {
+            job.tx.send(cmd).unwrap();
+            job.commands(Some(&mut archive), true).unwrap();
+        };
+        let result = |rev, generation| {
+            Command::Luna(
+                "t".into(),
+                rev,
+                generation,
+                json!({"status":"Generated","claims":[{"sentence":"Private","sources":[1]}]}),
+            )
+        };
+        let paint = |revision, visible, first_line| {
+            Command::GeneratedShown(serde_json::from_value(json!({"turnId":"t","revision":revision,"visible":visible,"firstLine":first_line,"following":false})).unwrap())
+        };
+        send(result(1, 4));
+        send(result(2, 3));
+        send(paint(2, true, true));
+        assert_eq!(
+            state.lock().unwrap()["turns"][0]["luna"]["status"],
+            "Pending"
+        );
+        send(result(2, 4));
+        send(paint(1, true, true));
+        send(paint(2, false, true));
+        send(paint(2, true, false));
+        assert!(state.lock().unwrap()["turns"][0]["assistedShownMs"].is_null());
+        send(paint(2, true, true));
+        let row = state.lock().unwrap()["turns"][0].clone();
+        assert!(row["assistedShownMs"].is_u64());
+        assert!(row["localShownMs"].is_null());
+        assert_eq!(before, archive.meta);
+    }
     #[cfg(early_live)]
     #[test]
     fn luna_call_never_sends_mic_prefix_duplicate_or_stale_result() {

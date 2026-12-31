@@ -297,6 +297,9 @@ fn control(
             }
             return Err("No replay probe".into());
         }
+        "generatedShown" if !h.stop.requested() => Command::GeneratedShown(
+            serde_json::from_value(data).map_err(|_| "Invalid generated display event")?,
+        ),
         "shown" => {
             #[cfg(debug_assertions)]
             if let Some(p) = _app.try_state::<ReplayProbe>().and_then(|r| r.1.clone()) {

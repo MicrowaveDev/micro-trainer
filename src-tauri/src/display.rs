@@ -254,3 +254,34 @@ mod tests {
         );
     }
 }
+
+// No card identity or text. This path has no archive or translation handle.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeneratedDisplay {
+    turn_id: String,
+    revision: u32,
+    visible: bool,
+    first_line: bool,
+    following: bool,
+}
+impl GeneratedDisplay {
+    pub fn record(self, state: &mut Value, ms: u64) {
+        if !self.visible
+            || !self.first_line
+            || (self.following && state.get("liveId").is_some() && state["liveId"] != self.turn_id)
+        {
+            return;
+        }
+        if let Some(row) = state["turns"].as_array_mut().and_then(|rows| {
+            rows.iter_mut().find(|r| {
+                r["turnId"] == self.turn_id
+                    && r["revision"] == self.revision
+                    && r["luna"]["status"] == "Generated"
+                    && r["assistedShownMs"].is_null()
+            })
+        }) {
+            row["assistedShownMs"] = json!(ms);
+        }
+    }
+}

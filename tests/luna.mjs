@@ -56,12 +56,28 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   const earlyLocal =
     /Local suggestions.*AI-assisted matching waits for the final question/;
   assert.match(await page.getByTestId("timing").innerText(), earlyLocal);
+  const disclosure = page.locator(".readiness .disclosure");
+  assert.match(
+    await disclosure.innerText(),
+    /OpenAI.*10 Q&A.*select or draft.*Charges.*wrong/,
+  );
+  assert(
+    await disclosure.evaluate(
+      (el) =>
+        el.getBoundingClientRect().bottom <=
+        el.closest(".intro").getBoundingClientRect().bottom,
+    ),
+  );
   await shot("luna-ready");
   await configured.click();
   await page.getByTestId("mode-local").waitFor();
   await page.locator("#suggestions button[aria-pressed=true]:focus").waitFor();
   assert.equal(await page.getByTestId("section-selection").count(), 0);
   assert.match(await page.locator("#suggestions").innerText(), earlyLocal);
+  assert.match(
+    await page.locator("#suggestions").innerText(),
+    /select a prepared answer or draft one with sources/,
+  );
   await shot("luna-settings");
   await pick("Answer timing", "After speech");
   await page.getByTestId("mode-local").click();
@@ -393,6 +409,9 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await page.keyboard.press("ArrowRight");
   await waitSelected(ai);
   await reader.getByText(two.question).waitFor();
+  await page.waitForFunction(() =>
+    window.paints?.some((p) => p.data.assisted && p.data.turnId === "final"),
+  );
   await ai.press("ArrowLeft");
   await waitSelected(local);
   assert.equal(await dot.count(), 0);
@@ -465,6 +484,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await waitSelected(local);
   await update({ luna: match });
   await waitSelected(ai);
+  await reader.getByText("Prepared", { exact: true }).waitFor();
   await shot("luna-typed");
   await update(turn("override", "Searching…", [], pending), true);
   await local.click();
@@ -473,10 +493,16 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await update({ result: "No match", luna: match });
   await reader.getByText("No match").waitFor();
   await waitSelected(local);
+  await dot.waitFor();
   await update(turn("same", "Library", [two], match), true);
   await reader.getByText(two.question).waitFor();
   assert.equal(await dot.count(), 0);
-  for (const status of ["No match", "Unavailable"]) {
+  for (const status of [
+    "No match",
+    "Unavailable",
+    "Refused",
+    "Invalid response",
+  ]) {
     await update(turn(status, "Library", [one], { status }), true);
     await page
       .getByTestId("answer-panel")
@@ -487,12 +513,197 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
     await ai.click();
     await reader
       .getByText(
-        status === "No match" ? status : "AI-assisted selection unavailable",
+        {
+          "No match": status,
+          Unavailable: "AI-assisted selection unavailable",
+          Refused: "OpenAI declined this question",
+          "Invalid response": "Invalid response from OpenAI",
+        }[status],
       )
       .waitFor();
     await shot("luna-" + status);
     await local.click();
   }
+  const draft = {
+    status: "Generated",
+    claims: [
+      { sentence: "I expire entries after a time limit.", sources: [2] },
+      {
+        sentence: "I also invalidate stale entries after writes.",
+        sources: [1, 2],
+      },
+    ],
+    sources: {
+      1: { question: two.question, answer: two.answer },
+      2: { question: one.question, answer: one.answer },
+    },
+  };
+  const citation = button("Source 2 for claim 1");
+  const source = reader.getByRole("complementary", { name: "Source 2" });
+  const painted = async (turnId) =>
+    page.evaluate(
+      (id) => window.paints?.filter((p) => p.data.turnId === id) ?? [],
+      turnId,
+    );
+  await update(turn("draft", "Searching…", [], pending), true);
+  await reader.getByText("Searching…").waitFor();
+  await ai.click();
+  await reader.getByText("Preparing an answer…").waitFor();
+  await update({ luna: draft });
+  await citation.waitFor();
+  await update({ result: "Library", cards: [one] });
+  await page.waitForFunction(() =>
+    window.paints?.some(
+      (p) => p.action === "generatedShown" && p.data.turnId === "draft",
+    ),
+  );
+  await waitSelected(ai);
+  for (const p of await painted("draft")) {
+    assert.equal(p.action, "generatedShown");
+    assert.deepEqual(p.data, {
+      turnId: "draft",
+      revision: 1,
+      visible: true,
+      firstLine: true,
+      following: true,
+    });
+  }
+  assert.equal(await reader.locator(".styles,.generate,.match").count(), 0);
+  assert(await reader.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await citation.focus();
+  await shot("luna-draft");
+  await citation.press("Enter");
+  await source.getByText(one.question).waitFor();
+  assert((await source.textContent()).includes(one.answer));
+  await source.locator("button:focus").waitFor();
+  assert(await reader.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await shot("luna-source");
+  await page.keyboard.press("Escape");
+  assert(await citation.evaluate((el) => el === document.activeElement));
+  // Make both the draft and the inspected source independently scrollable.
+  await update({
+    luna: {
+      ...draft,
+      claims: [
+        ...draft.claims,
+        { sentence: "I verify the cached result. ".repeat(20), sources: [1] },
+      ],
+    },
+  });
+  await button("Source 1 for claim 3").waitFor();
+  await reader.evaluate((el) => (el.scrollTop = 42));
+  const scrollTop = () => reader.evaluate((el) => el.scrollTop);
+  assert.equal(await scrollTop(), 42);
+  for (const exit of ["Local", "All Q&A", "Escape", "Settings"]) {
+    const original = await scrollTop();
+    await citation.click();
+    await source.locator("button:focus").waitFor();
+    await reader.evaluate((el) => (el.scrollTop = 500));
+    assert((await scrollTop()) > original);
+    if (exit === "Local") {
+      await local.click();
+      await ai.click();
+    } else if (exit === "Escape") {
+      await reader.press("Escape");
+      assert(await citation.evaluate((el) => el === document.activeElement));
+    } else if (exit === "Settings") {
+      await button("Settings").click();
+      await done();
+    } else {
+      await button("All Q&A").click();
+      await button("Live").click();
+    }
+    await citation.waitFor();
+    assert.equal(await source.count(), 0);
+    assert.equal(await scrollTop(), original, exit);
+  }
+  await button("Source 1 for claim 2").click();
+  await reader.getByText(two.question).waitFor();
+  await button("Close source 1").click();
+  await citation.click();
+  await update({ revision: 2, luna: pending, cards: [], result: "Searching…" });
+  await reader.getByText("Searching…").waitFor();
+  await waitSelected(local);
+  assert.equal(await source.count(), 0);
+  await update({ revision: 1, luna: draft });
+  await page.waitForFunction(
+    () => window.lastSnapshot === window.frame.sequence,
+  );
+  await reader.getByText("Searching…").waitFor();
+  assert.equal(await citation.count(), 0);
+  await update({ revision: 2, luna: draft, result: "No match" });
+  await dot.waitFor();
+  await waitSelected(local);
+  await ai.click();
+  await citation.waitFor();
+  assert.equal(await source.count(), 0);
+  await button("Follow live").click();
+  await update(turn("draft-auto", "No match", [], pending), true);
+  await reader.getByText("No match").waitFor();
+  await update({ luna: draft });
+  await citation.waitFor();
+  await waitSelected(ai);
+  await page.waitForFunction(() =>
+    window.paints?.some(
+      (p) => p.action === "generatedShown" && p.data.turnId === "draft-auto",
+    ),
+  );
+  await local.click();
+  await reader.getByText("No match").waitFor();
+  assert.equal(await dot.count(), 0);
+  await update(turn("behind", "Library", [one], pending), true);
+  await reader.getByText(one.question).waitFor();
+  await button("All Q&A").click();
+  await update({ luna: draft });
+  await page.locator(".answer-dot").waitFor({ state: "attached" });
+  assert.equal(await page.getByText(/I expire entries/).count(), 0);
+  assert(!(await painted("behind")).some((p) => p.action === "generatedShown"));
+  await shot("luna-all");
+  await button("Live").click();
+  await waitSelected(local);
+  await dot.waitFor();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    });
+  });
+  await ai.click();
+  await citation.waitFor();
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  await local.click();
+  await dot.waitFor();
+  assert(!(await painted("behind")).some((p) => p.action === "generatedShown"));
+  await page.evaluate(() => {
+    delete document.visibilityState;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await ai.click();
+  await citation.waitFor();
+  await page.waitForFunction(() =>
+    window.paints?.some(
+      (p) => p.action === "generatedShown" && p.data.turnId === "behind",
+    ),
+  );
+  await local.click();
+  await reader.getByText(one.question).waitFor();
+  assert.equal(await dot.count(), 0);
+  await update(turn("first", "Searching…", [], draft), true);
+  await reader.getByText("Searching…").waitFor();
+  await dot.waitFor();
+  await update({ result: "No match" });
+  await waitSelected(ai);
+  await citation.waitFor();
+  assert(
+    !(await page.evaluate(() =>
+      JSON.stringify(localStorage).includes("I expire entries"),
+    )),
+  );
   await toggle.click();
   await configured.waitFor();
   await page.getByTestId("input-summary").click();

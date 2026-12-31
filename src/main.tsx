@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { DraftAnswer, type Draft } from "./draft";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { Selection, type KeyAction, type LunaKey } from "./selection";
@@ -72,7 +73,7 @@ function matchLabel(card: Card, cards: Card[]) {
 type Turn = {
   prefix?: boolean;
   previewId?: string;
-  luna?: { status: string; card?: Card };
+  luna?: { status: string; card?: Card } & Partial<Draft>;
   suggestion?: Formulations;
   language?: string;
   translateAnswers?: boolean;
@@ -468,8 +469,16 @@ function App() {
   const id = current?.turnId ?? "",
     identity = JSON.stringify([s.sessionId, id, current?.revision]),
     luna = current?.luna,
+    draft =
+      luna?.status === "Generated" && luna.claims && luna.sources
+        ? { claims: luna.claims, sources: luna.sources }
+        : undefined,
+    available = !!(luna?.card || draft),
     automatic = !!(
-      luna?.card &&
+      available &&
+      !current?.cards.length &&
+      !current?.suggestion &&
+      !current?.prefix &&
       current?.result === "No match" &&
       !held &&
       !tab &&
@@ -499,27 +508,16 @@ function App() {
   useLayoutEffect(() => {
     if (automatic && !sources[identity])
       setSources((old) => ({ ...old, [identity]: "assisted" }));
-    if (assisted && luna?.card && !tab && !settings && !viewed[identity])
-      markViewed((old) => ({ ...old, [identity]: true }));
-  }, [
-    automatic,
-    assisted,
-    luna?.card,
-    identity,
-    tab,
-    settings,
-    sources,
-    viewed,
-  ]);
+  }, [automatic, identity, sources]);
   const different = !!(
-    luna?.card &&
+    available &&
     !assisted &&
     !viewed[identity] &&
-    card &&
-    cardKey(luna.card) !== cardKey(card)
+    (draft || !card || (luna?.card && cardKey(luna.card) !== cardKey(card)))
   );
   function chooseSource(next: "local" | "assisted") {
-    if (live.current) positions.current[positionKey] = live.current.scrollTop;
+    if (live.current && !live.current.querySelector(".draft aside"))
+      positions.current[positionKey] = live.current.scrollTop;
     setSources((old) => ({ ...old, [identity]: next }));
   }
   // Remember even the initial selection across a reordered snapshot.
@@ -542,7 +540,8 @@ function App() {
   const answerKey = JSON.stringify([turnKey, selected]);
   const result = local[answerKey];
   const generated = result?.value;
-  const answer = current?.suggestion ?? generated ?? card;
+  const showingDraft = assisted && !!draft;
+  const answer = assisted ? card : (current?.suggestion ?? generated ?? card);
   const styled = hasStyles(answer);
   const styleKey = generated ? answerKey : turnKey;
   const field: Selection = generated
@@ -554,7 +553,12 @@ function App() {
   const [versions, setVersions] = useState<Record<string, boolean>>({});
   const rewriting = !!generated && field !== "original";
   const sourceField = field === "original" ? "answer" : field;
-  const translating = !!(current?.translateAnswers && card && !rewriting);
+  const translating = !!(
+    !assisted &&
+    current?.translateAnswers &&
+    card &&
+    !rewriting
+  );
   const translationKey = JSON.stringify([
     answerKey,
     sourceField,
@@ -623,6 +627,7 @@ function App() {
   // Keep the original reading position when a local result arrives.
   const positionKey = JSON.stringify([
     answerKey,
+    showingDraft,
     translated,
     generated && field === "original"
       ? "answer"
@@ -779,7 +784,7 @@ function App() {
       // Leave as much of a long prompt visible as one line of the answer allows.
       const article = reader.querySelector("article");
       if (
-        (heading || s.liveId !== undefined) &&
+        (heading || s.liveId !== undefined || luna) &&
         article &&
         saved === undefined
       ) {
@@ -834,7 +839,7 @@ function App() {
     const cleanup = () => {
       if (measuring) document.removeEventListener("visibilitychange", observe);
     };
-    if (recording && !stopping && !tab && card) {
+    if (recording && !stopping && !tab && (card || showingDraft)) {
       let frame = 0;
       const schedule = () => {
         cancelAnimationFrame(frame);
@@ -846,6 +851,21 @@ function App() {
               (!observation?.visible || !observation.firstLine)
             )
               return;
+            reader?.removeEventListener("scroll", schedule);
+            if (assisted)
+              markViewed((old) =>
+                old[identity] ? old : { ...old, [identity]: true },
+              );
+            if (showingDraft && observation) {
+              void control("generatedShown", {
+                turnId: id,
+                revision: current?.revision,
+                visible: observation.visible,
+                firstLine: observation.firstLine,
+                following: observation.following,
+              });
+              return;
+            }
             void control("shown", {
               ...displayEvent,
               ...observation,
@@ -858,7 +878,7 @@ function App() {
       schedule();
       if (early || luna)
         document.addEventListener("visibilitychange", schedule);
-      if (luna) reader?.addEventListener("scroll", schedule, { once: true });
+      if (luna) reader?.addEventListener("scroll", schedule);
       return () => {
         cleanup();
         cancelAnimationFrame(frame);
@@ -877,7 +897,7 @@ function App() {
     displayed,
     identity,
     s.liveId !== undefined,
-    s.liveId !== undefined && !!held,
+    (s.liveId !== undefined || showingDraft) && !!held,
   ]);
   function chooseMatch(next: number) {
     const target = ranked[next];
@@ -1813,16 +1833,31 @@ function App() {
       onChange={(e) => changeKey(e.target.value)}
     />
   );
-  const sourceLabel = current?.suggestion
-    ? "GPT · " + current.language?.toUpperCase()
-    : rewriting
-      ? "Local rewrite"
-      : translated
-        ? "Translated · RU"
-        : translating
-          ? "Original"
-          : null;
-  const response = answer ? (
+  const sourceLabel =
+    assisted && card
+      ? "Prepared"
+      : current?.suggestion
+        ? "GPT · " + current.language?.toUpperCase()
+        : rewriting
+          ? "Local rewrite"
+          : translated
+            ? "Translated · RU"
+            : translating
+              ? "Original"
+              : null;
+  const response = showingDraft ? (
+    !tab &&
+    !settings && (
+      <DraftAnswer
+        key={identity}
+        draft={draft}
+        pin={(scroll) => {
+          positions.current[positionKey] = scroll;
+          hold(id);
+        }}
+      />
+    )
+  ) : answer ? (
     <>
       {sourceLabel && (
         <div className={"sub source" + (translating ? " bilingual" : "")}>
@@ -1896,27 +1931,35 @@ function App() {
         </small>
       )}
       <article>{displayed}</article>
-      {card && !styled && !hasPreparedVariant(card) && styleModel && (
-        <>
-          <button
-            className="generate"
-            disabled={!recording || result?.pending}
-            onClick={generate}
-          >
-            {result?.pending ? "Generating locally…" : "Generate styles"}
-          </button>
-          {result?.error && <small>{result.error}</small>}
-        </>
-      )}
+      {card &&
+        !assisted &&
+        !styled &&
+        !hasPreparedVariant(card) &&
+        styleModel && (
+          <>
+            <button
+              className="generate"
+              disabled={!recording || result?.pending}
+              onClick={generate}
+            >
+              {result?.pending ? "Generating locally…" : "Generate styles"}
+            </button>
+            {result?.error && <small>{result.error}</small>}
+          </>
+        )}
     </>
   ) : (
     <p>
       {assisted
         ? luna?.status === "Pending"
-          ? "Selecting a card…"
+          ? "Preparing an answer…"
           : luna?.status === "Unavailable"
             ? "AI-assisted selection unavailable"
-            : luna?.status
+            : luna?.status === "Refused"
+              ? "OpenAI declined this question"
+              : luna?.status === "Invalid response"
+                ? "Invalid response from OpenAI"
+                : luna?.status
         : (current?.result ??
           (typed
             ? trial
@@ -1956,9 +1999,9 @@ function App() {
           external embeddings.
         </p>
         <p>
-          <b>GPT</b> sends eligible questions to OpenAI. AI-assisted selection
-          also sends up to ten question and answer pairs when enabled in
-          Settings. Charges and data retention may apply.
+          <b>GPT</b> sends eligible questions to OpenAI. AI-assisted answers can
+          be selected or drafted. This also sends up to ten question and answer
+          pairs when enabled in Settings. Charges and data retention may apply.
         </p>
         <p>Accept once on this device. Withdraw in Settings.</p>
         <div>
@@ -2797,6 +2840,13 @@ function App() {
                         {selectionStatus} <Icon name="next" />
                       </button>
                     )}
+                  {lunaEnabled && (
+                    <p className="disclosure">
+                      OpenAI receives the question and up to 10 Q&A pairs to
+                      select or draft an answer. Charges apply. Answers may be
+                      wrong.
+                    </p>
+                  )}
                   {typed ? (
                     <p>
                       {cfg.provider === "browse"
@@ -2900,7 +2950,7 @@ function App() {
                           className="answer-dot"
                         />
                       ) : luna.status === "Pending" ? (
-                        <span role="img" aria-label="Selecting a card">
+                        <span role="img" aria-label="Preparing an answer">
                           …
                         </span>
                       ) : null}
@@ -2919,6 +2969,11 @@ function App() {
                   ref={live}
                   tabIndex={0}
                   onKeyDown={(e) => {
+                    if (e.key === "Escape" && showingDraft) {
+                      e.currentTarget
+                        .querySelector<HTMLButtonElement>(".draft aside button")
+                        ?.click();
+                    }
                     if (
                       id &&
                       (["PageUp", "PageDown", "Home", "End"].includes(e.key) ||
@@ -2929,7 +2984,13 @@ function App() {
                   onWheel={() => id && hold(id)}
                   onPointerDown={() => id && hold(id)}
                   onScroll={(e) => {
-                    positions.current[positionKey] = e.currentTarget.scrollTop;
+                    if (
+                      !tab &&
+                      !settings &&
+                      !e.currentTarget.querySelector(".draft aside")
+                    )
+                      positions.current[positionKey] =
+                        e.currentTarget.scrollTop;
                   }}
                 >
                   <h2>
