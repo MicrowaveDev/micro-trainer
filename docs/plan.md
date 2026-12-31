@@ -2,6 +2,8 @@
 
 [Stage C · #123](luna-replay-c.md) checks the desktop response reader against 180 archived responses. No runtime change.
 
+[Stage E · #127](luna-capture-e.md) adds opt-in capture and verification for new experiment scripts.
+
 [Luna workflow and archive inventory](luna-fixture-ab.md) records stages A and B. Use the [testing guide](luna-testing.md) for future changes.
 
 [Luna fixture review · #120](luna-fixture-review.md) covers synthetic effect tests, exact replay and the boundary between offline checks and live evaluation.

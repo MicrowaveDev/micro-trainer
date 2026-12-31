@@ -12,3 +12,22 @@ Base 7f0ae47 including stage C. Stage D is pending in #126. Supply a reusable op
 ## Scope review · #127
 
 Reserve a case/variant exclusively per run before invoking the injected byte transport, even if a later request differs. Use owner-only storage on POSIX. Pass exactly the saved request bytes. Write completion last, even for an invalid 2xx payload. Suppress sensitive exception details. Count dispatches and demonstrate interruption without retry. Include a fourth malformed response and changed reference and source-order controls. Share bounded checksum reading and observe in Rust, keeping the six historical groups unchanged. Do not invent strict labels. The raw response checksum proves file integrity only. Stage D still requires a separately bound answer and semantic review.
+
+## Results · #127
+
+Astra Medium delivered becf3ea after the scope review. The coordinator repeated the [offline demo and checks](../experiments/luna-single-call/README.md). Four synthetic dispatches produced four verified captures. Independent rereads recovered the exact request and response bytes. The Rust reader matched all four frozen expectations.
+
+| Input | Observed reader outcome |
+| --- | --- |
+| Prepared answer | Card at position 2 |
+| Two claims | Draft with separate citations to positions 2 and 9 |
+| Missing detail | Valid abstention |
+| Truncated JSON in a successful transport response | Completed capture, rejected by the reader |
+
+- Python passed 21 tests including eight recording checks. The desktop suite passed 63 tests with four opt-in checks ignored. The new Rust replay passed separately. Formatting and whitespace checks passed.
+- A separate race with eight contenders for one case and variant in one run reached the synthetic transport once. Changes to revision, origin, reference, source order or request failed verification and could not trigger another dispatch. A timeout, HTTP error or response over 96 KiB left an unresolved reservation.
+- The previous reader accepted a synthetic manifest of six groups of 30 and rejected a missing group and altered bytes. No personal archives were opened. No paid calls occurred.
+
+## Adoption
+
+Use the helper explicitly in future experiment scripts. Keep the independent plan, grading references and spending ledger outside Git. Only a verified capture can be reused. For D, bind a separate assessment to the parsed answer fingerprint and the original evidence. The demo proves capture and reader behavior with an injected transport. It does not validate provider behavior, request equivalence with Live, or semantic quality. The existing typed batch does not automatically record these files.

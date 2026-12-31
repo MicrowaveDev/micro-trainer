@@ -14,6 +14,8 @@ For the [private Luna replay](docs/luna-replay-c.md), use only explicitly select
 
 For Luna changes, follow the [testing guide](docs/luna-testing.md). Freeze expected effects before comparing replies. Run the synthetic fixtures and full desktop Rust suite offline.
 
+For new Luna experiments use the [capture procedure](experiments/luna-single-call/README.md) with a fresh private run outside Git. Freeze references and ordered source identities before dispatch. Stop on unresolved attempts. Recording never authorizes payment or retries.
+
 The [real speech setup check](README.md#verify) is an ignored, network-dependent test. Run only on request with a fresh empty MT_SPEECH_TEST_DIR. Keep downloaded weights out of the repository.
 
 For the opt-in retrieval experiment in experiments/semantic-search, follow its README. After setup run npm test and node probe.mjs offline from that directory. Keep model files out of Git and report candidate ranking separately from accepted answers.
