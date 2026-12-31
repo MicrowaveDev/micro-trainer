@@ -11,6 +11,7 @@ mod e5;
 mod early;
 mod fallback;
 mod folder;
+mod home;
 mod models;
 #[cfg(early_live)]
 mod prefix;
@@ -60,18 +61,19 @@ fn init(app: tauri::AppHandle, store: State<Store>) -> Value {
         .unwrap_or_else(
             |_| json!({"error":"Cannot reopen interview folder. Disconnect or choose a folder."}),
         );
-    let root = app
-        .path()
-        .home_dir()
-        .ok()
-        .map(|p| p.join("MicroTrainer-recordings"));
+    let home = app.path().home_dir().ok().filter(|p| p.is_absolute());
+    let root = home
+        .as_deref()
+        .and_then(|p| home::base(p).ok())
+        .map(|p| p.join("records"));
+    let old_home = home.map(|p| p.join("MicroTrainer-recordings"));
     let legacy_root = app
         .path()
         .document_dir()
         .ok()
         .map(|p| p.join("Micro Trainer/Interviews"));
     json!({
-        "root":root,"legacyRoot":legacy_root,
+        "root":root,"legacyRoot":legacy_root,"oldHome":old_home,
         "folder":folder,"folderSupported":cfg!(unix),
         "cards":*fixture().cards,
         "speech":cfg!(feature="whisper-cpu"),
@@ -83,6 +85,7 @@ fn init(app: tauri::AppHandle, store: State<Store>) -> Value {
 #[tauri::command]
 fn recover(store: State<Store>, root: PathBuf) -> Result<Vec<(PathBuf, String)>, String> {
     let hub = store.lock().unwrap();
+    home::records(&root, false)?;
     hub.folder.separate(&root)?;
     mt_archive::recover(&root).map_err(|e| e.to_string())
 }
@@ -327,24 +330,31 @@ fn control(
             if !matches!(s["status"].as_str(), Some("Saved" | "Partial")) {
                 return Err("Archive unavailable".into());
             }
-            let bin = if cfg!(target_os = "macos") {
-                "open"
-            } else if cfg!(target_os = "windows") {
-                "explorer"
-            } else {
-                "xdg-open"
-            };
-            return std::process::Command::new(bin)
-                .env_remove("OPENAI_KEY")
-                .env_remove("MT_LUNA_ENV_FILE")
-                .arg(s["path"].as_str().ok_or("No path")?)
-                .spawn()
-                .map(|_| ())
-                .map_err(|e| e.to_string());
+            return open_directory(std::path::Path::new(s["path"].as_str().ok_or("No path")?));
         }
         _ => return Err("Unknown command".into()),
     };
     h.commands.send(cmd).map_err(|_| "Session ended".into())
+}
+fn open_directory(path: &std::path::Path) -> Result<(), String> {
+    let bin = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(target_os = "windows") {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(bin)
+        .env_remove("OPENAI_KEY")
+        .env_remove("MT_LUNA_ENV_FILE")
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn open_models(app: tauri::AppHandle) -> Result<(), String> {
+    open_directory(&home::models(&app)?)
 }
 fn main() {
     tauri::Builder::default()
@@ -364,6 +374,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             init,
+            open_models,
             connection::interview_folder,
             #[cfg(early_live)]
             key_file::luna_file,

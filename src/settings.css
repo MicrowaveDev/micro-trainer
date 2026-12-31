@@ -376,3 +376,26 @@
   white-space: pre-line;
   text-align: right;
 }
+#suggestions .requirement > summary {
+  gap: 6px;
+  min-height: 34px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.requirement > summary span {
+  margin-left: auto;
+  color: var(--muted);
+  font-weight: 450;
+  text-align: right;
+}
+.requirement > summary .needed {
+  color: var(--accent);
+  font-weight: 650;
+}
+.requirement .models:not([open]) svg {
+  transform: none;
+}
+#suggestions .scope {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}

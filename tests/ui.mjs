@@ -36,7 +36,10 @@ try {
           if (cmd === "init")
             return {
               cards,
-              root: "/temporary/MicroTrainer-recordings",
+              root: sessionStorage.noHome
+                ? null
+                : "/temporary/MicroTrainer/records",
+              oldHome: "/temporary/MicroTrainer-recordings",
               legacyRoot: "/temporary/Documents/Micro Trainer/Interviews",
               speech: true,
               earlyAvailable: location.hash !== "#unsupported",
@@ -141,7 +144,10 @@ try {
               window.frame.sequence++;
             };
             if (args.options.mode === "typed") window.frame.status = "Typing";
-            else if (args.options.earlyPack && window.prepareEarly)
+            else if (window.holdArchive) {
+              window.frame.status = "Preparing";
+              delete window.frame.path;
+            } else if (args.options.earlyPack && window.prepareEarly)
               window.frame.status = "Preparing";
             else window.add(1);
             return sessionId;
@@ -204,12 +210,20 @@ try {
     await page.screenshot({ path: ".local/" + name + ".png" });
   };
   await page.waitForFunction(
-    () => window.recoveryRoot === "/temporary/MicroTrainer-recordings",
+    () => window.recoveryRoot === "/temporary/MicroTrainer/records",
   );
   await page.evaluate(() => document.fonts.ready);
   const legacy = "/temporary/Documents/Micro Trainer/Interviews";
   for (const [key, path, expected] of [
-    ["interviews", legacy, "MicroTrainer-recordings"],
+    ["interviews", legacy, "records"],
+    ["interviews", "/temporary/MicroTrainer-recordings", "records"],
+    ["recordingRoot", "/temporary/MicroTrainer-recordings", "records"],
+    [
+      "recordingRootV2",
+      "/temporary/MicroTrainer-recordings",
+      "MicroTrainer-recordings",
+    ],
+    ["recordingRoot", "/temporary/Custom", "Custom"],
     ["interviews", "/temporary/Custom", "Custom"],
     ["recordingRoot", legacy, "Interviews"],
   ]) {
@@ -226,8 +240,69 @@ try {
   }
   await page.reload();
   await page.waitForFunction(
-    () => window.recoveryRoot === "/temporary/MicroTrainer-recordings",
+    () => window.recoveryRoot === "/temporary/MicroTrainer/records",
   );
+  // A worker ID alone must never replace the interrupted archive location.
+  await page.evaluate(() => {
+    location.hash = "demo";
+    localStorage.termsVersion = "1";
+    localStorage.recordingRoot = "/temporary/MicroTrainer-recordings";
+  });
+  for (const status of ["Failed", "Saved", "Partial"]) {
+    await page.reload();
+    await page.waitForFunction(
+      () => window.recoveryRoot === "/temporary/MicroTrainer-recordings",
+    );
+    await button("Settings").click();
+    await page.getByTestId("section-audio").click();
+    await page.getByText("records", { exact: true }).waitFor();
+    await page.evaluate(() => {
+      window.holdArchive = true;
+      window.selection = "/temporary/Chosen";
+    });
+    await button("Change · Recording folder").click();
+    await page.waitForFunction(
+      () => window.recoveryRoot === "/temporary/Chosen",
+    );
+    await button("Done").click();
+    await toggle.click();
+    await page.waitForFunction(() => window.commands.includes("snapshot"));
+    assert.equal(
+      await page.evaluate(() => localStorage.recordingRootV2),
+      undefined,
+    );
+    await page.evaluate((status) => {
+      window.frame.sequence++;
+      window.frame.status = status;
+      if (status === "Failed") window.frame.error = "Mock device unavailable";
+      else window.frame.path = "/temporary/Chosen/test";
+    }, status);
+    if (status === "Failed") {
+      await page.getByText(/Mock device unavailable/).waitFor();
+      assert.equal(
+        await page.evaluate(() => localStorage.recordingRootV2),
+        undefined,
+      );
+    } else {
+      await page.waitForFunction(
+        () => localStorage.recordingRootV2 === "/temporary/Chosen",
+      );
+      await page.evaluate(() => delete localStorage.recordingRootV2);
+    }
+  }
+  await page.evaluate(() => {
+    localStorage.clear();
+    location.hash = "";
+  });
+  await page.evaluate(() => (sessionStorage.noHome = "1"));
+  await page.reload();
+  await button("Settings").click();
+  await page.getByTestId("section-audio").click();
+  await page.getByText(/Home unavailable/).waitFor();
+  assert.equal(await page.evaluate(() => window.recoveryRoot), undefined);
+  await page.evaluate(() => delete sessionStorage.noHome);
+  await page.reload();
+  await page.waitForFunction(() => !!window.recoveryRoot);
   const checkContrast = async () => {
     const ratios = await page.evaluate(() => {
       const style = getComputedStyle(document.documentElement);
@@ -596,7 +671,9 @@ try {
   await page.keyboard.press("Escape");
   await page.getByText("model.bin", { exact: true }).waitFor();
   await button("Clear files").click();
-  await page.locator("#advanced summary").click();
+  assert(
+    !(await page.evaluate(() => window.commands.includes("forget_speech"))),
+  );
   await selectPath("Choose file · Speech model", "/mock/model.bin");
   await button("Done").click();
   assert(await toggle.isDisabled());
@@ -704,7 +781,7 @@ try {
   await page.evaluate(() => (location.hash = "demo"));
   await page.reload();
   await page.waitForFunction(
-    () => window.recoveryRoot === "/temporary/MicroTrainer-recordings",
+    () => window.recoveryRoot === "/temporary/MicroTrainer/records",
   );
   assert.equal(await toggle.textContent(), "Start demo");
   assert(await toggle.isEnabled());
@@ -741,7 +818,7 @@ try {
     font: "18",
     topic: "",
     language: "ru",
-    recordingRoot: "/temporary/MicroTrainer-recordings",
+    recordingRootV2: "/temporary/MicroTrainer/records",
   });
   await toggle.click();
   await page.getByText("Question 1", { exact: true }).waitFor();
@@ -1197,7 +1274,7 @@ try {
   await page.evaluate(() => (location.hash = ""));
   await page.reload();
   await page.waitForFunction(
-    () => window.recoveryRoot === "/temporary/MicroTrainer-recordings",
+    () => window.recoveryRoot === "/temporary/MicroTrainer/records",
   );
   await prepareCall();
   const archive = "/temporary/Custom archive";
@@ -1217,8 +1294,8 @@ try {
     .getByText(/Mock start rejected/)
     .waitFor();
   assert.equal(
-    await page.evaluate(() => localStorage.recordingRoot),
-    "/temporary/MicroTrainer-recordings",
+    await page.evaluate(() => localStorage.recordingRootV2),
+    "/temporary/MicroTrainer/records",
   );
   await page.evaluate(() => (window.rejectStart = false));
   await toggle.click();
@@ -1229,7 +1306,7 @@ try {
     font: "18",
     topic: "",
     language: "ru",
-    recordingRoot: archive,
+    recordingRootV2: archive,
   });
   await page.reload();
   await page.waitForFunction((path) => window.recoveryRoot === path, archive);
@@ -1279,7 +1356,7 @@ try {
   assert.match(await section("suggestions").innerText(), /Manual entry/);
   await expand("suggestions");
   assert.equal(await button("Answer timing").count(), 0);
-  await page.getByText(/Typed questions need E5 only/).waitFor();
+  await page.getByText(/Local typing works without/).waitFor();
   await page.locator("#suggestion-setup > summary").waitFor();
   await shot("manual-local");
   await expand("assistance");
@@ -1355,7 +1432,7 @@ try {
         !window.options.root &&
         !window.options.model &&
         !window.options.gpt &&
-        !localStorage.recordingRoot,
+        !localStorage.recordingRootV2,
     ),
   );
   await toggle.click();
@@ -1509,6 +1586,11 @@ try {
   await matrix("prepared");
   await button("Settings").click();
   await expand("speech");
+  await page.locator("#advanced summary").click();
+  await selectPath("Change · Speech model", "/manual/other.bin");
+  await button("Choose file · Pause detection").waitFor();
+  await button("Use downloaded models").click();
+  assert(await page.evaluate(() => !!sessionStorage.models));
   await button("Remove downloaded models").click();
   await button("Download & set up").waitFor();
   await page.reload();
@@ -1998,13 +2080,13 @@ try {
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   const advancedPack = async () => {
     if (!(await page.locator("#suggestion-setup").evaluate((el) => el.open)))
-      await page.locator("#suggestions").getByText("Set up E5").click();
+      await page.locator("#suggestion-setup > summary").click();
     await page.locator("#suggestions").getByText("Advanced").click();
   };
   await advancedPack();
-  await selectPath("Choose offline E5 pack", null, true);
-  await selectPath("Choose offline E5 pack", "/mock/runtime", true);
-  await selectPath("Change offline E5 pack", null, true);
+  await selectPath("Choose temporary folder", null, true);
+  await selectPath("Choose temporary folder", "/mock/runtime", true);
+  await selectPath("Change temporary folder", null, true);
   await page.getByText(/\/mock\/runtime/).waitFor();
   await page.mouse.move(0, 0);
   await button("Clear pack").evaluate((el) =>
@@ -2157,6 +2239,7 @@ try {
       !optionsEarly.key,
   );
   assert.equal(optionsEarly.earlyPack, "/mock/runtime");
+  assert.equal(optionsEarly.managedPack, false);
   await page.setViewportSize({ width: 360, height: 460 });
   const earlyReader = page.locator(".reading");
   assert.equal(await button("Follow live").count(), 0);
@@ -2288,7 +2371,7 @@ try {
   await expand("suggestions");
   await page.getByText(/Apple silicon/).waitFor();
   assert.equal(await button("Answer timing").count(), 0);
-  assert.equal(await button("Choose offline E5 pack").count(), 0);
+  assert.equal(await button("Choose temporary folder").count(), 0);
   await button("Done").click();
   await page
     .getByTestId("timing")
@@ -2406,6 +2489,7 @@ try {
     await page.evaluate(() => window.options.earlyPack),
     "/temporary/managed",
   );
+  assert(await page.evaluate(() => window.options.managedPack));
   await toggle.click();
   await button("Back to home").waitFor();
   await page.reload();
@@ -2431,7 +2515,9 @@ try {
   await setupPack.locator(":scope > summary").click();
   await page.getByText("Checking local files…").waitFor();
   await setupPack.getByText("Advanced").click();
-  await selectPath("Choose offline E5 pack", "/mock/new", true);
+  await setupPack.getByText("Open models folder").click();
+  assert(await page.evaluate(() => window.commands.includes("open_models")));
+  await selectPath("Choose temporary folder", "/mock/new", true);
   await page.evaluate(() => window.restorePack());
   await button("Remove suggestion files").waitFor();
   await setupPack.getByText("/mock/new").waitFor();

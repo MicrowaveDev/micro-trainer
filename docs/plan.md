@@ -1,5 +1,7 @@
 # Micro Trainer development plan
 
+[Home folders and Suggestions · #92](home-and-suggestions.md) covers the recording default, verified model migration and compact setup. See [results](home-and-suggestions.md#results--92).
+
 [Unified Suggestions and grounded drafts · #80](suggestions-rag.md) covers the shared matching and timing controls, the topic menu shortcut and the [private pilot results](suggestions-rag.md#r--observed-results). Runtime generation remains outside this change.
 
 [Local + AI-assisted readiness · #90](assisted-readiness.md) explains setup blockers on the start screen and links to the relevant control. See the [follow-up UX review](assisted-readiness.md#follow-up-ux-review-proposal-only).
@@ -76,10 +78,10 @@ Enable Start again after the previous session finishes and releases resources. C
 
 ## Saving interviews
 
-**Save each interview from Start by default** in `MicroTrainer-recordings` under the current user’s home directory. If unavailable, offer another location before capture. Warn about possible iCloud or OneDrive sync. Create the directory exclusively with access for the current user, using local time and a unique suffix. Never overwrite an existing folder. Keep the company tag in metadata to avoid exposing the company name in the path.
+**Save each interview from Start by default** in `MicroTrainer/records` under the current user’s home directory. If unavailable, offer another location before capture. Warn about possible iCloud or OneDrive sync. Create the directory exclusively with access for the current user, using local time and a unique suffix. Never overwrite an existing folder. Keep the company tag in metadata to avoid exposing the company name in the path.
 
 ```text
-~/MicroTrainer-recordings/2026-04-15_14-30-02_a18f/
+~/MicroTrainer/records/2026-04-15_14-30-02_a18f/
   call.wav
   mic.wav
   transcript.jsonl
@@ -393,4 +395,4 @@ The frontend build and Chromium mock IPC suites passed in both themes at 360 × 
 
 ## Recording folder · #74
 
-The desktop app defaults to `~/MicroTrainer-recordings`. Keep the old recording location for recovery until the next accepted recording Start. The UI tests cover new installs, the old Documents default, a custom folder and deliberately choosing the old location again. Frontend build, Chromium mock IPC suites, desktop Rust tests (default, whisper-cpu and whisper) and the macOS debug build passed. No live capture was performed.
+Issue #74 introduced `~/MicroTrainer-recordings`. [The new home layout](home-and-suggestions.md) supersedes this default. Keep the last recording location for recovery until a matching session confirms an archive. The UI tests cover new installs, the old Documents default, a custom folder and deliberately choosing the old location again. Frontend build, Chromium mock IPC suites, desktop Rust tests (default, whisper-cpu and whisper) and the macOS debug build passed. No live capture was performed.

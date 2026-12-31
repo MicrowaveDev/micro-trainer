@@ -71,6 +71,8 @@ pub struct Options {
     early: bool,
     early_pack: PathBuf,
     #[cfg(early_live)]
+    managed_pack: bool,
+    #[cfg(early_live)]
     #[serde(skip)]
     runtime: crate::e5::Runtime,
     silero: String,
@@ -316,6 +318,14 @@ impl Hub {
             }
             opts
         };
+        #[cfg(early_live)]
+        if opts.managed_pack {
+            crate::suggestions::selected(&opts.early_pack)
+                .map_err(|_| "Search setup changed. Check files in Suggestions or choose Local.")?;
+        }
+        if opts.mode != "typed" {
+            crate::home::records(&opts.root, true)?;
+        }
         self.folder.generation += 1;
         if opts.stale {
             self.folder.revision.clear();
@@ -704,6 +714,7 @@ impl Job {
             self.update(|s| s["status"] = json!("Idle"));
             return Ok(());
         }
+        crate::home::records(&self.opts.root, false)?;
         let mut a =
             Archive::start(&self.opts.root, id, &self.opts.tag, &self.opts.mode).map_err(err)?;
         let dir = a.dir.clone();

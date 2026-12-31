@@ -1,4 +1,5 @@
 // Each attempt owns a private directory. Only an atomic pointer makes a pair active.
+use crate::home::{self, Pack};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -69,43 +70,60 @@ fn verify(asset: &Asset, bytes: u64, hash: Sha256) -> Result<(), String> {
     Ok(())
 }
 fn active_dir(root: &Path) -> Result<Option<PathBuf>, String> {
+    if !home::directory(root, false)? {
+        return Ok(None);
+    }
     let marker = root.join("active");
-    let id = match fs::read_to_string(marker) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        other => other.map_err(|_| INVALID)?,
-    };
-    if id.len() != 11
-        || !id.starts_with("pair-")
-        || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+    match home::regular(&marker)? {
+        None => return Ok(None),
+        Some(11) => (),
+        _ => return Err(INVALID.into()),
+    }
+    let id = fs::read_to_string(marker).map_err(|_| INVALID)?;
+    if !id.starts_with("pair-") || !id[5..].bytes().all(|c| c.is_ascii_alphanumeric()) {
+        return Err(INVALID.into());
+    }
+    let dir = root.join(&id);
+    let owner = dir.join(".managed");
+    if !home::directory(&dir, false)?
+        || home::regular(&owner)? != Some(11)
+        || fs::read_to_string(owner).map_err(|_| INVALID)? != id
     {
         return Err(INVALID.into());
     }
-    let dir = root.join(id);
-    if dir.is_symlink() {
-        return Err(INVALID.into());
+    for asset in MODELS {
+        home::regular(&dir.join(asset.name))?;
     }
     Ok(Some(dir))
 }
 // Delete only known filenames from a directory previously published by this installer.
 // Manual picker paths are never used for cleanup.
-fn retire(dir: Option<PathBuf>) {
-    let Some(dir) = dir else { return };
-    if dir.is_symlink()
-        || fs::read_to_string(dir.join(".managed")).ok().as_deref()
-            != dir.file_name().and_then(|n| n.to_str())
+fn retire(dir: &Path) -> Result<(), String> {
+    let owner = dir.join(".managed");
+    if !home::directory(dir, false)?
+        || home::regular(&owner)? != Some(11)
+        || fs::read_to_string(&owner).ok().as_deref() != dir.file_name().and_then(|n| n.to_str())
     {
-        return;
+        return Err(INVALID.into());
     }
-    for asset in &MODELS {
-        let _ = fs::remove_file(dir.join(asset.name));
+    for asset in MODELS {
+        let path = dir.join(asset.name);
+        if home::regular(&path)?.is_some() {
+            fs::remove_file(path).map_err(io)?;
+        }
     }
+    Ok(())
+}
+fn cleanup(dir: &Path) {
     let _ = fs::remove_file(dir.join(".managed"));
     let _ = fs::remove_dir(dir);
 }
 pub fn verify_selection(model: &str, silero: &str) -> Result<(), String> {
     let dir = Path::new(model).parent().ok_or(INVALID)?;
     let root = dir.parent().ok_or(INVALID)?;
-    let current = installed(root, &MODELS)?.ok_or(INVALID)?;
+    let current = installed(root, &MODELS)
+        .map_err(|_| INVALID)?
+        .ok_or(INVALID)?;
     if current.model != model || current.silero != silero {
         return Err(INVALID.into());
     }
@@ -115,12 +133,13 @@ fn installed(root: &Path, assets: &[Asset; 2]) -> Result<Option<Pair>, String> {
     let Some(dir) = active_dir(root)? else {
         return Ok(None);
     };
+    verify_files(&dir, assets)?;
+    paths(&dir).map(Some)
+}
+fn verify_files(dir: &Path, assets: &[Asset; 2]) -> Result<(), String> {
     for a in assets {
         let path = dir.join(a.name);
-        if !path
-            .symlink_metadata()
-            .is_ok_and(|m| m.is_file() && m.len() == a.bytes)
-        {
+        if home::regular(&path)? != Some(a.bytes) {
             return Err(INVALID.into());
         }
         let mut hash = Sha256::new();
@@ -131,7 +150,7 @@ fn installed(root: &Path, assets: &[Asset; 2]) -> Result<Option<Pair>, String> {
         .map_err(|_| INVALID)?;
         verify(a, n, hash)?;
     }
-    paths(&dir).map(Some)
+    Ok(())
 }
 #[derive(Default)]
 pub struct Installer {
@@ -162,16 +181,15 @@ impl Installer {
         &self,
         root: &Path,
         dir: TempDir,
+        migration: bool,
         load: impl FnOnce(&Pair) -> Result<(), String>,
     ) -> Result<Pair, String> {
         self.check()?;
         let pair = paths(dir.path())?;
         load(&pair)?;
-        fs::write(
-            dir.path().join(".managed"),
-            dir.path().file_name().unwrap().as_encoded_bytes(),
-        )
-        .map_err(io)?;
+        fs::File::create_new(dir.path().join(".managed"))
+            .and_then(|mut f| f.write_all(dir.path().file_name().unwrap().as_encoded_bytes()))
+            .map_err(io)?;
         let mut marker = NamedTempFile::new_in(root).map_err(io)?;
         marker
             .write_all(dir.path().file_name().unwrap().as_encoded_bytes())
@@ -183,26 +201,21 @@ impl Installer {
             .ok()
             .flatten()
             .filter(|old| old != dir.path());
-        marker
-            .persist(root.join("active"))
-            .map_err(|e| io(e.error))?;
+        home::publish(marker, root, migration)?;
         let _ = dir.keep();
-        retire(previous);
+        if let Some(old) = previous {
+            if retire(&old).is_ok() {
+                cleanup(&old);
+            }
+        }
         Ok(pair)
     }
     async fn download(&self, root: PathBuf, progress: impl Fn(u64)) -> Result<Pair, String> {
         if !cfg!(feature = "whisper-cpu") {
             return Err("Whisper unavailable".into());
         }
-        fs::create_dir_all(&root).map_err(io)?;
-        let mut staging = tempfile::Builder::new();
-        staging.prefix("pair-").rand_bytes(6);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            staging.permissions(fs::Permissions::from_mode(0o700));
-        }
-        let dir = staging.tempdir_in(&root).map_err(io)?;
+        home::directory(&root, true)?;
+        let dir = stage(&root)?;
         let client = reqwest::Client::builder()
             .https_only(true)
             .connect_timeout(Duration::from_secs(20))
@@ -238,7 +251,7 @@ impl Installer {
             file.sync_all().map_err(io)?;
         }
         progress(received);
-        self.activate(&root, dir, |p| {
+        self.activate(&root, dir, false, |p| {
             mt_transcription::Speech::load_language(&p.model, &p.silero, "auto").map(drop)
         })
     }
@@ -261,18 +274,67 @@ fn append(
 fn io(e: std::io::Error) -> String {
     format!("Cannot save speech files. {e}")
 }
-fn folder(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .app_local_data_dir()
-        .map(|p| p.join("speech"))
-        .map_err(|e| e.to_string())
+fn stage(root: &Path) -> Result<TempDir, String> {
+    let mut staging = tempfile::Builder::new();
+    staging.prefix("pair-").rand_bytes(6);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        staging.permissions(fs::Permissions::from_mode(0o700));
+    }
+    let dir = staging.tempdir_in(&root).map_err(io)?;
+    Ok(dir)
+}
+fn folder(app: &tauri::AppHandle) -> Result<Pack, String> {
+    Pack::new(app, "speech", "speech")
+}
+fn restore(pack: &Pack, assets: &[Asset; 2], state: &Installer) -> Result<Option<Pair>, String> {
+    if let Some(pair) = installed(&pack.root, assets)? {
+        pack.complete()?;
+        return Ok(Some(pair));
+    }
+    if !pack.pending()? {
+        return Ok(None);
+    }
+    let Some(old) = active_dir(&pack.legacy)? else {
+        return Ok(None);
+    };
+    let dir = stage(&pack.root)?;
+    for asset in assets {
+        home::copy(
+            &old.join(asset.name),
+            &dir.path().join(asset.name),
+            asset.bytes,
+            state,
+        )?;
+    }
+    verify_files(dir.path(), assets)?;
+    let pair = state.activate(&pack.root, dir, true, |_| Ok(()))?;
+    pack.complete()?;
+    Ok(Some(pair))
 }
 #[tauri::command]
 pub async fn speech_files(app: tauri::AppHandle) -> Result<Option<Pair>, String> {
-    let root = folder(&app)?;
-    tauri::async_runtime::spawn_blocking(move || installed(&root, &MODELS))
-        .await
-        .map_err(|_| INVALID)?
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Installer>();
+        state.begin()?;
+        let result = folder(&app).and_then(|pack| restore(&pack, &MODELS, &state));
+        *state.busy.lock().unwrap() = false;
+        result
+    })
+    .await
+    .map_err(|_| INVALID)?
+}
+impl Installer {
+    fn begin(&self) -> Result<(), String> {
+        let mut busy = self.busy.lock().unwrap();
+        if *busy {
+            return Err("Already downloading".into());
+        }
+        *busy = true;
+        self.cancel.store(false, SeqCst);
+        Ok(())
+    }
 }
 #[tauri::command]
 pub async fn install_speech(
@@ -280,20 +342,17 @@ pub async fn install_speech(
     state: State<'_, Installer>,
     progress: tauri::ipc::Channel<u64>,
 ) -> Result<Pair, String> {
-    let root = folder(&app)?;
-    {
-        let mut busy = state.busy.lock().unwrap();
-        if *busy {
-            return Err("Already downloading".into());
-        }
-        *busy = true;
-        state.cancel.store(false, SeqCst);
-    }
+    let pack = folder(&app)?;
+    state.begin()?;
     let result = state
-        .download(root, |n| {
+        .download(pack.root.clone(), |n| {
             let _ = progress.send(n);
         })
         .await;
+    let result = result.and_then(|pair| {
+        pack.complete()?;
+        Ok(pair)
+    });
     *state.busy.lock().unwrap() = false;
     result
 }
@@ -309,16 +368,18 @@ pub fn forget_speech(app: tauri::AppHandle, state: State<Installer>) -> Result<(
     if *busy {
         return Err("Cancel download first".into());
     }
-    forget(&folder(&app)?)
+    let pack = folder(&app)?;
+    pack.complete()?;
+    forget(&pack.root)
 }
 fn forget(root: &Path) -> Result<(), String> {
-    let previous = active_dir(root).ok().flatten();
-    match fs::remove_file(root.join("active")) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        r => r.map_err(io).map(|_| retire(previous)),
+    if let Some(dir) = active_dir(root)? {
+        retire(&dir)?;
+        fs::remove_file(root.join("active")).map_err(io)?;
+        cleanup(&dir);
     }
+    Ok(())
 }
-
 #[cfg(all(test, feature = "whisper-cpu"))]
 #[test]
 #[ignore = "explicit network check with a fresh temporary directory"]
@@ -372,12 +433,12 @@ mod tests {
             dir
         };
         let state = Installer::default();
-        let first = state.activate(root, stage(), |_| Ok(())).unwrap();
+        let first = state.activate(root, stage(), false, |_| Ok(())).unwrap();
         assert!(state
-            .activate(root, stage(), |_| Err("engine rejected".into()))
+            .activate(root, stage(), false, |_| Err("engine rejected".into()))
             .is_err());
         assert!(state
-            .activate(root, stage(), |_| {
+            .activate(root, stage(), false, |_| {
                 state.cancel.store(true, SeqCst);
                 Ok(())
             })
@@ -386,7 +447,7 @@ mod tests {
         assert_eq!(root.read_dir().unwrap().count(), 2);
         assert_eq!(installed(root, &assets).unwrap(), Some(first));
         let old = active_dir(root).unwrap().unwrap();
-        let second = state.activate(root, stage(), |_| Ok(())).unwrap();
+        let second = state.activate(root, stage(), false, |_| Ok(())).unwrap();
         assert!(!old.exists());
         fs::write(&second.model, b"bad").unwrap();
         assert!(installed(root, &assets).is_err());
@@ -400,6 +461,63 @@ mod tests {
         assert_eq!(installed(root, &assets).unwrap(), None);
         fs::write(root.join("active"), "pair-../../outside").unwrap();
         assert!(installed(root, &assets).is_err());
-        forget(root).unwrap();
+        assert!(forget(root).is_err());
+    }
+
+    #[test]
+    fn migrate_only_verified_owned_pair_and_keep_rollback() {
+        let temp = tempfile::tempdir().unwrap();
+        let pack = Pack::at(
+            &temp.path().join("models"),
+            &temp.path().join("local"),
+            "speech",
+            "speech",
+        )
+        .unwrap();
+        let state = Installer::default();
+        let assets = MODELS.map(|a| sample(a.name));
+        assert_eq!(restore(&pack, &assets, &state).unwrap(), None);
+        home::directory(&pack.legacy, true).unwrap();
+        let dir = stage(&pack.legacy).unwrap();
+        let old = dir.path().to_owned();
+        for asset in &assets {
+            fs::write(old.join(asset.name), "abc").unwrap();
+        }
+        fs::write(old.join("extra"), "private").unwrap();
+        state
+            .activate(&pack.legacy, dir, false, |_| Ok(()))
+            .unwrap();
+        let owner = old.join(".managed");
+        let id = fs::read(&owner).unwrap();
+        fs::write(&owner, "pair-000000").unwrap();
+        assert!(restore(&pack, &assets, &state).is_err());
+        assert!(forget(&pack.legacy).is_err());
+        fs::write(&owner, &id).unwrap();
+        #[cfg(unix)]
+        for path in [owner, pack.legacy.join("active"), old.join(assets[0].name)] {
+            let original = temp.path().join("outside");
+            fs::rename(&path, &original).unwrap();
+            std::os::unix::fs::symlink(&original, &path).unwrap();
+            assert!(restore(&pack, &assets, &state).is_err());
+            assert!(forget(&pack.legacy).is_err());
+            fs::remove_file(&path).unwrap();
+            fs::rename(original, path).unwrap();
+        }
+        let payload = old.join(assets[1].name);
+        fs::write(&payload, "bad").unwrap();
+        assert!(restore(&pack, &assets, &state).is_err());
+        assert!(pack.pending().unwrap());
+        assert_eq!(pack.root.read_dir().unwrap().count(), 0);
+        fs::write(&payload, "abc").unwrap();
+        let first = restore(&pack, &assets, &state).unwrap().unwrap();
+        let new = active_dir(&pack.root).unwrap().unwrap();
+        assert!(!new.join("extra").exists());
+        fs::write(new.join("sentinel"), "keep").unwrap();
+        assert_eq!(restore(&pack, &assets, &state).unwrap(), Some(first));
+        forget(&pack.root).unwrap();
+        assert!(new.join("sentinel").exists());
+        assert_eq!(restore(&pack, &assets, &state).unwrap(), None);
+        assert!(installed(&pack.legacy, &assets).unwrap().is_some());
+        assert!(old.join("extra").exists());
     }
 }
