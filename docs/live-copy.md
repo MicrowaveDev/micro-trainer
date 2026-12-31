@@ -25,3 +25,18 @@ Use synthetic mock IPC only, offline. No devices, private data, keys, paid reque
 - Use the existing Suggestions details for timing. No extra help control on Live. Replace prose-based timing checks with meaningful Settings or Start parameter assertions. Preserve timingNotice and earlyWarning.
 - Test checking → ready or missing key/search, disabled Start, shortcut focus, stale data and topic changes. Gate AI disclosure strictly by lunaEnabled. Verify notice geometry with terms still pending at minimum size. Preserve typed GPT versus local scripted Demo scope.
 - Do not announce listening or active transcription during preparation, finalization or audio-only recording. Distinguish saved audio with incomplete transcript (restoring, cancel, success or failure) from partial audio and failed recording. Preserve cancellation and access to saved files.
+
+## Results · #96
+
+L1 reviewed and committed at 192b16d. L2 completed by Astra Medium in 3161e2a, session 01a2cd11-7c5d-75f1-88b0-ca0f79cd327d in the isolated mt-live-be54590 worktree. L3 reviewed the diff against be54590 and compared matched synthetic screens. No backend, storage or permission changes.
+
+| Ready body paragraphs | 360 × 460 before → after | 440 × 540 before → after |
+| --- | --- | --- |
+| Local + AI-assisted | 6 → 3 lines | 5 → 2 lines |
+| Local | 2 → 0 lines | 2 → 0 lines |
+
+The counts exclude headings and controls. Both themes agreed. With Terms pending the notice, checkbox and Start stayed visible. The shortcut retained focus on return. Missing search files and inaccessible keys led to the relevant controls without starting a session. Timing details remain in Suggestions. Memora and GPT now name external processing before Start. Demo GPT applies to typed questions only.
+
+The reader distinguishes audio-only recording, preparation and finalization. Existing answer controls, source indicators and restoration actions remain. A failed recording with an archive path shows the reason and a copyable path. Native folder opening only accepts saved or partial sessions. A failed start without a path remains in setup.
+
+Build and mocked browser tests passed. An initial Demo fallback test expected Call transmission and was corrected against the native eligibility rule. Checks used synthetic data, Chromium and mocked IPC. Native WebView, devices, actual disk damage and real external requests remain untested. No installation or paid calls. Owner reviews and merges.
