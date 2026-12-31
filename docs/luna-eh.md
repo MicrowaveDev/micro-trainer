@@ -24,3 +24,33 @@ For each strategy report complete supported and displayable answers /18, exact c
 ### Review decisions before execution
 
 Compare whole strategies. Match has a different pool and ranking. Break out paired gains and losses where both inputs contain all required facts. For F and G a structurally valid Match selection stays primary even if wrong. Only explicit Match abstention allows Draft to take over. Measure G to primary and to both, counting unsafe alternatives even behind correct cards. H availability says nothing about actual user choices. Enforce source type and permitted positions after parsing. A mode violation is technical. Model F/H waits using the observed concurrent call durations.
+
+## Results · #104
+
+The joint call and the automatic split both produced 10 complete primary answers on 18 supported questions. Draft alone produced 11 in the same sample. Match blocked a correct draft with a related but insufficient card. Keep the product unchanged.
+
+| Strategy | Ready /18 | Exact cards /6 | Valid refusals /6 | Calls | USD | Median / p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| E joint | 10 | 5 | 6 | 24 | 0.005966 | 889 / 1977 |
+| Match or H without clicks | 3 | 3 | 6 | 24 | 0.005096 | 769 / 1755 |
+| Draft alone | 11 | 0 | 6 | 24 | 0.006053 | 886.5 / 1254 |
+| F sequential or H on every refusal | 10 | 3 | 6 | 44 | 0.010070 | 1625.5 / 3293 |
+| G concurrent | 10 | 3 | 6 | 48 | 0.011149 | 919.5 / 2503 |
+| H always request Draft | 10 | 3 | 6 | 48 | 0.011149 | 1656.5 / 3293 |
+
+H always shows the wait through the optional second response with zero human delay. Its primary score retains Match priority. H on refusal includes all negative cases. A click makes an alternative available without proving it was used. Draft cannot select a card. It answered five controls correctly in prose, as did the split strategies counting both formats.
+
+### Paired review
+
+- E and Draft received complete evidence on 14/18 cases. Match received 4/18, all controls. The four shared cases yielded three correct answers in each arm and one missed answer (I3). The two controls absent from Match were recovered by Draft. The union contained 15/18, but M2 required combining inputs across calls, which no arm did.
+- E and the split shared eight successes. The split gained R3 and M3 and lost R5 and R6. E missed half of M3. Match selected an insufficient card on R6 even though Draft covered it. On the other three Match selections, Draft was also correct. No unsafe draft was observed behind a correct selection. With both outputs visible, 11/18 had at least one complete answer.
+- E abstained despite sufficient sources on I3, R1 and R3. Draft did so on I3, R1 and R5. Each also abstained on all four retrieval misses. Both covered the mechanism previously missing on M1. No mode or citation violations, unsupported negative answers or technical failures were observed.
+- Historical C delivered 7/18 ready answers and 5/6 valid refusals. Prompt and schema changed together. Reuse of these known cases and one observation per input preclude attributing the difference to one change or claiming a general improvement.
+
+### Measurement and decision
+
+E and G alternated order. Timings cover dispatch through HTTP response, excluding ranking, parsing and display. G waits for Match and waits for Draft only after an explicit refusal. Its time to both had the same median and nearest-rank p95 as its primary time, although Match delivered earlier on two selections. Individual mode timings come from concurrent requests. F and H are arithmetic replays of those timings and observed token charges. Rows reuse calls and should never be summed.
+
+All 72 distinct reservations reconciled to 72 successful strict parses with no retries. Usage totaled 110,457 input tokens including 110,241 cache writes, zero cached reads and 6,626 output tokens. Estimated USD 0.017114725 at [published rates](https://developers.openai.com/api/docs/models/gpt-6-luna). Authorization closed. Only aggregate findings are public.
+
+No strategy met both six-of-six gates. Retain E as the simpler baseline. Before proposing two calls, test whether one combined candidate list can preserve interview coverage and supply missing facts on independent questions. Investigate false refusals separately from retrieval misses.

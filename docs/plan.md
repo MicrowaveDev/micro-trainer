@@ -1,5 +1,7 @@
 # Micro Trainer development plan
 
+[Joint and split Luna strategies · #104](luna-eh.md#results--104) compares one call, parallel selection and drafting, and sequential or optional replay. No production change.
+
 [Interview retrieval A–D · #100](knowledge-ad.md#results--100) documents offline source coverage, ranking misses and the limits of reserving interview slots. No runtime change.
 
 [Live recording help · #98](ui.md#interview-window) moves the recurring AI explanation into inline help on the recording screen. Settings and Terms retain the scope and charges. Verify hover, focus, pinning and dismissal with synthetic IPC. Native WebView and device permissions remain manual checks.
