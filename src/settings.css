@@ -372,3 +372,7 @@
 #suggestions [role="alert"] {
   padding: 0;
 }
+.group-title[aria-controls="suggestions"] small {
+  white-space: pre-line;
+  text-align: right;
+}

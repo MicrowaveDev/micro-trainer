@@ -340,18 +340,24 @@ function App() {
       !!credential &&
       (credential.available || credential.source === "keychain"));
   const configured = !!(credential?.available && suggestions.path);
-  const lunaSupported = !!(
-    showSelection &&
-    (typed || cfg.mode === "device") &&
-    (localFolder ? folder?.revision && !folder.stale : loadedSource?.id) &&
-    cards?.some(
-      (c) => c.answer.trim() && (!cfg.tag || c.tags.includes(cfg.tag)),
-    ) &&
-    !translation &&
-    !cfg.translator &&
-    !styleEnabled &&
-    !gpt
-  );
+  function selectionBlocker() {
+    if (!showSelection) return "Choose a local library";
+    if (!typed && cfg.mode !== "device") return "Use typing or Call";
+    if (localFolder && folder?.stale) return "Reload interview";
+    if (!(localFolder ? folder?.revision : loadedSource?.id))
+      return "Load cards";
+    if (
+      !cards?.some(
+        (c) => c.answer.trim() && (!cfg.tag || c.tags.includes(cfg.tag)),
+      )
+    )
+      return "Choose a topic with answers";
+    if (translation || cfg.translator || styleEnabled || gpt)
+      return "Turn off other assistance";
+    return "";
+  }
+  const blocker = selectionBlocker();
+  const lunaSupported = !blocker;
   const lunaEnabled = lunaSupported && preferLuna && configured;
   const checkingLuna =
     !active &&
@@ -360,11 +366,41 @@ function App() {
     credential?.available !== false &&
     (suggestions.checking ||
       (!!suggestions.path && credential?.available === null));
-  const selectionStatus = checkingLuna
-    ? "Checking…"
-    : lunaEnabled
-      ? "AI-assisted"
-      : "Local";
+  function selectionReadiness() {
+    const target = "#suggestions button[aria-pressed=true]";
+    if (!preferLuna) return { status: "Local", target };
+    if (blocker) return { status: "Local only · " + blocker, target };
+    if (checkingLuna) return { status: "Checking…", target };
+    if (lunaEnabled) return { status: "Local + AI-assisted", target };
+
+    const pack =
+      suggestions.path || suggestions.checking
+        ? ""
+        : suggestions.damaged
+          ? "Check E5 files"
+          : "Set up E5";
+    if (!credential || credential.available === false) {
+      const missing = !credential || credential.source === "none";
+      const retry = credential?.source === "keychain";
+      const key = missing ? "Add key" : "Key unavailable";
+      return {
+        status: ["Local", key, pack].filter(Boolean).join(" · "),
+        target: missing
+          ? "#luna-input"
+          : retry
+            ? '[data-testid="retry-key"]'
+            : '[data-testid="replace-key"]',
+      };
+    }
+    if (pack)
+      return {
+        status: "Local · " + pack,
+        target: "#suggestion-setup > summary",
+      };
+    return { status: "Checking…", target };
+  }
+  const { status: selectionStatus, target: selectionTarget } =
+    selectionReadiness();
   function chooseSelection(value: string) {
     setSelection(value);
     try {
@@ -1585,10 +1621,13 @@ function App() {
       });
     });
   }
-  function configure(group: Group | null, selector: string) {
-    settingsOpener.current = document.querySelector<HTMLElement>(
-      ".workspace button:focus",
-    );
+  function configure(
+    group: Group | null,
+    selector: string,
+    opener?: HTMLElement,
+  ) {
+    settingsOpener.current =
+      opener ?? document.querySelector<HTMLElement>(".workspace button:focus");
     expand(group);
     toggle(true);
     requestAnimationFrame(() => {
@@ -2430,7 +2469,7 @@ function App() {
                             : "After speech"),
                     ]
                       .filter(Boolean)
-                      .join(" · ")}
+                      .join("\n")}
                   >
                     {showSelection && open === "suggestions" && (
                       <Selection
@@ -2440,25 +2479,11 @@ function App() {
                         retry={retryKeychain}
                         preferred={preferLuna}
                         busy={busy}
-                        supported={lunaSupported}
+                        status={selectionStatus}
                         choose={chooseSelection}
                         update={updateKey}
                       />
                     )}
-                    {showSelection &&
-                      preferLuna &&
-                      lunaSupported &&
-                      !lunaEnabled && (
-                        <small role="status">
-                          {checkingLuna
-                            ? "Checking…"
-                            : !suggestions.path
-                              ? credential?.available
-                                ? "Local until E5 is ready."
-                                : "Local until E5 and a key are ready."
-                              : "Local until a key is available."}
-                        </small>
-                      )}
                     {localSpeech && !manualInput && info?.earlyAvailable && (
                       <div className="line">
                         Timing
@@ -2830,10 +2855,11 @@ function App() {
                       <button
                         className="selection-mode"
                         data-testid="selection-mode"
-                        onClick={() =>
+                        onClick={(event) =>
                           configure(
                             "suggestions",
-                            "#suggestions button[aria-pressed=true]",
+                            selectionTarget,
+                            event.currentTarget,
                           )
                         }
                       >
