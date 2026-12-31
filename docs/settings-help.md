@@ -24,3 +24,19 @@ Inspect the affected flows at 360×460 and 440×540, light and dark. Include use
 ## Plan review · #94
 
 Put the AI-assisted disclosure before key entry or search setup. Retain the Ready disclosure on return visits. Verify key, Retry and search summary focus and the download action in 360×460. Measure the entire Memora Load action at 360×460. Show only one help bubble, outside clipping containers. Close it on group change, Tab away, outside click, scrolling away or dialog open. First Escape dismisses help, second closes Settings. Check Terms first open and reopening after scroll, accepted and unaccepted, Escape, consent and return focus. Update the timing reason that references AI assistance too. Include Record only, Demo/WAV, typed Local, stale interviews, errors and 32px reading size in regression coverage.
+
+## Results
+
+Astra Medium implemented the reviewed changes in 9a494a3. The coordinator compared the built frontend with e3235e8 using the same synthetic Chromium fixtures. Results below are CSS pixels at 360×460 with the default text size. Measurements agreed in light and dark.
+
+| Check | Before | After |
+| --- | --- | --- |
+| Memora Search, opening the section and choosing search | Load library extended 15 px below the viewport | Entire button visible |
+| All three answer tools enabled, technical instructions closed | 432 px tall in 406 px | 379 px tall in 406 px |
+| Help button target | 15×15 | 24×24 |
+| Move pointer into help or pin by clicking | Bubble dismissed | Bubble stayed visible |
+| Terms reopened after scrolling | Title extended 25 px above the dialog | Title visible with and without consent |
+
+The first run exposed a missing Manual entry summary. The fix preserves it for Local mode. The search token help button now keeps its gutter at 360 px. All five Terms paragraphs and the acceptance version match the baseline.
+
+The frontend build, formatting and full offline mock IPC suite passed. Independent checks covered both sizes and themes, setup and recovery with a missing search pack or blocked key, no automatic retry, focus return, Escape dismissal and unchanged consent. The visual comparison covers 18 states at each size. Long paths and instructions can still require scrolling. No native WebView, device capture, real credentials or paid requests were used. No backend changes.
