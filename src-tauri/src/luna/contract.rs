@@ -296,6 +296,9 @@ pub(super) fn resolve(result: Result<Decision>, cards: &[Card], ids: &[usize]) -
 }
 
 #[cfg(test)]
+mod replay;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
