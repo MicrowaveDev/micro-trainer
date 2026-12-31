@@ -14,6 +14,8 @@
 
 [Context enrichment L · #141](luna-enrichment-l.md) reproduced H2 retrieval and compared verified prefixes. L reached 21/24 versus 18/24 with one regression. No rollout.
 
+[Project links M · #143](luna-project-links-m.md) recovered Q24 but introduced unsupported attribution on Q20. Both arms scored 22/24 in the paired review.
+
 [Luna fixture review · #120](luna-fixture-review.md) covers synthetic effect tests, exact replay and the boundary between offline checks and live evaluation.
 
 [Simplified typed Luna results · #118](simple-luna.md#results--118) records the nested format failure and parser checks. No runtime change.
