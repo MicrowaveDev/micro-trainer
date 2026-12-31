@@ -9,6 +9,8 @@ Micro Trainer is an experimental open-source project. The first release should t
 
 This document incorporates the [initial review](plan-review.md) and defines the requirements. The original Stage 0 targets below are hypotheses to test. The [decision log](#decision-log) records work in progress, measurements and later changes.
 
+[Single-call Luna pilot · #82](luna-single-call.md) stopped after a mixed response. The proposed stricter schema has only offline coverage.
+
 ## Contents
 
 - [User journey](#user-journey)
