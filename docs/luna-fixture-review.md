@@ -29,7 +29,9 @@ The suite uses three entries from [the sample library](../contracts/cards.json) 
 
 The reordered case moves b1 to position 1. The expected effects stay the same. The suite also checks a wrong in-range card, an answer to the unsupported question, repeated or unrelated evidence, and a citation beyond the request. The all-abstention negative control passes only when both supported cases are flagged and the unsupported case succeeds. This checks how a failure is detected when supplied to the test. It cannot predict the next response from Luna.
 
-Run the four checks without credentials, E5, audio or a provider connection after caching the Rust dependencies.
+The duplicate case uses identical text and block keys from two documents. The chosen position must resolve to the expected document and block for both a card and a draft citation.
+
+Run the five checks without credentials, E5, audio or a provider connection after caching the Rust dependencies.
 
 ```sh
 cargo test --locked --offline --manifest-path src-tauri/Cargo.toml luna::fixtures
@@ -56,4 +58,4 @@ Synthetic tests detect application regressions. Historical replay tests a new ha
 
 ## Verification for #120
 
-The four synthetic checks passed in the full Rust run (61 passed, 2 ignored). The all-decline control identified both missed answers and accepted the unsupported question's decline. The three Beauty Bot scenario adapter tests passed separately. This review used no private captures or paid requests.
+The five synthetic checks passed in the full Rust run (62 passed, 2 ignored). The all-decline control identified both missed answers and accepted the unsupported question's decline. The three Beauty Bot scenario adapter tests passed separately. This review used no private captures or paid requests.
