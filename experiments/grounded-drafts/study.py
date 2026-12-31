@@ -83,14 +83,19 @@ def evaluate(cases, ranks, timing):
     return report
 
 
+def offline_env():
+    return {k: v for k, v in os.environ.items()
+            if not k.startswith(("OPENAI_", "MT_LUNA_"))}
+
+
 def rank(root, pack):
     build = root / "build"
     build.mkdir()
     with subprocess.Popen(
         ["git", "archive", "HEAD", "contracts", "crates", "src-tauri"],
-        cwd=REPO, stdout=subprocess.PIPE,
+        cwd=REPO, stdout=subprocess.PIPE, env=offline_env(),
     ) as archive:
-        subprocess.run(["tar", "-xf", "-", "-C", build], stdin=archive.stdout, check=True)
+        subprocess.run(["tar", "-xf", "-", "-C", build], stdin=archive.stdout, check=True, env=offline_env())
         require(archive.wait() == 0)
     with (build / "src-tauri/src/e5.rs").open("ab") as module:
         module.write((HERE / "rank.rs").read_bytes())
@@ -98,7 +103,7 @@ def rank(root, pack):
         ["cargo", "test", "--locked", "--offline", "--manifest-path", "src-tauri/Cargo.toml",
          "--features", "whisper-cpu", "--", "--exact", "e5::grounded_rank", "--ignored"],
         cwd=build, check=True,
-        env=dict(os.environ, MT_STUDY=str(root), MT_E5_PACK=str(pack.resolve()),
+        env=dict(offline_env(), MT_STUDY=str(root), MT_E5_PACK=str(pack.resolve()),
                  CARGO_PROFILE_TEST_DEBUG="0", CARGO_NET_OFFLINE="true"),
     )
 

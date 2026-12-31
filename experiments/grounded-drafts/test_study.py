@@ -1,6 +1,8 @@
 import unittest
 
-from study import evaluate, validate
+from unittest.mock import patch
+
+from study import evaluate, offline_env, validate
 
 
 class StudyTest(unittest.TestCase):
@@ -39,6 +41,11 @@ class StudyTest(unittest.TestCase):
         self.cases[6]["sources"][0] = 1
         with self.assertRaises(ValueError):
             validate(self.cards, self.cases)
+
+    def test_offline_env(self):
+        with patch.dict("os.environ", {"OPENAI_KEY": "test", "MT_LUNA_PAID": "YES",
+                                       "PATH": "/bin"}, clear=True):
+            self.assertEqual(offline_env(), {"PATH": "/bin"})
 
     def test_bad_mapping(self):
         for bad in [0, 34, 3, True, "1"]:
