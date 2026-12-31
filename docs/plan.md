@@ -358,4 +358,4 @@ Completed I1–I4. [Verification and limits](interview-folder.md#results) descri
 
 ## Optional Luna selection · #68
 
-[Implementation and evaluation plan](luna-selection.md). Pending review and verification.
+[Implementation and evaluation plan](luna-selection.md). Implemented in 5eb7f5c. [Text evaluation and remaining checks](luna-selection.md#observed-results).

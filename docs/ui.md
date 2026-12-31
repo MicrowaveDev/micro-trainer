@@ -64,7 +64,7 @@ An optional `company` in the metadata sets the company tag. A local `2026-03-03-
 
 **Reload** discovers new files and rereads the selection. Start also checks the selection. If cards change, review the updated topic and timing and start again. A valid manual topic remains selected. During recording the cards stay fixed. If a reload fails, repair the files and reload or explicitly choose **Use previous cards once**. On a fresh launch there is no cached copy. A missing interview never selects a different document.
 
-**Reopen on launch** saves the directory path, filesystem identity, indexing grant and selected stem in local app data. It refreshes metadata and reloads the selection on launch even after switching sources. Turn it off to remove the saved choice. **Change folder** replaces the grant and turns off reopening until you enable it again. **Disconnect** also releases the folder in memory. Neither action modifies source documents or deletes recordings. Keep the recording folder separate. Recording archives may retain the tag, document and block keys and hashes. The OS may sync these files. Search stays on device. Memora, GPT and Ollama assistance are disabled for this source.
+**Reopen on launch** saves the directory path, filesystem identity, indexing grant and selected stem in local app data. It refreshes metadata and reloads the selection on launch even after switching sources. Turn it off to remove the saved choice. **Change folder** replaces the grant and turns off reopening until you enable it again. **Disconnect** also releases the folder in memory. Neither action modifies source documents or deletes recordings. Keep the recording folder separate. Recording archives may retain the tag, document and block keys and hashes. The OS may sync these files. Local search stays on device. Memora, direct GPT, GPT fallback and Ollama are disabled for this source. Optional [AI-assisted selection](luna-selection.md) sends the question and up to ten matching question/answer pairs to OpenAI.
 
 ## Launching demo
 
@@ -77,6 +77,10 @@ open -n "src-tauri/target/release/bundle/macos/Micro Trainer.app" --args --demo
 Only the exact argument `--demo` selects demo on startup. It leaves Start demo idle. The debug synthetic replay probe keeps its separate launch path.
 
 ## Live matches
+
+With a supported local library, choose **Settings → Card selection**. A configured Luna key and E5 pack enable AI-assisted selection on compatible starts unless you choose Local. The chosen mode appears before Start without a confirmation checkbox. OpenAI charges apply. The private key file stays in place. The native app can remember its path. **Forget** removes that preference.
+
+On each new question, Local appears first. If AI-assisted picks a different card, a dot marks the alternative until viewed. When Local has no match and AI-assisted does, the reader switches once unless you chose a tab or held the reader. A cloud refusal leaves Local in place, even if its card is incorrect. Each tab retains its scroll position. Use Left and Right when focused on the tabs.
 
 Live shows the interviewer’s question above up to three prepared questions in search order. A single answer opens immediately. The header identifies the library. Ordinary answers have no separate source row. GPT, local rewrites and translation status appear above their text. With multiple results, the first is open and its counter shows the number of choices. A short tag or document and block keys distinguish identical questions. Select another heading with a click, Enter or Space. The current heading stays open if selected again.
 
@@ -106,7 +110,7 @@ Use **1** for Simple, **2** for Senior and **3** for Example outside text fields
 - Up and Down scroll. Alt/Option+Up and Down navigate question history. Enter or Cmd/Ctrl+Enter submits the typed question.
 - Tags such as `company:fern`, `role:backend_engineer` and `topic:cache` are grouped by prefix. Unprefixed tags appear under Topics. Filtering and session requests use the original tag. Each count includes a card at most once.
 - During a session Settings exposes only appearance, reading size and always-on-top. Stop stays available.
-- The UI writes only the accepted Terms of Use version, theme, reading size, language, the selected Sample topic and the recording folder to local storage. A saved topic applies only to matching Sample cards. Input mode, permissions, credentials, queries and answers are never written to preferences. The recording folder is saved after Rust accepts Start. On relaunch the app scans that folder for interrupted sessions. Editing the folder or a rejected Start leaves the previous recovery location intact.
+- The UI writes only the accepted Terms of Use version, theme, reading size, language, the selected Sample topic, card selection preference and the recording folder to local storage. A saved topic applies only to matching Sample cards. Input mode, permissions, credentials, queries and answers are never written to preferences. The recording folder is saved after Rust accepts Start. On relaunch the app scans that folder for interrupted sessions. Editing the folder or a rejected Start leaves the previous recovery location intact.
 - JetBrains Mono ships locally with its SIL Open Font License in `public/JetBrainsMono-LICENSE.txt`. Answer text uses the system font.
 
 ## Interface review checklist
