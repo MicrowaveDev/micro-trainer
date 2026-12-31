@@ -1159,3 +1159,8 @@ dialog .connect {
   border-radius: 50%;
   background: var(--accent);
 }
+.saved p[role="status"] {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}

@@ -10,7 +10,7 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering::SeqCst},
-        mpsc::{self, Receiver, Sender, SyncSender},
+        mpsc::{self, Receiver, Sender},
         Arc, Mutex,
     },
     thread,
@@ -42,6 +42,8 @@ struct Grant {
 #[derive(Clone, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Options {
+    #[serde(skip)]
+    lifecycle: Arc<repair::Lifecycle>,
     pub root: PathBuf,
     pub language: String,
     luna: Option<Grant>,
@@ -108,6 +110,7 @@ pub struct Hub {
     pub active: Option<Handle>,
 }
 pub struct Handle {
+    lifecycle: Arc<repair::Lifecycle>,
     #[cfg(all(test, early_live))]
     pub access: crate::key_file::Access,
     #[cfg(early_live)]
@@ -202,7 +205,22 @@ impl Options {
     }
 }
 impl Hub {
-    pub fn start(&mut self, opts: Options) -> Result<String, String> {
+    pub fn start(&mut self, mut opts: Options) -> Result<String, String> {
+        let occupied = self
+            .active
+            .as_ref()
+            .map(|h| h.lifecycle.occupied.clone())
+            .unwrap_or_default();
+        if matches!(opts.mode.as_str(), "device" | "replay")
+            && occupied.load(SeqCst)
+            && !self.busy()
+        {
+            return Err("Speech recognition is still stopping. Use typing or restart the app if this persists.".into());
+        }
+        opts.lifecycle = Arc::new(repair::Lifecycle {
+            occupied,
+            ..Default::default()
+        });
         let direct = opts.provider == "direct";
         if direct != opts.direct_consent || (direct && opts.gpt) {
             return Err("Confirm direct GPT for this session".into());
@@ -309,6 +327,7 @@ impl Hub {
         let stop = StopSignal::default();
         let done = Arc::new(AtomicBool::new(false));
         self.active = Some(Handle {
+            lifecycle: opts.lifecycle.clone(),
             #[cfg(all(test, early_live))]
             access: opts.key_source.clone(),
             #[cfg(early_live)]
@@ -350,6 +369,11 @@ impl Hub {
     }
     pub fn busy(&self) -> bool {
         self.active.as_ref().is_some_and(|h| !h.done.load(SeqCst))
+    }
+    pub fn cancel_repair(&self) {
+        if let Some(h) = &self.active {
+            h.lifecycle.cancel.store(true, SeqCst);
+        }
     }
     pub fn stop(&self) {
         if let Some(h) = &self.active {
@@ -423,35 +447,29 @@ fn wav(path: PathBuf) -> Result<Wav, String> {
     }
     Ok(r)
 }
+#[cfg(test)]
+mod load;
+mod queue;
+mod repair;
+
 struct Decoder {
-    call: SyncSender<Frame>,
-    mic: SyncSender<Frame>,
+    input: queue::Input,
     done: Receiver<()>,
 }
 fn decoder(
-    mut model: Speech,
+    lease: repair::Lease,
+    model: Speech,
     tx: Sender<Command>,
     #[cfg(early_live)] mut prefixes: Option<
         crate::call_feed::CallFeed<impl crate::call_feed::Source<Model = Speech> + Send + 'static>,
     >,
 ) -> Decoder {
-    let (call, c) = mpsc::sync_channel::<Frame>(240);
-    let (mic, m) = mpsc::sync_channel::<Frame>(160);
+    let (input, mut worker) = queue::pair();
     let (end, done) = mpsc::channel();
     thread::spawn(move || {
-        loop {
-            let f = match c.try_recv() {
-                Ok(f) => f,
-                Err(status) => match m.recv_timeout(Duration::from_millis(5)) {
-                    Ok(f) => f,
-                    Err(mpsc::RecvTimeoutError::Disconnected)
-                        if status == mpsc::TryRecvError::Disconnected =>
-                    {
-                        break
-                    }
-                    _ => continue,
-                },
-            };
+        let _lease = lease;
+        let mut model = model;
+        while let Some(f) = worker.next() {
             let out = model.push(name(f.channel), f.at_ms, &f.samples);
             #[cfg(early_live)]
             if out.is_ok() && f.channel == Channel::Call {
@@ -462,6 +480,9 @@ fn decoder(
                 }
             }
             let failed = out.is_err();
+            if failed {
+                worker.metrics.fail_model();
+            }
             if !matches!(&out,Ok(x) if x.is_empty()) && tx.send(Command::Speech(out)).is_err() {
                 return;
             }
@@ -469,18 +490,67 @@ fn decoder(
                 return;
             }
         }
-        let _ = tx.send(Command::Speech(model.finish()));
+        if worker.metrics.timeout.load(SeqCst) {
+            return;
+        }
+        let result = model.finish();
+        if result.is_err() {
+            worker.metrics.fail_model();
+        }
+        let _ = tx.send(Command::Speech(result));
         #[cfg(early_live)]
         if let Some(feed) = prefixes {
             if feed.finish().is_err() {
                 let _ = tx.send(Command::PrefixFailed);
             }
         }
+        drop(model);
+        drop(_lease);
         let _ = end.send(());
     });
-    Decoder { call, mic, done }
+    Decoder { input, done }
 }
 impl Job {
+    fn stale_call(&mut self, row: &Value, prefix: bool) {
+        let segment = row["segmentMs"].as_u64().unwrap_or_default();
+        let mut state = self.state.lock().unwrap();
+        if state["turns"]
+            .as_array()
+            .and_then(|v| v.last())
+            .is_some_and(|t| {
+                t["segmentMs"]
+                    .as_u64()
+                    .or_else(|| t["startMs"].as_u64())
+                    .is_some_and(|at| at > segment)
+            })
+        {
+            return;
+        }
+        #[cfg(early_live)]
+        {
+            if let Some(early) = self.early.as_mut() {
+                if !early.skip_stale(row, segment, prefix, &mut state) {
+                    return;
+                }
+            }
+            if let Some(selector) = &self.opts.selector {
+                selector.invalidate();
+            }
+            Self::mark_superseded(&mut state);
+        }
+        #[cfg(not(early_live))]
+        let _ = prefix;
+        #[cfg(debug_assertions)]
+        if let Some(p) = &mut self.opts.probe {
+            p.expire(self.start.elapsed().as_millis() as u64, "stale");
+        }
+        // Keep history for pinned readers. Follow live has no current card.
+        state["liveId"] = Value::Null;
+        state["sequence"] = json!(state["sequence"].as_u64().unwrap() + 1);
+    }
+    fn fresh(&self, end: u64) -> bool {
+        self.cursor[0] / 16 <= end.saturating_add(2000)
+    }
     fn ms(&self) -> u64 {
         self.start.elapsed().as_millis() as u64
     }
@@ -618,6 +688,7 @@ impl Job {
                 (standard()?, None)
             };
             Some(decoder(
+                self.opts.lifecycle.acquire().ok_or("Speech worker busy")?,
                 main,
                 self.tx.clone(),
                 #[cfg(early_live)]
@@ -637,14 +708,21 @@ impl Job {
         let dir = a.dir.clone();
         a.meta["language"] = json!(self.opts.language);
         a.meta["transcription"] = json!(decoder.is_some());
+        if let Some(d) = &decoder {
+            a.recognition(d.input.report(false));
+        }
         let (tx, frames) = mpsc::sync_channel(256);
-        let lost = Arc::new(AtomicBool::new(false));
+        let lost = Arc::new(Mutex::new([queue::Loss::default(), queue::Loss::default()]));
         let flag = lost.clone();
         let mut capture = None;
         if self.opts.mode == "device" {
             match Capture::with_stop(self.opts.mic.clone(), self.stop.clone(), move |f| {
-                if tx.try_send(f).is_err() {
-                    flag.store(true, SeqCst)
+                if let Err(e) = tx.try_send(f) {
+                    let full = matches!(e, mpsc::TrySendError::Full(_));
+                    let f = match e {
+                        mpsc::TrySendError::Full(f) | mpsc::TrySendError::Disconnected(f) => f,
+                    };
+                    flag.lock().unwrap()[usize::from(f.channel == Channel::Mic)].reject(&f, full);
                 }
             }) {
                 Ok(c) => capture = Some(c),
@@ -739,6 +817,10 @@ impl Job {
                 }
                 self.commands(Some(&mut a), true)?;
                 if now >= sync {
+                    if let Some(d) = &decoder {
+                        a.recognition(d.input.report(false));
+                    }
+                    a.meta["captureDrops"] = json!(*lost.lock().unwrap());
                     a.checkpoint("Recording").map_err(err)?;
                     sync = now + 2000
                 }
@@ -752,6 +834,7 @@ impl Job {
             Ok(())
         })();
         self.stop.request();
+        let duration = self.stop.limit_ms().unwrap_or_else(|| self.ms());
         self.update(|s| s["status"] = json!("Finalizing"));
         // The worker observes StopSignal independently. Drain until its sender
         // disconnects, before joining it, so the final burst can fit.
@@ -778,26 +861,35 @@ impl Job {
                 }
             }
         }
-        if lost.load(SeqCst) {
-            self.reason = Some("Capture queue overflow".into());
+        a.meta["captureDrops"] = json!(*lost.lock().unwrap());
+        if lost.lock().unwrap().iter().any(queue::Loss::lost) {
+            self.reason.get_or_insert("Capture queue overflow".into());
             a.meta["gaps"]
                 .as_array_mut()
                 .unwrap()
                 .push(json!({"endMs":self.ms(),"cause":"overflow"}))
         }
-        if let Some(Decoder { call, mic, done }) = decoder {
-            drop(call);
-            drop(mic);
-            if done.recv_timeout(Duration::from_secs(3)).is_err() {
-                self.reason = Some("Transcript incomplete".into())
-            }
+        let recognition = decoder.map(|d| d.finish(Duration::from_secs(3)));
+        if let Some(report) = &recognition {
+            a.recognition(report.clone());
         }
         if let Err(e) = self.commands(Some(&mut a), false) {
-            self.reason = Some(e)
+            self.reason.get_or_insert(e);
         }
-        let outcome = a.finish(self.reason.clone());
+        let outcome = a.finish_report(self.reason.clone());
+        let repair = outcome
+            .as_ref()
+            .is_ok_and(repair::eligible)
+            .then(|| repair::Destination::new(&dir, id));
+        let recognition = outcome
+            .as_ref()
+            .map(|meta| meta["recognition"].clone())
+            .unwrap_or_else(|_| json!(recognition));
         let (status, error) = match outcome {
-            Ok(status) => (status, self.reason.clone()),
+            Ok(meta) => (
+                meta["status"].as_str().unwrap().to_owned(),
+                meta["reason"].as_str().map(str::to_owned),
+            ),
             Err(e) => {
                 let useful = ["call.wav", "mic.wav"]
                     .iter()
@@ -808,14 +900,32 @@ impl Job {
                 )
             }
         };
-        self.update(|s| {
+        {
+            let mut s = self.state.lock().unwrap();
+            s["sequence"] = json!(s["sequence"].as_u64().unwrap() + 1);
+            s["elapsedMs"] = json!(duration);
+            if repair.is_some() {
+                s["repair"] = json!("Running");
+            }
             s["status"] = json!(status);
+            s["recognition"] = json!(recognition);
             s["error"] =
                 json!(error
                     .or_else(|| (status == "Partial")
                         .then(|| "Track gaps or length mismatch".to_string())));
             s["levels"] = json!([0, 0])
-        });
+        }
+        if let Some(destination) = repair {
+            #[cfg(early_live)]
+            drop(self.early.take());
+            let result = match destination {
+                Ok(dest) => repair::run(&self.opts, &dest, self.cursor),
+                Err(e) => e,
+            };
+            let mut s = self.state.lock().unwrap();
+            s["repair"] = json!(result);
+            s["sequence"] = json!(s["sequence"].as_u64().unwrap() + 1);
+        }
         Ok(())
     }
     fn pad(
@@ -891,12 +1001,14 @@ impl Job {
             .unwrap_or(0);
         levels[i] = levels[i].max(peak as f32 / 32768.);
         if let Some(d) = decoder {
-            if (if i == 0 { &d.call } else { &d.mic }).try_send(f).is_err() {
+            if !d.input.offer(f) {
+                if a.meta["recognition"]["cause"].is_null() {
+                    a.recognition(d.input.report(false));
+                }
                 #[cfg(early_live)]
-                if i == 0 {
+                if i == 0 && self.early.as_ref().is_some_and(|e| e.prefixes.load(SeqCst)) {
                     self.lose_prefix();
                 }
-                self.reason = Some("Transcription backlog or model failure".into())
             }
         }
         Ok(())
@@ -928,9 +1040,8 @@ impl Job {
         }
         while let Ok(cmd) = self.rx.try_recv() {
             match cmd {
-                Command::Speech(Err(e)) => {
+                Command::Speech(Err(_)) => {
                     self.update(|s| s["error"] = json!("Transcription failed. Recording continues."));
-                    self.reason = Some(e);
                 }
                 Command::Speech(Ok(turns)) => {
                     for t in turns {
@@ -938,6 +1049,11 @@ impl Job {
                             "turnId":t.turn_id,"revision":t.revision,"channel":t.channel,
                             "startMs":t.start_ms,"segmentMs":t.segment_ms,"endMs":t.end_ms,"text":t.text
                         });
+                        if live && t.channel=="Call" && !self.fresh(t.end_ms){
+                            if let Some(archive)=a.as_deref_mut(){archive.record_turn(&row);}
+                            self.stale_call(&row,false);
+                            continue;
+                        }
                         self.turn(a.as_deref_mut(), row, t.query, live)?;
                     }
                 }
@@ -1044,10 +1160,10 @@ impl Job {
                 Command::Prefix(t) if live && !self.stopped() => {
                     if !t["error"].is_null() {
                         self.lose_prefix();
-                    } else {
+                    } else if self.fresh(t["endMs"].as_u64().unwrap_or_default()) {
                         let query = should_query("Call", t["text"].as_str().unwrap());
                         self.route(|early,state| early.submit(t, query, true,state));
-                    }
+                    }else{self.stale_call(&t,true);}
                 }
                 Command::Shown(display, _data) => {
                     #[cfg(early_live)]
@@ -1127,6 +1243,9 @@ impl Job {
     }
     fn publish(&self, t: Value) {
         self.update(|s| {
+            if t["result"] != "Skipped" {
+                s.as_object_mut().unwrap().remove("liveId");
+            }
             let list = s["turns"].as_array_mut().unwrap();
             if let Some(item) = list.iter_mut().find(|x| x["turnId"] == t["turnId"]) {
                 *item = t
@@ -1177,7 +1296,7 @@ impl Job {
             return Ok(());
         }
         if t.get("result").is_none() && t["manual"] != true {
-            a.ok_or("Unexpected speech")?.turn(&json!({"turnId":t["turnId"],"revision":t["revision"],"channel":t["channel"],"startMs":t["startMs"],"endMs":t["endMs"],"text":t["text"]})).map_err(err)?
+            a.ok_or("Unexpected speech")?.record_turn(&json!({"turnId":t["turnId"],"revision":t["revision"],"channel":t["channel"],"startMs":t["startMs"],"endMs":t["endMs"],"text":t["text"]}));
         }
         #[cfg(debug_assertions)]
         if let Some(p) = &self.opts.probe {
@@ -1287,8 +1406,12 @@ impl Job {
             let translator = self.opts.translator.clone();
             thread::spawn(move || {
                 let current = || {
-                    !stop.requested()
-                        && state.lock().unwrap()["turns"]
+                    if stop.requested() {
+                        return false;
+                    }
+                    let snapshot = state.lock().unwrap();
+                    snapshot.get("liveId") != Some(&Value::Null)
+                        && snapshot["turns"]
                             .as_array()
                             .unwrap()
                             .iter()
@@ -1624,6 +1747,34 @@ mod tests {
     }
 
     #[test]
+    fn speech_lease_survives_typed_session_without_blocking_it() {
+        let mut hub = Hub::default();
+        let typed = Options {
+            mode: "typed".into(),
+            provider: "fixture".into(),
+            ..Default::default()
+        };
+        hub.start(typed.clone()).unwrap();
+        wait(&hub, "Typing");
+        hub.stop();
+        wait(&hub, "Idle");
+        let lease = hub.active.as_ref().unwrap().lifecycle.acquire().unwrap();
+        hub.start(typed).unwrap();
+        wait(&hub, "Typing");
+        hub.stop();
+        wait(&hub, "Idle");
+        let replay = Options {
+            mode: "replay".into(),
+            ..Default::default()
+        };
+        assert!(hub
+            .start(replay.clone())
+            .unwrap_err()
+            .contains("still stopping"));
+        drop(lease);
+        assert!(hub.start(replay).unwrap_err().contains("absolute"));
+    }
+    #[test]
     fn typed_is_memory_only() {
         let d = tempfile::tempdir().unwrap();
         let mut hub = Hub::default();
@@ -1839,7 +1990,7 @@ mod tests {
     #[ignore = "requires offline speech and the documented synthetic WAV"]
     fn continuous_overload_leaves_both_whisper_tracks_running() {
         use crate::call_feed::{CallFeed, Source};
-        struct Stream(SyncSender<Vec<i16>>);
+        struct Stream(mpsc::SyncSender<Vec<i16>>);
         impl Source for Stream {
             type Model = Speech;
             fn push(&mut self, _: &Speech, pcm: &[i16]) -> Result<(), ()> {
@@ -1860,19 +2011,31 @@ mod tests {
         let (send, stalled) = mpsc::sync_channel(1);
         let (tx, rx) = mpsc::channel();
         let feed = CallFeed::new(Stream(send), Arc::new(AtomicBool::new(true)));
-        let Decoder { call, mic, done } = decoder(model, tx, Some(feed));
+        let Decoder { input, done } = decoder(
+            Arc::<repair::Lifecycle>::default().acquire().unwrap(),
+            model,
+            tx,
+            Some(feed),
+        );
         // Feed the same synthetic speech to both tracks. Never drain the optional queue.
         thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(30);
             for (i, samples) in audio.chunks(640).enumerate() {
-                for (channel, input) in [(Channel::Call, &call), (Channel::Mic, &mic)] {
-                    input
-                        .send(Frame {
-                            channel,
-                            at_ms: i as u64 * 40,
-                            samples: samples.to_vec(),
-                            gap: false,
-                        })
-                        .unwrap();
+                for channel in [Channel::Call, Channel::Mic] {
+                    while !input.offer(Frame {
+                        channel,
+                        at_ms: i as u64 * 40,
+                        samples: samples.to_vec(),
+                        gap: false,
+                    }) {
+                        if Instant::now() >= deadline
+                            || input.summary()[usize::from(channel == Channel::Mic)]["disconnected"]
+                                != 0
+                        {
+                            return;
+                        }
+                        thread::sleep(Duration::from_millis(5));
+                    }
                 }
             }
         });
@@ -2137,6 +2300,67 @@ mod tests {
             early: Some(early),
         };
         (job, rank)
+    }
+
+    #[cfg(early_live)]
+    #[test]
+    fn stale_call_archives_without_ranking_or_reviving_pending_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = Archive::start(dir.path(), "test", "", "replay").unwrap();
+        let (mut job, rank) = early_job();
+        let state = job.state.clone();
+        let tx = job.tx.clone();
+        let prefix = |ms| {
+            Command::Prefix(
+                json!({"segmentMs":ms,"endMs":ms+1,"text":"Explain cache stores","revision":1}),
+            )
+        };
+        let stale = |ms| {
+            Command::Speech(Ok(vec![Turn {
+                channel: "Call".into(),
+                start_ms: ms,
+                segment_ms: ms,
+                end_ms: ms + 1,
+                text: "What is a cache?".into(),
+                turn_id: format!("voice-{ms}"),
+                revision: 1,
+                query: true,
+            }]))
+        };
+        tx.send(prefix(10)).unwrap();
+        job.commands(Some(&mut a), true).unwrap();
+        tx.send(Command::Ranked(rank(Some(0)))).unwrap();
+        job.commands(Some(&mut a), true).unwrap();
+        let pinned = state.lock().unwrap()["liveId"].clone();
+        assert!(pinned.is_string());
+        state.lock().unwrap()["turns"][0]["luna"] = json!({"status":"Pending"});
+        tx.send(prefix(10)).unwrap();
+        job.commands(Some(&mut a), true).unwrap();
+        let late = rank(Some(0));
+        job.cursor[0] = 4000 * 16;
+        tx.send(stale(100)).unwrap();
+        tx.send(Command::Ranked(late)).unwrap();
+        job.commands(Some(&mut a), true).unwrap();
+        {
+            let s = state.lock().unwrap();
+            assert!(s["liveId"].is_null());
+            assert_eq!(s["turns"].as_array().unwrap().len(), 1);
+            assert_eq!(s["turns"][0]["turnId"], pinned);
+            assert_eq!(s["turns"][0]["luna"]["status"], "Superseded");
+        }
+        tx.send(prefix(3900)).unwrap();
+        job.commands(Some(&mut a), true).unwrap();
+        tx.send(Command::Ranked(rank(Some(0)))).unwrap();
+        tx.send(stale(200)).unwrap();
+        job.commands(Some(&mut a), true).unwrap();
+        assert!(state.lock().unwrap()["liveId"].is_string());
+        assert_eq!(
+            std::fs::read_to_string(a.dir.join("transcript.jsonl"))
+                .unwrap()
+                .lines()
+                .count(),
+            2
+        );
     }
 
     #[cfg(early_live)]
@@ -2410,6 +2634,7 @@ mod tests {
             folder: Default::default(),
             imported: None,
             active: Some(Handle {
+                lifecycle: Default::default(),
                 access: Default::default(),
                 id: "delayed".into(),
                 snapshot: job.state.clone(),
@@ -2479,7 +2704,8 @@ mod tests {
             assert!(job.state.lock().unwrap()["error"].is_null());
             job.tx.send(Command::Speech(Err("final".into()))).unwrap();
             job.commands(None, false).unwrap();
-            assert_eq!(job.reason.as_deref(), Some("final"));
+            assert!(job.reason.is_none());
+            assert!(job.state.lock().unwrap()["error"].is_string());
         }
     }
 }

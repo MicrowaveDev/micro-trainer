@@ -84,6 +84,8 @@ type Turn = {
   endMs: number;
 };
 type Snapshot = {
+  recognition?: { status: string; cause?: string };
+  repair?: string;
   liveId?: string | null;
   earlyWarning?: string;
   timingNotice?: string;
@@ -718,7 +720,7 @@ function App() {
       .catch(report);
   }, []);
   useEffect(() => {
-    if (!active) return;
+    if (!active && s.repair !== "Running") return;
     let pending = false,
       dead = false;
     const timer = setInterval(async () => {
@@ -752,7 +754,7 @@ function App() {
       dead = true;
       clearInterval(timer);
     };
-  }, [active, s.sessionId, stopping]);
+  }, [active, s.sessionId, stopping, s.repair]);
   useEffect(() => {
     if (!settings && !tab && last) read(last.turnId + ":" + last.revision);
   }, [settings, tab, last?.turnId, last?.revision]);
@@ -1255,6 +1257,15 @@ function App() {
   );
   if (["Saved", "Partial"].includes(s.status)) {
     const partial = s.status === "Partial";
+    const repairing = !partial && s.repair === "Running";
+    const transcript = !partial && s.recognition?.status === "Partial";
+    const cause = {
+      modelError: "Speech recognition failed.",
+      disconnected: "Speech recognition stopped.",
+      shutdownTimeout: "Speech recognition timed out.",
+      queueFull: "Speech recognition fell behind.",
+      journalDamage: "Some text could not be saved.",
+    }[s.recognition?.cause ?? ""];
     return (
       <main className="saved">
         <section>
@@ -1270,6 +1281,25 @@ function App() {
           {(partial || s.error) && (
             <p role="alert">{s.error || "Some audio may be missing."}</p>
           )}
+          {transcript &&
+            (repairing ? (
+              <p role="status">
+                Transcript incomplete. Restoring on this device…
+              </p>
+            ) : s.repair === "Restored" ? (
+              <p role="status">
+                Transcript restored in transcript-restored.json
+              </p>
+            ) : (
+              <p role="alert">
+                Transcript incomplete.{" "}
+                {s.repair === "cancelled"
+                  ? "Restoration cancelled."
+                  : s.repair
+                    ? "Could not restore the transcript."
+                    : cause}
+              </p>
+            ))}
           {s.path && (
             <>
               <button
@@ -1291,17 +1321,23 @@ function App() {
           )}
           {error && <p role="alert">{error}</p>}
         </section>
-        <button
-          className="primary"
-          onClick={() => {
-            toggle(false);
-            show(0);
-            update(empty);
-            fail("");
-          }}
-        >
-          <Icon name="plus" /> New session
-        </button>
+        {repairing ? (
+          <button onClick={() => void control("cancelRepair")}>
+            Cancel restoration
+          </button>
+        ) : (
+          <button
+            className="primary"
+            onClick={() => {
+              toggle(false);
+              show(0);
+              update(empty);
+              fail("");
+            }}
+          >
+            <Icon name="plus" /> New session
+          </button>
+        )}
       </main>
     );
   }

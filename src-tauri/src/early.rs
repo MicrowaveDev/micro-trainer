@@ -342,6 +342,28 @@ impl Live {
                 || self.closed.is_some_and(|s| segment <= s))
     }
 
+    pub fn skip_stale(
+        &mut self,
+        row: &Value,
+        segment: u64,
+        prefix: bool,
+        state: &mut Value,
+    ) -> bool {
+        if !self.accepts_final(row) || (prefix && self.latest_call == Some(segment)) {
+            return false;
+        }
+        self.latest_call = Some(segment);
+        if !prefix {
+            self.closed = Some(segment);
+        }
+        self.serial += 1;
+        self.pending = None;
+        self.waiting = None;
+        self.clear(state);
+        state["earlyWarning"] = Value::Null;
+        true
+    }
+
     pub fn submit(
         &mut self,
         row: Value,
