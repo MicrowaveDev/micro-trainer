@@ -1,5 +1,7 @@
 # Micro Trainer development plan
 
+[Source typing and original cards · #116](typed-return.md#results--116) tests evidence-only sources and local substitution on fresh questions. No runtime change.
+
 [Paired Luna instructions · #114](luna-prompt-pair.md#results--114) compares desktop and revised wording with fixed retrieval and masked assessment. No runtime change.
 
 [Interview retrieval A–D · #100](knowledge-ad.md#results--100) documents offline source coverage, ranking misses and the limits of reserving interview slots. No runtime change.
