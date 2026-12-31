@@ -362,4 +362,4 @@ Completed I1–I4. [Verification and limits](interview-folder.md#results) descri
 
 ## Card selection settings · #70
 
-[Setup and verification](luna-settings.md). Implementation in progress.
+[Setup and verification](luna-settings.md). Implemented in f3eca8e and 53a97c7. Native Keychain prompts remain unverified.
