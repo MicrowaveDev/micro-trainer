@@ -135,7 +135,8 @@ type Init = {
   probe?: string;
   measureView?: boolean;
   provider?: string;
-  root: string;
+  root: string | null;
+  legacyRoot?: string | null;
   cards: Card[];
   speech: boolean;
 };
@@ -686,7 +687,7 @@ function App() {
           });
           set((c) => ({
             ...c,
-            root: v.root,
+            root: v.root ?? "",
             mode: "replay",
             provider: v.provider!,
             model: "synthetic",
@@ -694,7 +695,11 @@ function App() {
           update({ ...empty, status: "Preparing", sessionId: v.probe });
           return;
         }
-        const root = preference("interviews", "") || v.root || "";
+        // Old builds persisted the default as if it were a custom choice.
+        const saved = preference("recordingRoot", "");
+        const previous = saved || preference("interviews", "");
+        const migrate = !saved && !!v.root && previous === v.legacyRoot;
+        const root = (migrate ? v.root : previous) || v.root || "";
         set((c) => ({
           ...c,
           root,
@@ -707,7 +712,8 @@ function App() {
           setCatalog(restored.catalog ?? undefined);
         }
         if (v.speech) void speech.restore();
-        return recovery(root);
+        // Keep recovering the last recording location until a new Start succeeds.
+        return recovery(previous || root);
       })
       .catch(report);
   }, []);
@@ -1110,7 +1116,7 @@ function App() {
           key: useKey ? apiKey : "",
         },
       });
-      if (!textOnly) save("interviews", cfg.root);
+      if (!textOnly) save("recordingRoot", cfg.root);
       setSessionGpt(useKey && !direct);
       enableGpt(false);
       changeKey("");

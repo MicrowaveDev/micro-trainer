@@ -36,7 +36,8 @@ try {
           if (cmd === "init")
             return {
               cards,
-              root: "/temporary/Micro Trainer/Interviews",
+              root: "/temporary/MicroTrainer-recordings",
+              legacyRoot: "/temporary/Documents/Micro Trainer/Interviews",
               speech: true,
               earlyAvailable: location.hash !== "#unsupported",
               demo: location.hash === "#demo",
@@ -203,9 +204,30 @@ try {
     await page.screenshot({ path: ".local/" + name + ".png" });
   };
   await page.waitForFunction(
-    () => window.recoveryRoot === "/temporary/Micro Trainer/Interviews",
+    () => window.recoveryRoot === "/temporary/MicroTrainer-recordings",
   );
   await page.evaluate(() => document.fonts.ready);
+  const legacy = "/temporary/Documents/Micro Trainer/Interviews";
+  for (const [key, path, expected] of [
+    ["interviews", legacy, "MicroTrainer-recordings"],
+    ["interviews", "/temporary/Custom", "Custom"],
+    ["recordingRoot", legacy, "Interviews"],
+  ]) {
+    await page.evaluate(
+      ([key, path]) => localStorage.setItem(key, path),
+      [key, path],
+    );
+    await page.reload();
+    await page.waitForFunction((path) => window.recoveryRoot === path, path);
+    await button("Settings").click();
+    await page.getByTestId("section-audio").click();
+    await page.getByText(expected, { exact: true }).first().waitFor();
+    await page.evaluate((key) => localStorage.removeItem(key), key);
+  }
+  await page.reload();
+  await page.waitForFunction(
+    () => window.recoveryRoot === "/temporary/MicroTrainer-recordings",
+  );
   const checkContrast = async () => {
     const ratios = await page.evaluate(() => {
       const style = getComputedStyle(document.documentElement);
@@ -667,7 +689,7 @@ try {
   await page.evaluate(() => (location.hash = "demo"));
   await page.reload();
   await page.waitForFunction(
-    () => window.recoveryRoot === "/temporary/Micro Trainer/Interviews",
+    () => window.recoveryRoot === "/temporary/MicroTrainer-recordings",
   );
   assert.equal(await toggle.textContent(), "Start demo");
   assert(await toggle.isEnabled());
@@ -704,7 +726,7 @@ try {
     font: "18",
     topic: "",
     language: "ru",
-    interviews: "/temporary/Micro Trainer/Interviews",
+    recordingRoot: "/temporary/MicroTrainer-recordings",
   });
   await toggle.click();
   await page.getByText("Question 1", { exact: true }).waitFor();
@@ -1160,7 +1182,7 @@ try {
   await page.evaluate(() => (location.hash = ""));
   await page.reload();
   await page.waitForFunction(
-    () => window.recoveryRoot === "/temporary/Micro Trainer/Interviews",
+    () => window.recoveryRoot === "/temporary/MicroTrainer-recordings",
   );
   await prepareCall();
   const archive = "/temporary/Custom archive";
@@ -1180,8 +1202,8 @@ try {
     .getByText(/Mock start rejected/)
     .waitFor();
   assert.equal(
-    await page.evaluate(() => localStorage.interviews),
-    "/temporary/Micro Trainer/Interviews",
+    await page.evaluate(() => localStorage.recordingRoot),
+    "/temporary/MicroTrainer-recordings",
   );
   await page.evaluate(() => (window.rejectStart = false));
   await toggle.click();
@@ -1192,7 +1214,7 @@ try {
     font: "18",
     topic: "",
     language: "ru",
-    interviews: archive,
+    recordingRoot: archive,
   });
   await page.reload();
   await page.waitForFunction((path) => window.recoveryRoot === path, archive);
@@ -1314,7 +1336,7 @@ try {
         !window.options.root &&
         !window.options.model &&
         !window.options.gpt &&
-        !localStorage.interviews,
+        !localStorage.recordingRoot,
     ),
   );
   await toggle.click();

@@ -68,10 +68,10 @@ Enable Start again after the previous session finishes and releases resources. C
 
 ## Saving interviews
 
-**Save each interview from Start by default** in the current user's system Documents location, including localized and redirected folders. If unavailable, offer another location before capture. Warn about possible iCloud or OneDrive sync. Create the directory exclusively with access for the current user, using local time and a unique suffix. Never overwrite an existing folder. Keep the company tag in metadata to avoid exposing the company name in the path.
+**Save each interview from Start by default** in `MicroTrainer-recordings` under the current user’s home directory. If unavailable, offer another location before capture. Warn about possible iCloud or OneDrive sync. Create the directory exclusively with access for the current user, using local time and a unique suffix. Never overwrite an existing folder. Keep the company tag in metadata to avoid exposing the company name in the path.
 
 ```text
-Documents/Micro Trainer/Interviews/2026-04-15_14-30-02_a18f/
+~/MicroTrainer-recordings/2026-04-15_14-30-02_a18f/
   call.wav
   mic.wav
   transcript.jsonl
@@ -166,7 +166,7 @@ Measure median and p95 from the last sound to the first suitable answer rendered
 
 ## Decision log
 
-- User requirements include an open-source cross-platform client, autosave in Documents by default and just the path after a successful Stop.
+- User requirements include an open-source cross-platform client, autosave to the home recording folder by default and just the path after a successful Stop.
 - The initial review adopted Stage 0, Connected as the primary path, WAV for the first run, separate queues, a single Rust state, recovery and quality measurements. Validate WAV speech quality and storage cost before implementing the archive.
 - Memora e34f9db exposed the library through viewer. Stage 0 still needed to check the Rust client, tag ranking and fully local search. Experiment f0fbc84 used a different corpus and could not establish interview performance.
 - Pika triggers on the user's pause. Live uses the interviewer's pause. Check code, model and dependency licenses before publishing. The proposed standalone client license is MIT.
@@ -380,3 +380,7 @@ Implemented in bb65b85 from 8becac5. Build, formatting and full mocked IPC tests
 Offline vault and transport tests counted one read across five typed sessions and 100 dispatches after credential resolution. Denial blocked assisted Start and Local dispatched nothing. Tests also cover concurrent checks, stale reads, conflicting writes, failed persistence and a fresh process state. Locked offline desktop Rust tests passed with default features (38), whisper-cpu (73) and whisper (73). Real macOS permissions, signing changes, native WebView behavior and paid requests remain unverified.
 
 The frontend build and Chromium mock IPC suites passed in both themes at 360 × 460 and 440 × 540. Checks covered Local and assisted startup, unreadable preferences, Local Start during a pending check without E5, delayed Retry, replacement, removal and repeated Live sessions through Stop. A visual self-check confirmed that the unavailable message and Retry, Replace key and Remove key fit together at both sizes. Both Whisper variants passed offline cargo check.
+
+## Recording folder · #74
+
+The desktop app defaults to `~/MicroTrainer-recordings`. Keep the old recording location for recovery until the next accepted recording Start. The UI tests cover new installs, the old Documents default, a custom folder and deliberately choosing the old location again. Frontend build, Chromium mock IPC suites, desktop Rust tests (default, whisper-cpu and whisper) and the macOS debug build passed. No live capture was performed.

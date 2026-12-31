@@ -62,11 +62,16 @@ fn init(app: tauri::AppHandle, store: State<Store>) -> Value {
         );
     let root = app
         .path()
+        .home_dir()
+        .ok()
+        .map(|p| p.join("MicroTrainer-recordings"));
+    let legacy_root = app
+        .path()
         .document_dir()
         .ok()
         .map(|p| p.join("Micro Trainer/Interviews"));
     json!({
-        "root":root,
+        "root":root,"legacyRoot":legacy_root,
         "folder":folder,"folderSupported":cfg!(unix),
         "cards":*fixture().cards,
         "speech":cfg!(feature="whisper-cpu"),
