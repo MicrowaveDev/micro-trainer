@@ -176,3 +176,11 @@ Suggestions can be wrong or missing. When the recognizer receives the next stret
 Keep failures visible independently of folder availability. A partial archive may have gaps. Elapsed time is session time, not measured audio length. Avoid inferring transcript completeness or a total question count from the live display.
 
 The mocked Chromium suite covered keyboard disclosure, folder opening, return to setup, partial results, stale cards and selection. A separate local check exercised a long path and a failed open at 360 × 460 and 440 × 540 in both themes. The installed macOS build restored the remembered interview and showed the compact header on both tabs. No live recording was made for this review.
+
+### Transcript status after Stop · #76
+
+Read the recording heading first. **Recording incomplete** takes precedence over any text result. **Recording saved** confirms audio even if a separate **Transcript incomplete** warning explains a recognition problem. With transcription off or older snapshots there may be no separate text status.
+
+During automatic restoration, **Open recording folder** and **Folder path** stay available. The session time stays fixed. Leave the app open to finish or choose **Cancel restoration**. Closing also requests cancellation. **New session** returns after completion, cancellation or failure. It returns to setup without starting a recording. If a native speech operation is still finishing, typing and demo remain available. Retry recording later or restart the app if it stays blocked.
+
+**Transcript restored** names `transcript-restored.json`. Read the ordered turns there. The live journal and Markdown stay as recorded. Restoration uses only the selected local speech files. It never requests answers. See [eligibility and limits](transcription-queues.md#offline-output).

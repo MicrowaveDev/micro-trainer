@@ -129,6 +129,30 @@ impl Archive {
     pub fn turn(&mut self, v: &Value) -> io::Result<()> {
         writeln!(self.log, "{v}")
     }
+    // A failed journal cannot safely accept another line after a short write.
+    // Keep capturing audio and retain the first fault through later checkpoints.
+    pub fn record_turn(&mut self, v: &Value) {
+        if self.meta["recognition"]["journalWriteError"] != true && self.turn(v).is_err() {
+            self.journal_error();
+        }
+    }
+    fn journal_error(&mut self) {
+        let r = &mut self.meta["recognition"];
+        r["status"] = json!("Partial");
+        r["journalWriteError"] = json!(true);
+        if r["cause"].is_null() {
+            r["cause"] = json!("journalDamage");
+        }
+    }
+    pub fn recognition(&mut self, mut report: Value) {
+        let previous = &self.meta["recognition"];
+        if previous["journalWriteError"] == true {
+            report["status"] = json!("Partial");
+            report["journalWriteError"] = json!(true);
+            report["cause"] = previous["cause"].clone();
+        }
+        self.meta["recognition"] = report;
+    }
     pub fn shown(&mut self, key: &str, text: &str) {
         let item = json!({"id":key,"sha256":format!("{:x}",Sha256::digest(text.as_bytes()))});
         let list = self.meta["cards"].as_array_mut().unwrap();
@@ -140,7 +164,9 @@ impl Archive {
         for f in &self.tracks {
             f.sync_data()?
         }
-        self.log.sync_data()?;
+        if self.log.sync_data().is_err() {
+            self.journal_error();
+        }
         self.meta["samples"] = json!(self.positions);
         self.meta["status"] = json!(status);
         atomic(
@@ -148,9 +174,14 @@ impl Archive {
             &serde_json::to_vec_pretty(&self.meta)?,
         )
     }
-    pub fn finish(mut self, reason: Option<String>) -> io::Result<String> {
+    pub fn finish(self, reason: Option<String>) -> io::Result<String> {
+        self.finish_report(reason)
+            .map(|meta| meta["status"].as_str().unwrap().to_owned())
+    }
+    pub fn finish_report(mut self, reason: Option<String>) -> io::Result<Value> {
         self.checkpoint("Finalizing")?;
-        finalize(&self.dir, &mut self.meta, reason)
+        finalize(&self.dir, &mut self.meta, reason)?;
+        Ok(self.meta)
     }
 }
 fn regular(p: &Path) -> io::Result<()> {
@@ -225,6 +256,15 @@ fn finalize(dir: &Path, meta: &mut Value, mut reason: Option<String>) -> io::Res
             t["text"].as_str().unwrap_or_default()
         );
     }
+    if !damage.is_empty() && meta["recognition"].is_object() {
+        let r = &mut meta["recognition"];
+        r["status"] = json!("Partial");
+        if r["cause"].is_null() {
+            r["cause"] = json!("journalDamage");
+        }
+        r["journalDamage"] = json!({"linesOrFiles":damage.len(),"first":damage[0]});
+        damage.clear();
+    }
     let mut counts = [0u64; 2];
     for (ch, count) in counts.iter_mut().enumerate() {
         let expected = meta["parts"][ch].as_array().map_or(1, |v| v.len().max(1));
@@ -252,19 +292,63 @@ fn finalize(dir: &Path, meta: &mut Value, mut reason: Option<String>) -> io::Res
     if counts == [0, 0] {
         return Err(io::Error::other("No audio captured"));
     }
+    if reason.is_none() && meta["samples"] != json!(counts) {
+        reason = Some("Audio sample count mismatch".into());
+    }
     if counts.contains(&0)
         || counts[0].abs_diff(counts[1]) > 1600
         || meta["gaps"].as_array().is_some_and(|g| !g.is_empty())
     {
         reason.get_or_insert("Missing audio or track length mismatch".into());
     }
-    atomic(&dir.join("interview.md"), md.as_bytes())?;
+    if let Err(e) = atomic(&dir.join("interview.md"), md.as_bytes()) {
+        if !meta["recognition"].is_object() {
+            return Err(e);
+        }
+        let r = &mut meta["recognition"];
+        r["status"] = json!("Partial");
+        r["markdownError"] = json!(true);
+        if r["cause"].is_null() {
+            r["cause"] = json!("journalDamage");
+        }
+    }
     let status = if reason.is_some() { "Partial" } else { "Saved" };
     meta["samples"] = json!(counts);
     meta["status"] = json!(status);
     meta["reason"] = json!(reason);
+    if meta["recognition"]["status"] == "Running" {
+        meta["recognition"]["status"] = json!("Partial");
+        meta["recognition"]["cause"] = json!("interrupted");
+    }
     atomic(&dir.join(META), &serde_json::to_vec_pretty(meta)?)?;
     Ok(status.into())
+}
+/// Open only a finished, single-part pair. Never seal or edit inputs on replay.
+pub fn replay_tracks(dir: &Path, counts: [u64; 2]) -> io::Result<[File; 2]> {
+    let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+    if !dir.symlink_metadata()?.is_dir() {
+        return Err(invalid());
+    }
+    let track = |i: usize| -> io::Result<File> {
+        let path = part(dir, i, 0);
+        regular(&path)?;
+        let mut f = File::open(path)?;
+        let n = counts[i];
+        if n == 0
+            || n > PART / 2
+            || f.metadata()?.len() != 44 + 2 * n
+            || part(dir, i, 1).try_exists()?
+        {
+            return Err(invalid());
+        }
+        let mut b = [0; 44];
+        f.read_exact(&mut b)?;
+        if b != header((2 * n) as u32) {
+            return Err(invalid());
+        }
+        Ok(f)
+    };
+    Ok([track(0)?, track(1)?])
 }
 pub fn recover(root: &Path) -> io::Result<Vec<(PathBuf, String)>> {
     let mut result = vec![];
@@ -351,6 +435,39 @@ mod tests {
             "# Interview\n\n**Interviewer** version-2\n\n"
         );
         assert!(recover(d.path()).unwrap().is_empty())
+    }
+    #[test]
+    fn failed_journal_does_not_stop_pcm_or_become_complete() {
+        let d = tempfile::tempdir().unwrap();
+        let mut a = Archive::start(d.path(), "test", "", "replay").unwrap();
+        a.log = File::open(a.dir.join(LOG)).unwrap();
+        a.record_turn(&json!({"turnId":"lost"}));
+        a.checkpoint("Recording").unwrap();
+        a.recognition(json!({"status":"Complete","cause":null}));
+        for i in 0..2 {
+            a.audio(i, &[1; 320]).unwrap();
+        }
+        let meta = a.finish_report(None).unwrap();
+        assert_eq!(meta["status"], "Saved");
+        assert_eq!(meta["samples"], json!([320, 320]));
+        assert_eq!(meta["recognition"]["status"], "Partial");
+        assert_eq!(meta["recognition"]["cause"], "journalDamage");
+    }
+    #[test]
+    fn integrity_is_independent_of_live_recognition() {
+        let d = tempfile::tempdir().unwrap();
+        for damage in [false, true] {
+            let mut a = write(d.path());
+            a.meta["recognition"] = json!({"status":"Partial","cause":"queueFull"});
+            a.log.write_all(b"truncated").unwrap();
+            if damage {
+                a.tracks[0].set_len(44 + 31000).unwrap();
+            }
+            let meta = a.finish_report(None).unwrap();
+            assert_eq!(meta["status"], if damage { "Partial" } else { "Saved" });
+            assert_eq!(meta["recognition"]["cause"], "queueFull");
+            assert_eq!(meta["recognition"]["journalDamage"]["linesOrFiles"], 1);
+        }
     }
     #[test]
     fn locks_and_failures() {

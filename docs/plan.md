@@ -88,6 +88,8 @@ Documents/Micro Trainer/Interviews/2026-04-15_14-30-02_a18f/
 
 ## Audio and questions
 
+[#76 · Transcription under load](transcription-queues.md) implements separate recording and text outcomes, per-track sample limits, bounded Call priority and automatic local restoration after eligible queue loss. [Synthetic results](transcription-queues.md#measurements) include service during capture, Stop and overload. Physical input, native window close, OS folder opening and performance on slower devices still need verification.
+
 Use Rust and Tauri 2 with React and TypeScript. Audio stays in Rust. The UI receives levels, text and session events. Provide a common capture interface for Core Audio Process Taps on macOS 14.2+, WASAPI Loopback on Windows and PipeWire monitor on Linux. Use CPAL for the microphone. Offer per-application capture only on verified configurations. Clearly identify system-wide audio when isolation is unavailable.
 
 1. Lock in the chosen devices. A disconnect must never broaden capture to the entire system. Keep the other track running, mark gaps on a shared monotonic timeline and compensate for drift. Separate recording and transcription threads. Keep disk, model and network operations off the audio callback. Timestamp samples before resampling.

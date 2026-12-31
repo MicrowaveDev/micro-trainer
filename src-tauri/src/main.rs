@@ -310,6 +310,10 @@ fn control(
                 attempt,
             )
         }
+        "cancelRepair" if h.snapshot.lock().unwrap()["repair"] == "Running" => {
+            hub.cancel_repair();
+            return Ok(());
+        }
         "open" => {
             let s = h.snapshot.lock().unwrap();
             if !matches!(s["status"].as_str(), Some("Saved" | "Partial")) {
@@ -385,6 +389,7 @@ fn main() {
                 let hub = store.lock().unwrap();
                 if hub.busy() {
                     api.prevent_close();
+                    hub.cancel_repair();
                     hub.stop();
                     let done = hub.active.as_ref().unwrap().done.clone();
                     let window = w.clone();
