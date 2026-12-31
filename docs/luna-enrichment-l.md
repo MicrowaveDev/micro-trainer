@@ -1,5 +1,7 @@
 # L · Multivision H2 with enriched context
 
+**Decision.** L met the exploratory targets but missed the no-loss requirement on Q24. Keep production unchanged.
+
 Base 34da60a. [K](https://github.com/MicrowaveDev/micro-trainer/pull/140) found ambiguous project links and unsupported action claims. Compare saved [H2](https://github.com/MicrowaveDev/micro-trainer/pull/134) with the same H2 instructions on enriched retrieval and prompt inputs. Diagnostic on known questions. No application changes, new service, permanent schema or automatic extraction.
 
 ## Protocol
@@ -29,6 +31,44 @@ None of K's three missing project associations could be verified from the indivi
 
 The original E5 run reproduced all 30 ordered lists. Enrichment changed membership for 25 questions and only the order for four. Overall 260/300 source memberships persisted. Three required facts rose, three fell and 39 retained their best rank. All ten control targets remained present. These counts use frozen eligible IDs and cannot establish a missing relationship. The baseline already saturated top-ten coverage.
 
-Q05 was byte-identical and can reuse its archived response. The other 29 requests differ. Total serialized size across all 30 grew from 289,711 to 304,324 bytes. This is a byte comparison, not a token bill. Five Rust fixtures passed and desktop replay verified the 90 archived H responses including the 30 H2 controls.
+Q05 was byte-identical and reused its archived response. The other 29 requests differ. Total serialized size across all 30 grew from 289,711 to 304,324 bytes. This is a byte comparison, not a token bill. Five Rust fixtures passed and desktop replay verified the 90 archived H responses including the 30 H2 controls.
 
-The independent check reproduced coverage and confirmed that the first result stayed identical on every question. There is no retrieval improvement on these cutoffs. The effect on answer quality requires a separate authorized comparison. No Luna requests were sent during the offline phase.
+The independent check reproduced coverage and confirmed that the first result stayed identical on every question. There is no retrieval improvement on these cutoffs. No Luna requests were sent during the offline phase.
+
+## Answer comparison · #141
+
+The coordinator dispatched exactly 29 authorized requests without retries. The saved Q05 response completed the 30 pairs. The model identifier was gpt-6-luna throughout. The H2 instructions and settings stayed fixed. Each answer was assessed against its own ordered sources with the prefixes removed. The same Astra Medium session that wrote the prefixes graded the shuffled pairs without seeing the mapping. It may have recognized some material. Grades were frozen before decoding. The archived H2 answers were regraded alongside L.
+
+| Metric | H2 original | L enriched |
+| --- | ---: | ---: |
+| Ready on frozen positives | 18/24 | 21/24 |
+| Ready controls / reports / composites | 9/10 · 4/6 · 5/8 | 9/10 · 6/6 · 6/8 |
+| Credited facts | 40/45 | 40/45 |
+| Answers with unsupported additions | 4/30 | 0/30 |
+| Actor errors within those answers | 2 | 0 |
+| Explicit declines on negatives | 6/6 | 6/6 |
+| Declines on frozen positives | 2 | 2 |
+| Cards / drafts / declines | 9 / 13 / 8 | 9 / 13 / 8 |
+| Wrong, ineligible or invalid results | 0 | 0 |
+| Median / nearest-rank p95 ms | 852.5 / 2507 | 941 / 1621 |
+| Estimated cost of all 30 responses, USD | 0.008561 | 0.00888275 |
+
+### Changes by question
+
+- Four gains, one loss and 19 ties on 24 positive questions. Q11 narrowed its claim to the review scope. Q15 supplied a supported draft after a previous decline. Q21 stopped attributing features to the wrong interface. Q23 preserved capability instead of asserting personal practice. Both cited sources on Q23 had unchanged text and positions. Other candidates changed.
+- Q24 became a decline despite both target sources remaining available. It counts as a regression under the frozen criteria. The link to the named project was previously disputed. On Q20 the unsupported addition disappeared, but the revised answer missed a required simulation detail. Q07 remained a decline on an ambiguous question.
+- The fact total was flat. Q15 and Q23 gained three credits combined, while Q20 and Q24 lost three. Fewer unsupported additions helped more answers meet the readiness rule. The original H study had graded H2 at 19/24. This paired review agrees with K on H2 readiness but withheld a fact on Q23 because the action was overstated.
+
+| Sensitivity on positive questions | H2 | L |
+| --- | ---: | ---: |
+| Exclude K reference flags | 16/20 | 20/20 |
+| Exclude historical H2 disputes | 17/22 | 20/22 |
+| Exclude both sets | 16/19 | 19/19 |
+
+These subsets do not override the primary decision. Neither improved ranking nor the prefixes alone can explain the observed changes. Collection times differed and each changed request ran once. No new project relationships were established. A useful next test would hold candidate IDs and order fixed on unseen questions, varying only the verified text presented to Luna.
+
+### Verification and costs
+
+Verified 59 unique response IDs, one reused body, 29 new request and response checksums, and 29 strict V1 outcomes through the Rust reader. Stage D checked per-answer citation positions against original source IDs. Cross-arm changes used question IDs because rankings differed. Repeated scoring and a separate readiness count agreed. All 17 identical normalized decisions received consistent grades.
+
+Estimated new spend was USD 0.008647075 of the authorized USD 0.03 using [Luna rates](https://developers.openai.com/api/docs/models/gpt-6-luna). The table includes the historic Q05 cost and latency. The 29 fresh requests alone had median 953 ms and p95 1,621 ms. These are request timings, not application latency. Authorization closed. No audio, app changes or private examples were published.

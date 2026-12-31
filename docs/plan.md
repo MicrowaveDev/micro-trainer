@@ -12,7 +12,7 @@
 
 [Luna workflow and archive inventory](luna-fixture-ab.md) records stages A and B. Use the [testing guide](luna-testing.md) for future changes.
 
-[Context enrichment L · #141](luna-enrichment-l.md) reproduced H2 retrieval and compared verified prefixes. Answer evaluation pending.
+[Context enrichment L · #141](luna-enrichment-l.md) reproduced H2 retrieval and compared verified prefixes. L reached 21/24 versus 18/24 with one regression. No rollout.
 
 [Luna fixture review · #120](luna-fixture-review.md) covers synthetic effect tests, exact replay and the boundary between offline checks and live evaluation.
 
