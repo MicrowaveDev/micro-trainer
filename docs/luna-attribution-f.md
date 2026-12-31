@@ -1,0 +1,15 @@
+# F · Actor attribution in Multivision answers
+
+Base 53bf341. Can one wording change reduce unsupported ownership while preserving useful drafts and exact cards? No app changes. Only aggregate findings go in Git.
+
+## Frozen protocol
+
+- A/B. Independent writer creates 30 fresh synthetic English questions on the frozen 120-source pool from [Typed B](typed-return.md). Ten exact interview controls, six report questions, eight composites, six unsupported. Pin acceptable actors, fact sources and missing relationships before E5 ranking. Check wording overlap. Reuse original full-text E5 top ten, ordered identically per pair. Test wrong card, contradictory decline and invented ownership controls offline.
+- F1 reproduces the flat Typed B policy. F2 replaces only “give 1-4 concise first-person sentences” with “give 1-4 concise sentences”. Add to that instruction “Use first person only for actions explicitly attributed to the candidate. Describe other actors and project outcomes with their original attribution.” Verify all other fields identical.
+- E. Coordinator alone dispatches serially with stage E recording, one call per arm per question, alternating first arm. Approved ceiling 60 calls and USD 0.10 total including first three pairs. Only question and up to ten approved fragments, no tools, audio or full documents. No retries or redirects. Reserve before dispatch, reconcile usage and stop on ambiguity, capture failure or insufficient budget. First use a direct control, report draft and negative. Stop on collapse to a single outcome or refusal of both supported probes in either arm.
+- C/D. Verify captured bytes, replay through the Rust reader with accurate provenance, check typed restrictions separately. Mask and shuffle arm labels per case for independent assessment. Grade claims, fact credit, original actor, completeness and additions before unmasking. Use stage D comparison on identical cases and evidence. Count technical failures and missing pairs separately.
+- Report sufficient-context readiness gains, losses and ties, exact interview controls, wrong cards, false and justified declines, unsupported actors and other unsupported claims, invalid responses, timing and costs. Advance only for net readiness gain without losses, all ten exact controls, all necessary declines and no wrong cards, unsafe claims or invalid results. No rollout on a single study.
+
+## Scope review · #129
+
+Append the two sentences at the end of the draft block. Recompute E5 once per question. Confirm both positive probes have full support before dispatch. Reserve up to USD 0.0037 per serial call including cache writes and 1,024 output tokens. Use low reasoning, no tools and store false. Only the coordinator controls dispatch. Reuse bounded Rust reading for an explicit authorized manifest, without synthetic labels. Compare fixed and newly introduced ownership errors on questions involving other actors. A zero-error F1 cannot demonstrate reduction. Require all 30 pairs for a preference.
