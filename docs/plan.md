@@ -1,5 +1,7 @@
 # Micro Trainer development plan
 
+[Stage D · #125](luna-quality-d.md) compares answer quality across six groups using frozen references and saved assessments.
+
 [Stage C · #123](luna-replay-c.md) checks the desktop response reader against 180 archived responses. No runtime change.
 
 [Luna workflow and archive inventory](luna-fixture-ab.md) records stages A and B. Use the [testing guide](luna-testing.md) for future changes.

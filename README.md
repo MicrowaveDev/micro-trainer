@@ -85,6 +85,8 @@ Select a numbered reference to check the original question and main answer for t
 
 Generated text and citation details stay in the in-memory session snapshot. They are never added to All Q&A, preferences, the recording archive or displayed-card hashes. Reading a prepared card retains the existing archive behavior. Call transcripts and audio follow the normal recording policy. OpenAI may retain the submitted data.
 
+The [offline quality comparison](docs/luna-quality-d.md) pairs historical outcomes with frozen evidence and saved assessments. See the [testing guide](docs/luna-testing.md) for synthetic checks.
+
 The [historical reader study](docs/luna-replay-c.md) covers six variants of saved Luna responses. Private replay is opt-in and separate from the typed batch.
 
 For Luna changes, start with the [offline fixtures and contributor guide](docs/luna-testing.md). The fixtures check which answer and sources the handler returns without calling a provider.
