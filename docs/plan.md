@@ -4,7 +4,21 @@
 
 [Luna fixture review · #120](luna-fixture-review.md) covers synthetic effect tests, exact replay and the boundary between offline checks and live evaluation.
 
+[Simplified typed Luna results · #118](simple-luna.md#results--118) records the nested format failure and parser checks. No runtime change.
+
+[Source typing and original cards · #116](typed-return.md#results--116) tests evidence-only sources and local substitution on fresh questions. No runtime change.
+
 [Paired Luna instructions · #114](luna-prompt-pair.md#results--114) compares desktop and revised wording with fixed retrieval and masked assessment. No runtime change.
+
+[Luna evidence use · #112](luna-use.md) separates retrieval availability, grounded answers and abstentions on the frozen questions.
+
+[Automatic L2 holdout · #110](auto-l2.md#results--110) records split accuracy and evidence lost after reranking. Retain the original retrieval baseline.
+
+[Wide retrieval at ten · #108](wide-rank.md#results--108) records paired reranking gains, early-position losses and remaining coverage gaps. No runtime change.
+
+[Offline trials I–K · #106](offline-ik.md#results--106) compares original-card display, split queries and dual report representations. No rollout.
+
+[Joint and split Luna strategies · #104](luna-eh.md#results--104) compares one call, parallel selection and drafting, and sequential or optional replay. No production change.
 
 [Interview retrieval A–D · #100](knowledge-ad.md#results--100) documents offline source coverage, ranking misses and the limits of reserving interview slots. No runtime change.
 
