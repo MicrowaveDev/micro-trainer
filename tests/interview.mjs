@@ -1,3 +1,4 @@
+import { checkKnowledgeFolder } from "./knowledge.mjs";
 import { checkLuna } from "./luna.mjs";
 import { chromium } from "playwright";
 import { preview } from "vite";
@@ -119,6 +120,9 @@ try {
             invoke: async (cmd, args) => {
               switch (cmd) {
                 case "init":
+                  window.granted = JSON.parse(
+                    sessionStorage.approval ?? "null",
+                  );
                   if (sessionStorage.holdRestore)
                     await new Promise(
                       (resolve) => (window.releaseRestore = resolve),
@@ -146,6 +150,18 @@ try {
                       runtime: sessionStorage.source === "none",
                     },
                     folder: folder.saved ? read() : null,
+                    knowledge: sessionStorage.pack
+                      ? {
+                          ...JSON.parse(sessionStorage.pack),
+                          permission: sessionStorage.approval
+                            ? {
+                                ...JSON.parse(sessionStorage.approval),
+                                revision: folder.revision,
+                                token: "fresh-token",
+                              }
+                            : undefined,
+                        }
+                      : null,
                   };
                 case "recover":
                   if (args.root !== "/mock/archive")
@@ -213,6 +229,28 @@ try {
                 }
                 case "knowledge": {
                   const r = args.request;
+                  if (r.action === "chooseFolder") {
+                    if (Object.keys(r).length !== 1)
+                      throw "Unexpected picker input";
+                    if (window.packResult === "cancel") return null;
+                    if (window.packResult === "bad") throw "Invalid folder";
+                    delete sessionStorage.approval;
+                    const pack = {
+                      folder: true,
+                      name: "Reviewed facts",
+                      count: 3,
+                      revision: String(++revision),
+                    };
+                    sessionStorage.pack = JSON.stringify(pack);
+                    return pack;
+                  }
+                  if (r.action === "remove" && window.failDisconnect) {
+                    window.granted = null;
+                    throw "Check app storage. Saved Knowledge sharing may resume after restart. Retry disconnecting.";
+                  }
+                  if (r.action === "remove") delete sessionStorage.pack;
+                  if (r.action === "revoke" || r.action === "remove")
+                    delete sessionStorage.approval;
                   if (r.action === "choose") {
                     if (window.packResult === "cancel") return null;
                     if (window.packResult === "bad") throw "Invalid pack";
@@ -224,6 +262,8 @@ try {
                     };
                   }
                   if (r.action === "allow") {
+                    if (sessionStorage.pack)
+                      sessionStorage.approval = JSON.stringify(r.scope);
                     window.granted = r.scope;
                     return "mock-permission";
                   }
@@ -271,6 +311,10 @@ try {
                   };
                 }
                 case "start": {
+                  if (window.badPack && args.options.knowledge) {
+                    delete sessionStorage.approval;
+                    throw "Duplicate fact IDs. Give each fact a unique ID and reconnect.";
+                  }
                   window.starts.push(args.options);
                   window.frame = {
                     status:
@@ -768,6 +812,7 @@ try {
       await button("Back to home").click();
       await button("Start session").waitFor();
       await checkLuna({ page, shot, button, toggle, pick, done });
+      await checkKnowledgeFolder({ page, shot, button, toggle, done });
       await source();
       // Retain distinct native identities through JSON → Memora → interview → JSON.
       await pick("Library source", "Local JSON");
@@ -879,6 +924,28 @@ try {
         .getByTestId("source-summary")
         .filter({ hasText: "Sample library" })
         .waitFor();
+      // An unavailable saved folder remains removable without a local interview.
+      await page.evaluate(
+        () =>
+          (sessionStorage.pack = JSON.stringify({
+            folder: true,
+            count: 0,
+            revision: "missing",
+            name: "Missing",
+            error: "Reconnect the Knowledge folder.",
+          })),
+      );
+      await page.reload();
+      await page
+        .getByText("Reconnect the Knowledge folder.", { exact: true })
+        .waitFor();
+      await button("Settings").click();
+      await page.getByTestId("section-suggestions").click();
+      await page.locator("#knowledge summary").click();
+      await button("Reconnect…").click();
+      assert.equal(await button("Allow for this topic").count(), 0);
+      await button("Disconnect folder").click();
+      await page.locator("#knowledge").waitFor({ state: "detached" });
       assert.deepEqual(errors, []);
       await page.close();
       console.log("Interview mock IPC passed", width, height, colorScheme);

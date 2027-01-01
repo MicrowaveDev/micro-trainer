@@ -4,7 +4,7 @@ import { DraftAnswer, type Draft } from "./draft";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { Selection, type KeyAction, type LunaKey } from "./selection";
-import { useKnowledge } from "./knowledge";
+import { useKnowledge, type Pack } from "./knowledge";
 import { useSuggestions } from "./suggestions";
 import { useSpeech } from "./speech";
 import "./style.css";
@@ -141,6 +141,7 @@ function defaultTag(folder?: Interview | null) {
   );
 }
 type Init = {
+  knowledge?: Pack;
   folderSupported?: boolean;
   folder?: Interview;
   earlyAvailable?: boolean;
@@ -748,7 +749,10 @@ function App() {
   useEffect(() => {
     invoke<Init>("init")
       .then((v) => {
-        const { folder: restored, ...init } = v;
+        const { folder: restored, knowledge: savedPack, ...init } = v;
+        knowledge.restore(savedPack);
+        const approved = !v.demo && restored && savedPack?.permission;
+        if (approved) explicitTopic.current = true;
         setInfo(init);
         if (v.probe) {
           (v.provider === "import" ? setImported : setRemote)({
@@ -777,9 +781,13 @@ function App() {
         set((c) => ({
           ...c,
           root,
-          mode: v.demo ? "demo" : "device",
+          mode: v.demo ? "demo" : approved ? approved.mode : "device",
           provider: restored ? "folder" : "fixture",
-          tag: restored ? defaultTag(restored) : restoredTag(v.cards),
+          tag: approved
+            ? approved.tag
+            : restored
+              ? defaultTag(restored)
+              : restoredTag(v.cards),
         }));
         if (restored) {
           setFolder(restored);
@@ -1235,6 +1243,7 @@ function App() {
           document.querySelector<HTMLInputElement>(".ask input")?.select(),
         );
     } catch (e) {
+      knowledge.failedStart(String(e));
       if (String(e).startsWith("Search setup changed."))
         suggestions.invalidate(String(e));
       report(e);
@@ -1340,7 +1349,7 @@ function App() {
   );
   const selectedTopic = currentTopic?.label;
   const knowledge = useKnowledge(
-    accepted && lunaEnabled
+    accepted && (lunaEnabled || checkingLuna)
       ? {
           provider: cfg.provider,
           mode: cfg.mode,
@@ -1358,6 +1367,9 @@ function App() {
       .join(" · "),
     busy,
     wait,
+    !!(localFolder && folder?.saved),
+    checkingLuna,
+    fail,
   );
   const matches = React.useMemo(
     () =>
@@ -2617,20 +2629,25 @@ function App() {
                     cfg.provider !== "import" &&
                     libraryStatus}
                 </Section>
-                {(showSelection || (localSpeech && cards)) && (
+                {(showSelection ||
+                  knowledge.loaded ||
+                  (localSpeech && cards)) && (
                   <Section
                     {...groupProps}
                     name="suggestions"
                     status={
-                      showSelection && (preferLuna || !localSpeech)
-                        ? selectionStatus
-                        : manualInput
-                          ? "Manual entry"
-                          : canSuggest
-                            ? "Automatic"
-                            : "After speech"
+                      !showSelection && knowledge.loaded
+                        ? "Pack off"
+                        : showSelection && (preferLuna || !localSpeech)
+                          ? selectionStatus
+                          : manualInput
+                            ? "Manual entry"
+                            : canSuggest
+                              ? "Automatic"
+                              : "After speech"
                     }
                   >
+                    {!showSelection && knowledge.loaded && knowledge.controls}
                     {showSelection && open === "suggestions" && (
                       <Selection
                         credential={

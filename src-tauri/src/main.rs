@@ -63,6 +63,14 @@ fn init(app: tauri::AppHandle, store: State<Store>) -> Value {
         .unwrap_or_else(
             |_| json!({"error":"Cannot reopen interview folder. Disconnect or choose a folder."}),
         );
+    #[cfg(early_live)]
+    let knowledge = store.lock().unwrap().restore_knowledge(
+        connection::location(&app)
+            .ok()
+            .map(|p| p.with_file_name("knowledge-folder.json")),
+    );
+    #[cfg(not(early_live))]
+    let knowledge = Value::Null;
     let home = app.path().home_dir().ok().filter(|p| p.is_absolute());
     let root = home
         .as_deref()
@@ -80,7 +88,7 @@ fn init(app: tauri::AppHandle, store: State<Store>) -> Value {
         "cards":*fixture().cards,
         "speech":cfg!(feature="whisper-cpu"),
         "earlyAvailable":cfg!(early_live),
-        "lunaKey":luna_key,
+        "lunaKey":luna_key,"knowledge":knowledge,
         "demo":demo_requested(std::env::args_os())
     })
 }
