@@ -2144,8 +2144,9 @@ function App() {
           </p>
           <p>
             <b>Storage.</b> Your chosen folder may sync recordings and
-            transcripts. Demo and replay save their own tracks. Text mode
-            records nothing.
+            transcripts. Demo and replay save their own tracks. Typing captures
+            no audio. Optional session reviews save questions, answers and drafts
+            locally until you delete them.
           </p>
           <p>
             <b>Memora search</b> sends questions to your connected server and
@@ -2156,7 +2157,8 @@ function App() {
             <b>GPT</b> sends eligible questions to OpenAI. AI-assisted answers
             can be selected or drafted. This also sends up to ten question and
             answer pairs when enabled in Settings. Separately approved Knowledge
-            Pack facts can replace up to four pairs. Charges and data retention
+            Pack facts can replace up to four pairs. Folder approval includes
+            new and edited facts. Charges and data retention
             may apply.
           </p>
           <p>Accept once on this device. Withdraw in Settings.</p>
@@ -2198,7 +2200,11 @@ function App() {
           ) : !recording ? (
             <b role="status">{s.status}…</b>
           ) : typed ? (
-            <b>Text only · No recording</b>
+            <b>
+              {review.enabled && localLibrary
+                ? "Text only · Review on"
+                : "Text only · No recording"}
+            </b>
           ) : (
             <>
               <time aria-label="Recording">● {elapsed(s.elapsedMs)}</time>
@@ -3110,7 +3116,11 @@ function App() {
                   )}
                   {typed ? (
                     <p>
-                      {searchable ? "No recording." : "Live search is off."}
+                      {!searchable
+                        ? "Live search is off."
+                        : review.enabled && localLibrary
+                          ? "No audio · Review on"
+                          : "No recording."}
                     </p>
                   ) : cfg.mode !== "device" ? (
                     <p>{audioNotice}</p>

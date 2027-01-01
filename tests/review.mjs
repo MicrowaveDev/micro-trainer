@@ -113,6 +113,9 @@ try {
       const run = async (result, start = "Start typing") => {
         await page.evaluate((v) => (window.result = v), result);
         await button(start).click();
+        if (start === "Start typing") {
+          await page.getByText("Text only · Review on").waitFor();
+        }
         await button("Stop").click();
         await button("Back to home").waitFor();
         assert.equal(await page.evaluate(() => window.options.review), true);
