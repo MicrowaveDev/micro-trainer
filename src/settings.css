@@ -326,9 +326,6 @@
   grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
 }
-#interview .pick {
-  max-width: 100%;
-}
 #interview .primary {
   width: 100%;
   min-height: 36px;
