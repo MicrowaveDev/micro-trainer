@@ -1,5 +1,7 @@
 # Micro Trainer development plan
 
+[Knowledge Packs · #145](knowledge-plan.md) tracks optional background evidence and the A–G acceptance criteria.
+
 [Card coverage H · #133](luna-card-coverage-h.md) completed 30 fresh triples separately from the 18-call pilot. H2 reached 19/24 with one regression and three unsupported answers. No rollout.
 
 [Actor attribution F · #129](luna-attribution-f.md) compares paired instructions and separates frozen scores from alternative-source credit. No rollout.
@@ -8,11 +10,21 @@
 
 [Stage C · #123](luna-replay-c.md) checks the desktop response reader against 180 archived responses. No runtime change.
 
+[Draft revision J · #137](luna-revision-j.md) kept routing fixed. One useful answer was lost and the net gain depended on a disputed grade. No rollout.
+
 [Reference audit G · #131](luna-reference-g.md) checks alternate evidence and diagnoses incomplete card selections on the frozen F responses.
+
+[Draft fidelity I · #135](luna-fidelity-i.md) repaired three unsupported drafts but lost three ready answers in the paired review. No rollout.
 
 [Stage E · #127](luna-capture-e.md) adds opt-in capture and verification for new experiment scripts.
 
+[Offline audit K · #139](luna-audit-k.md) found two historical H2 readiness disputes and four reference flags. All three variants reached 18/24 under one review.
+
 [Luna workflow and archive inventory](luna-fixture-ab.md) records stages A and B. Use the [testing guide](luna-testing.md) for future changes.
+
+[Context enrichment L · #141](luna-enrichment-l.md) reproduced H2 retrieval and compared verified prefixes. L reached 21/24 versus 18/24 with one regression. No rollout.
+
+[Project links M · #143](luna-project-links-m.md) recovered Q24 but introduced unsupported attribution on Q20. Both arms scored 22/24 in the paired review.
 
 [Luna fixture review · #120](luna-fixture-review.md) covers synthetic effect tests, exact replay and the boundary between offline checks and live evaluation.
 
