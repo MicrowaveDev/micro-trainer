@@ -1,6 +1,6 @@
 # Micro Trainer
 
-Before designing, changing or reviewing UI, use the [interface review checklist](docs/ui.md#interface-review-checklist). Include the affected flows and expected behavior in reviewer handoffs. Check the actual transitions before sign-off.
+Before designing, changing or reviewing UI, use the [interface review checklist](docs/ui.md#interface-review-checklist). For Live, All Q&A or interview setup, check the [shared picker and Live decisions](docs/ui.md#shared-interview-picker-and-compact-live). Include the affected flows and expected behavior in reviewer handoffs. Check the actual transitions before sign-off.
 
 Read [docs/plan.md](docs/plan.md) for milestones, ownership, privacy boundaries and acceptance tests. Keep progress and remaining verification there. The product name is Micro Trainer. Use the OS home directory for `MicroTrainer/records` and managed `MicroTrainer/models/{speech,e5}`. Test upgrades only with synthetic home and app-local directories. Keep original packs for rollback and manual overrides temporary. Never move archives or use an experiment directory for automatic setup. Memora is a separate knowledge service.
 
