@@ -19,7 +19,7 @@ import {
   type Group,
 } from "./settings";
 import { Icon, Picker, Tool, choices, elapsed } from "./controls";
-import { topicMenu, type Catalog, type Entry } from "./topics";
+import { interviewTag, topicMenu, type Catalog, type Entry } from "./topics";
 type Loaded = { id: string; cards: Card[]; search: boolean };
 const refreshError = "Cannot refresh the interview. Reload in Settings.";
 const termsVersion = "1";
@@ -115,6 +115,8 @@ type Interview = {
   label: string;
   catalog?: Catalog;
   selected?: string;
+  topic?: string;
+  saveOnSelection?: boolean;
   saved: boolean;
   stale: boolean;
   error?: string;
@@ -122,7 +124,10 @@ type Interview = {
   cards?: Card[];
 };
 type FolderRequest =
-  | { action: "open" | "choose" | "refresh" | "disconnect" | "leave" }
+  | {
+      action:
+        "open" | "standard" | "choose" | "refresh" | "disconnect" | "leave";
+    }
   | { action: "select"; key: string; tag: string; token: string }
   | { action: "remember"; enabled: boolean };
 function folderRequest(request: FolderRequest) {
@@ -134,11 +139,13 @@ function cardCount(count: number) {
   return count === 1 ? "1 card" : count + " cards";
 }
 function defaultTag(folder?: Interview | null) {
-  return (
-    folder?.cards?.[0]?.tags.find((t) => t.startsWith("company:")) ??
-    folder?.cards?.[0]?.tags.find((t) => t.startsWith("interview:")) ??
-    ""
-  );
+  const tag = folder?.topic;
+  if (
+    tag === "" ||
+    (tag && folder?.cards?.some((card) => card.tags.includes(tag)))
+  )
+    return tag;
+  return interviewTag(folder?.cards?.[0]?.tags ?? []);
 }
 type Init = {
   knowledge?: Pack;
@@ -189,6 +196,7 @@ function App() {
     "idle" | "loading" | "error"
   >("idle");
   const [folder, setFolder] = useState<Interview | null>(null);
+  const [standard, offerStandard] = useState(false);
   const [useStale, allowStale] = useState(false);
   const changing = useRef(false);
   const focusRead = useRef<Promise<void> | null>(null);
@@ -741,9 +749,9 @@ function App() {
     } else if (["Failed", "Idle"].includes(s.status))
       pendingArchive.current = null;
   }, [s.sessionId, s.status, s.path]);
-  async function recovery(root: string) {
+  async function recovery(root: string, currentRoot = root) {
     if (!root) return;
-    const found = await invoke<string[][]>("recover", { root });
+    const found = await invoke<string[][]>("recover", { root, currentRoot });
     if (found.length) fail(found.map(([p, r]) => r + " · " + p).join("\n"));
   }
   useEffect(() => {
@@ -752,7 +760,7 @@ function App() {
         const { folder: restored, knowledge: savedPack, ...init } = v;
         knowledge.restore(savedPack);
         const approved = !v.demo && restored && savedPack?.permission;
-        if (approved) explicitTopic.current = true;
+        if (approved || restored?.topic != null) explicitTopic.current = true;
         setInfo(init);
         if (v.probe) {
           (v.provider === "import" ? setImported : setRemote)({
@@ -795,7 +803,7 @@ function App() {
         }
         if (v.speech) void speech.restore();
         // Keep recovering the last recording location until a new Start succeeds.
-        return recovery(previous || root);
+        return recovery(previous || root, root);
       })
       .catch(report);
   }, []);
@@ -1331,6 +1339,7 @@ function App() {
       sources,
       catalog,
       folder?.selected,
+      cfg.tag,
     );
   }, [
     info,
@@ -1342,6 +1351,7 @@ function App() {
     cfg.provider,
     source,
     cards,
+    cfg.tag,
     catalog,
   ]);
   const currentTopic = menu.rows.find(
@@ -1536,6 +1546,7 @@ function App() {
   }
   function rememberFolder(next: Interview | null) {
     catalogEpoch.current++;
+    offerStandard(false);
     setFolder(next);
     setCatalog(next?.catalog ?? undefined);
     setCatalogError(
@@ -1545,9 +1556,19 @@ function App() {
     );
   }
   async function discover() {
-    if (!folder?.label || active || changing.current) return;
+    if (!info?.folderSupported || active || changing.current) return;
     const epoch = ++catalogEpoch.current;
     try {
+      if (!folder?.label) {
+        const available = await invoke<boolean>("interview_folder", {
+          request: { action: "discover" },
+        });
+        if (epoch === catalogEpoch.current) {
+          offerStandard(available);
+          setCatalogError("");
+        }
+        return;
+      }
       const data = await invoke<Catalog | null>("interview_folder", {
         request: { action: "catalog" },
       });
@@ -1589,11 +1610,11 @@ function App() {
           throw Error("Reopen topics and choose the interview again.");
         resetSource();
         rememberFolder(next);
-        explicitTopic.current = fromMenu;
+        explicitTopic.current = true;
         set((c) => ({
           ...c,
           provider: "folder",
-          tag: fromMenu ? request.tag : defaultTag(next),
+          tag: request.tag,
         }));
       } else if (!localFolder) rememberFolder(next);
       else {
@@ -1602,7 +1623,11 @@ function App() {
         applyFolder(next);
       }
     } catch (e) {
-      if (fromMenu && request.action === "choose") setCatalogError(String(e));
+      if (
+        fromMenu &&
+        (request.action === "choose" || request.action === "standard")
+      )
+        setCatalogError(String(e));
       else report(e);
     } finally {
       changing.current = false;
@@ -1617,11 +1642,13 @@ function App() {
       });
     }
   }
-  function selectInterview(entry: Entry, tag = "", fromMenu = false) {
-    return changeFolder(
-      { action: "select", key: entry.key, token: entry.token, tag },
-      fromMenu,
-    );
+  function openInterviews() {
+    toggle(false);
+    requestAnimationFrame(() => {
+      const picker = document.querySelector<HTMLButtonElement>(".pick.tag");
+      picker?.focus();
+      picker?.click();
+    });
   }
   async function changeProvider(provider: string, tag = "") {
     if (busy || active || changing.current || provider === cfg.provider) return;
@@ -1642,6 +1669,7 @@ function App() {
           setFolder({ ...folder, cards: undefined, revision: "" });
       }
       resetSource();
+      explicitTopic.current = provider === "folder";
       set((c) => ({ ...c, provider, tag }));
     } catch (e) {
       report(e);
@@ -1684,8 +1712,9 @@ function App() {
         : cfg.provider === "browse"
           ? "Browse"
           : "Memora";
-  const librarySummary =
-    cfg.provider === "import" && !cards && libraryState === "idle"
+  const librarySummary = localFolder
+    ? "Interview folder"
+    : cfg.provider === "import" && !cards && libraryState === "idle"
       ? "Local JSON"
       : direct
         ? "Direct GPT"
@@ -1810,7 +1839,7 @@ function App() {
             ? "Select interview"
             : "Choose interview folder",
         group: "library",
-        target: "#interview button",
+        target: folder?.error ? "#interview button" : ".pick.tag",
       };
     if (!cards)
       return {
@@ -1914,7 +1943,9 @@ function App() {
   function chooseTopic(key: string) {
     const row = menu.rows.find((r) => r.value === key);
     if (!row || busy || active || changing.current) return;
-    if (row.entry) return void selectInterview(row.entry, row.tag, true);
+    const select = ({ key, token }: Entry) =>
+      changeFolder({ action: "select", key, token, tag: row.tag }, true);
+    if (row.entry) return void select(row.entry);
     if (row.provider === cfg.provider) {
       // Validate the reviewed metadata, even if a refresh replaced the same stem.
       if (localFolder && !folder?.stale && folder?.cards) {
@@ -1922,7 +1953,9 @@ function App() {
           return fail(
             "Reload the interview in Settings before changing topics.",
           );
-        return void selectInterview(reviewedEntry, row.tag, true);
+        // Re-selecting the reviewed scope must not reset its revision or Pack consent.
+        if (row.tag === cfg.tag && catalog && !changedMetadata) return;
+        return void select(reviewedEntry);
       }
       return selectTag(row.tag);
     }
@@ -2145,8 +2178,8 @@ function App() {
           <p>
             <b>Storage.</b> Your chosen folder may sync recordings and
             transcripts. Demo and replay save their own tracks. Typing captures
-            no audio. Optional session reviews save questions, answers and drafts
-            locally until you delete them.
+            no audio. Optional session reviews save questions, answers and
+            drafts locally until you delete them.
           </p>
           <p>
             <b>Memora search</b> sends questions to your connected server and
@@ -2158,8 +2191,7 @@ function App() {
             can be selected or drafted. This also sends up to ten question and
             answer pairs when enabled in Settings. Separately approved Knowledge
             Pack facts can replace up to four pairs. Folder approval includes
-            new and edited facts. Charges and data retention
-            may apply.
+            new and edited facts. Charges and data retention may apply.
           </p>
           <p>Accept once on this device. Withdraw in Settings.</p>
         </section>
@@ -2415,16 +2447,13 @@ function App() {
                       {!folder?.label ? (
                         <>
                           <div className="with-help">
-                            <small>
-                              Scan dated JSON and metadata locally.
-                            </small>
+                            <small>Scan dated JSON and metadata locally.</small>
                             <Help
                               label="Interview folder"
                               text="To list topics, Micro Trainer reads dated JSON files in full and checks Markdown metadata. Only selected Markdown opens."
                             />
                           </div>
                           <button
-                            className="primary"
                             onClick={() => changeFolder({ action: "choose" })}
                           >
                             Choose interview folder
@@ -2432,32 +2461,10 @@ function App() {
                         </>
                       ) : (
                         <>
-                          {!entries.length && folder.selected && (
-                            <small>{folder.selected}</small>
-                          )}
-                          {!!entries.length && (
-                            <Picker
-                              label="Interview"
-                              icon="book"
-                              value={folder.selected || "Select interview"}
-                              items={entries.map(({ key }) => ({
-                                value: key,
-                                label: key,
-                              }))}
-                              onChange={(key) =>
-                                selectInterview(
-                                  entries.find((e) => e.key === key)!,
-                                )
-                              }
-                            />
-                          )}
                           <small role="status">
-                            {folder.label} ·{" "}
-                            {cards
-                              ? cardCount(cards.length)
-                              : entries.length
-                                ? "Select an interview"
-                                : "No available interviews"}
+                            {folder.label} · {entries.length}{" "}
+                            {entries.length === 1 ? "interview" : "interviews"}{" "}
+                            available
                           </small>
                           {!entries.length && !folder.error && (
                             <small>
@@ -2468,7 +2475,7 @@ function App() {
                           <div className="with-help">
                             <Switch
                               label="Reopen on launch"
-                              on={folder.saved}
+                              on={folder.saved || !!folder.saveOnSelection}
                               change={(enabled) =>
                                 changeFolder({ action: "remember", enabled })
                               }
@@ -2479,6 +2486,11 @@ function App() {
                             />
                           </div>
                         </>
+                      )}
+                      {!folder?.selected && (
+                        <button className="primary" onClick={openInterviews}>
+                          Find interviews
+                        </button>
                       )}
                       {catalogNote && <small>{catalogNote}</small>}
                       {folder?.error && (
@@ -2496,15 +2508,21 @@ function App() {
                       )}
                       {folder && (
                         <div className="card-import">
-                          {folder.label && (
-                            <button
-                              onClick={() =>
-                                changeFolder({ action: "refresh" })
-                              }
-                            >
-                              Reload
-                            </button>
-                          )}
+                          {folder.label &&
+                            (folder.error ||
+                              folder.stale ||
+                              catalogNote ||
+                              error === refreshError ||
+                              !entries.length ||
+                              (folder.selected && !reviewedEntry)) && (
+                              <button
+                                onClick={() =>
+                                  changeFolder({ action: "refresh" })
+                                }
+                              >
+                                Reload
+                              </button>
+                            )}
                           {folder.label && (
                             <button
                               onClick={() => changeFolder({ action: "choose" })}
@@ -2921,14 +2939,29 @@ function App() {
                   <>
                     <small>
                       Scan dated JSON and metadata locally.
+                      {standard &&
+                        " Reopen on launch after selecting an interview."}
                     </small>
+                    {standard && (
+                      <button
+                        className="connect"
+                        disabled={busy}
+                        onClick={() =>
+                          changeFolder({ action: "standard" }, true)
+                        }
+                      >
+                        Use ~/MicroTrainer/interviews
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="connect"
                       disabled={busy}
                       onClick={() => changeFolder({ action: "choose" }, true)}
                     >
-                      Connect interview folder
+                      {standard
+                        ? "Choose another folder…"
+                        : "Connect interview folder"}
                     </button>
                   </>
                 )}
@@ -2962,7 +2995,8 @@ function App() {
             disabled={!info}
             onClick={() => {
               if (setup) {
-                configure(setup.group, setup.target);
+                if (setup.target === ".pick.tag") openInterviews();
+                else configure(setup.group, setup.target);
               } else {
                 show(0);
                 requestAnimationFrame(() =>
@@ -3416,13 +3450,31 @@ function App() {
                   <button onClick={() => search("")}>Show all results</button>
                 )}
                 {!active && cfg.tag && (
-                  <button onClick={() => selectTag("")}>All topics</button>
+                  <button
+                    onClick={() =>
+                      chooseTopic(
+                        menu.selectedKey(
+                          localFolder
+                            ? interviewTag(cards?.[0]?.tags ?? [])
+                            : "",
+                        ),
+                      )
+                    }
+                  >
+                    All topics
+                  </button>
                 )}
                 {!active && !filter && (
                   <button
-                    onClick={() => configure("library", "#library .pick")}
+                    onClick={
+                      localFolder && !folder?.error
+                        ? openInterviews
+                        : () => configure("library", "#library .pick")
+                    }
                   >
-                    Choose a library
+                    {localFolder && !folder?.error
+                      ? "Find interviews"
+                      : "Choose a library"}
                   </button>
                 )}
               </div>

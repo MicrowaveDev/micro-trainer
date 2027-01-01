@@ -234,11 +234,11 @@ export function Picker({
           ].focus();
         }}
       >
-        <strong>{label}</strong>
+        <strong>{icon === "tag" ? "Interviews and topics" : label}</strong>
         {icon === "tag" && (
           <input
             type="search"
-            placeholder="Find company, role or topic"
+            placeholder="Company, date, role or topic"
             aria-label="Find topic"
             value={query}
             onChange={(e) => filter(e.target.value)}

@@ -93,8 +93,14 @@ fn init(app: tauri::AppHandle, store: State<Store>) -> Value {
     })
 }
 #[tauri::command]
-fn recover(store: State<Store>, root: PathBuf) -> Result<Vec<(PathBuf, String)>, String> {
-    let hub = store.lock().unwrap();
+fn recover(
+    store: State<Store>,
+    root: PathBuf,
+    current_root: PathBuf,
+) -> Result<Vec<(PathBuf, String)>, String> {
+    let mut hub = store.lock().unwrap();
+    // Recovery may still target a pre-upgrade archive. Guard the current destination.
+    hub.folder.recording_root = Some(current_root);
     home::records(&root, false)?;
     hub.folder.separate(&root)?;
     mt_archive::recover(&root).map_err(|e| e.to_string())

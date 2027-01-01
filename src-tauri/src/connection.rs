@@ -14,6 +14,8 @@ pub struct Connection {
     // Keep preparation cards separate from imports and Memora.
     pub library: Option<Library>,
     pub(crate) saved: bool,
+    pub(crate) recording_root: Option<PathBuf>,
+    save_on_selection: bool,
     pub active: bool,
     pub stale: bool,
     pub revision: String,
@@ -25,6 +27,8 @@ pub struct Connection {
 pub enum Action {
     Open,
     Choose,
+    Discover {},
+    Standard {},
     Catalog,
     Select {
         key: String,
@@ -112,6 +116,24 @@ impl Hub {
             return Err("Session active".into());
         }
         let state = &mut self.folder;
+        let standard = || {
+            if state.saved || state.grant.is_some() {
+                return Err(UNAVAILABLE);
+            }
+            let grant = Grant::standard(chosen.as_deref().ok_or(UNAVAILABLE)?)?;
+            if state
+                .recording_root
+                .as_ref()
+                .is_some_and(|p| grant.overlaps(p))
+            {
+                return Err("Choose separate interview and recording folders.");
+            }
+            Ok(grant)
+        };
+        if matches!(request, Action::Discover {}) {
+            // Existence only. Do not list entries or persist access.
+            return Ok(json!(standard().is_ok()));
+        }
         if matches!(request, Action::Catalog) {
             return match &state.grant {
                 Some(grant) => Ok(json!(grant.catalog()?)),
@@ -129,7 +151,7 @@ impl Hub {
         if !state.active
             && !matches!(
                 request,
-                Action::Open | Action::Select { .. } | Action::Choose
+                Action::Open | Action::Select { .. } | Action::Choose | Action::Standard {}
             )
         {
             return Err("Open Interview folder first".into());
@@ -140,6 +162,7 @@ impl Hub {
                     Grant::forget(store)?;
                     state.saved = false;
                     state.grant = None;
+                    state.save_on_selection = false;
                 }
                 state.active = matches!(request, Action::Disconnect);
                 state.stale = false;
@@ -158,14 +181,20 @@ impl Hub {
                 }
                 state.active = true;
             }
-            Action::Choose => {
-                let grant = Grant::new(chosen.ok_or(UNAVAILABLE)?)?;
+            Action::Choose | Action::Standard {} => {
+                let automatic = matches!(request, Action::Standard {});
+                let grant = if automatic {
+                    standard()?
+                } else {
+                    Grant::new(chosen.ok_or(UNAVAILABLE)?)?
+                };
                 grant.list()?;
                 // Connecting from the topic menu keeps the current source until selection.
                 if state.saved {
                     Grant::forget(store)?
                 }
                 state.saved = false;
+                state.save_on_selection = automatic;
                 state.grant = Some(grant);
                 state.library = None;
             }
@@ -177,8 +206,9 @@ impl Hub {
                     Grant::forget(store)?
                 }
                 state.saved = enabled;
+                state.save_on_selection = false;
             }
-            Action::Catalog => unreachable!(),
+            Action::Catalog | Action::Discover {} => unreachable!(),
             Action::Select { .. } | Action::Refresh => {}
         }
         let Some(grant) = &state.grant else {
@@ -189,7 +219,8 @@ impl Hub {
         };
         let mut next = grant.clone();
         let switching = matches!(request, Action::Select { .. });
-        if let Action::Select { key, .. } = &request {
+        if let Action::Select { key, tag, .. } = &request {
+            next.topic = Some(tag.clone());
             next.selected = Some(key.clone());
         }
         let result = next.list().and_then(|keys| {
@@ -201,8 +232,10 @@ impl Hub {
                     Action::Select { token, tag, .. } => next.select(token, tag)?,
                     _ => next.cards()?,
                 };
-                if switching && state.saved {
-                    next.save(store)?
+                if switching && (state.saved || state.save_on_selection) {
+                    next.save(store)?;
+                    state.saved = true;
+                    state.save_on_selection = false;
                 }
                 state.library = Some(Library {
                     client: None,
@@ -229,8 +262,17 @@ impl Hub {
             #[cfg(early_live)]
             self.knowledge.revoke();
         }
+        let topic = grant.topic.as_deref().filter(|tag| {
+            state.library.as_ref().is_some_and(|lib| {
+                tag.is_empty()
+                    || lib
+                        .cards
+                        .iter()
+                        .any(|card| card.tags.iter().any(|t| t == tag))
+            })
+        });
         Ok(
-            json!({"label":grant.label(),"catalog":grant.catalog().ok(),"selected":grant.selected,
+            json!({"topic":topic,"saveOnSelection":state.save_on_selection,"label":grant.label(),"catalog":grant.catalog().ok(),"selected":grant.selected,
             "saved":state.saved,"error":result.err(),"stale":state.stale,
             "revision":state.revision,"cards":state.library.as_ref().map(|lib|&*lib.cards)}),
         )
@@ -252,7 +294,9 @@ pub async fn interview_folder(
         hub.folder.generation
     };
     let mut chosen = None;
-    if matches!(request, Action::Choose) {
+    if matches!(request, Action::Discover {} | Action::Standard {}) {
+        chosen = app.path().home_dir().ok();
+    } else if matches!(request, Action::Choose) {
         let Some(dir) = rfd::AsyncFileDialog::new().pick_folder().await else {
             return Ok(json!({"cancelled":true}));
         };
@@ -391,6 +435,65 @@ mod tests {
             tag: tag.into(),
             token,
         }
+    }
+    #[test]
+    fn standard_is_opt_in_pinned_and_remembers_only_after_selection() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let store = home.join("saved");
+        let base = home.join("MicroTrainer");
+        let data = base.join("interviews");
+        let mut hub = Hub::default();
+        let call = |hub: &mut Hub, action| hub.change_folder(&store, action, Some(home.clone()));
+        assert!(serde_json::from_value::<Action>(json!({"action":"standard","path":"/"})).is_err());
+        assert_eq!(call(&mut hub, Action::Discover {}).unwrap(), false);
+        assert!(!base.exists());
+        fs::create_dir_all(home.join("other/interviews")).unwrap();
+        std::os::unix::fs::symlink(home.join("other"), &base).unwrap();
+        assert!(call(&mut hub, Action::Standard {}).is_err());
+        fs::remove_file(&base).unwrap();
+        fs::create_dir(&base).unwrap();
+        std::os::unix::fs::symlink(home.join("other"), &data).unwrap();
+        assert!(call(&mut hub, Action::Standard {}).is_err());
+        fs::remove_file(&data).unwrap();
+        fs::create_dir(&data).unwrap();
+        assert!(Grant::standard(Path::new(".")).is_err());
+        assert!(Grant::standard(&base.join("..")).is_err());
+        hub.folder.recording_root = Some(data.join("records"));
+        assert!(call(&mut hub, Action::Standard {}).is_err());
+        hub.folder.recording_root = Some(base.join("records"));
+        assert_eq!(call(&mut hub, Action::Discover {}).unwrap(), true);
+        assert!(hub.folder.grant.is_none());
+        let key = "2024-02-29-demo";
+        let file = data.join(format!("{key}.json"));
+        let raw = include_str!("../../contracts/interviews/2024-02-29-demo.json");
+        fs::write(&file, raw).unwrap();
+        call(&mut hub, Action::Standard {}).unwrap();
+        assert!(!hub.folder.active && !store.exists());
+        assert!(Hub::default().restore_folder(&store).unwrap().is_null());
+        let bad = selection(&hub, key, "missing");
+        assert!(call(&mut hub, bad).is_err());
+        assert!(!store.exists());
+        fs::create_dir(&store).unwrap();
+        let pick = selection(&hub, key, "queues");
+        assert!(call(&mut hub, pick).is_err());
+        assert!(!hub.folder.active && hub.folder.library.is_none());
+        fs::remove_dir(&store).unwrap();
+        let pick = selection(&hub, key, "queues");
+        assert_eq!(call(&mut hub, pick).unwrap()["saved"], true);
+        let mut fresh = Hub::default();
+        assert_eq!(fresh.restore_folder(&store).unwrap()["topic"], "queues");
+        assert!(call(&mut fresh, Action::Standard {}).is_err());
+        fs::write(&file, raw.replace("queues", "new")).unwrap();
+        assert!(Hub::default().restore_folder(&store).unwrap()["topic"].is_null());
+        call(&mut fresh, Action::Remember { enabled: false }).unwrap();
+        let pick = selection(&fresh, key, "new");
+        assert_eq!(call(&mut fresh, pick).unwrap()["saved"], false);
+        assert!(!store.exists());
+        call(&mut fresh, Action::Remember { enabled: true }).unwrap();
+        call(&mut fresh, Action::Disconnect).unwrap();
+        assert!(fresh.folder.grant.is_none() && !store.exists());
+        assert!(Hub::default().restore_folder(&store).unwrap().is_null());
     }
     #[test]
     fn json_refresh_requires_review_after_edit() {

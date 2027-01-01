@@ -117,6 +117,7 @@ try {
           }
           if (cmd === "recover") {
             window.recoveryRoot = args.root;
+            window.currentRoot = args.currentRoot;
             return [];
           }
           if (cmd === "start") {
@@ -235,6 +236,10 @@ try {
     );
     await page.reload();
     await page.waitForFunction((path) => window.recoveryRoot === path, path);
+    assert.equal(
+      await page.evaluate(() => window.currentRoot),
+      expected === "records" ? "/temporary/MicroTrainer/records" : path,
+    );
     await button("Settings").click();
     await page.getByTestId("section-audio").click();
     await page.getByText(expected, { exact: true }).first().waitFor();

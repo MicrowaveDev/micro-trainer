@@ -894,6 +894,15 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await shot("knowledge-enabled");
   await done();
   await mode.filter({ hasText: /Pack on/ }).waitFor();
+  const reselect = async () => {
+    const selections = await page.evaluate(() => window.selections);
+    await button("Company, role or topic").click();
+    await page.locator("dialog[open] [aria-pressed=true]").click();
+    await mode.filter({ hasText: /Pack on/ }).waitFor();
+    assert.equal(await page.evaluate(() => window.selections), selections);
+    assert(await page.evaluate(() => !!window.granted));
+  };
+  await reselect();
   await button("Company, role or topic").click();
   await page
     .getByRole("dialog")
@@ -917,6 +926,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await done();
   await page.getByText(/including up to 4 pack facts/).waitFor();
   await shot("knowledge-ready");
+  await reselect();
   await toggle.click();
   await button("Stop").waitFor();
   const started = await page.evaluate(() => window.starts.at(-1));

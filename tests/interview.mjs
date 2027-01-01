@@ -3,7 +3,7 @@ import { checkLuna } from "./luna.mjs";
 import { chromium } from "playwright";
 import { preview } from "vite";
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 
 mkdirSync(".local", { recursive: true });
 const browser = await chromium.launch({
@@ -36,7 +36,7 @@ try {
         b = "2026-03-02-another",
         bad = "2026-03-01-broken";
       await page.addInitScript(
-        ({ a, b, bad }) => {
+        ({ a, b, bad, sample }) => {
           if (sessionStorage.unreadable) {
             const read = Storage.prototype.getItem;
             Storage.prototype.getItem = function (key) {
@@ -56,15 +56,19 @@ try {
             entries: folder.keys.map((key) => ({
               key,
               token: key + (window.changed && key === a ? "-edited" : "-grant"),
-              tags: [
-                "company:" +
-                  (key === a || key.includes("example") ? "example" : "second"),
-                "role:test",
-                "interview:" + key,
-                "topic:cache",
-                ...(window.changed && key === a ? ["topic:edited"] : []),
-                ...(key === bad ? ["company:foo", "role:foo", "foo"] : []),
-              ],
+              tags: key.endsWith("no-tags")
+                ? ["interview:" + key]
+                : [
+                    "company:" +
+                      (key === a || key.includes("example")
+                        ? "example"
+                        : "second"),
+                    "role:test",
+                    "interview:" + key,
+                    "topic:cache",
+                    ...(window.changed && key === a ? ["topic:edited"] : []),
+                    ...(key === bad ? ["company:foo", "role:foo", "foo"] : []),
+                  ],
             })),
             skipped: 0,
             limited: false,
@@ -128,15 +132,17 @@ try {
                       (resolve) => (window.releaseRestore = resolve),
                     );
                   return {
-                    cards: [
-                      {
-                        question: "Sample",
-                        answer: "Practice",
-                        documentKey: "guide",
-                        blockKey: "1",
-                        tags: ["practice"],
-                      },
-                    ],
+                    cards: sessionStorage.fullSample
+                      ? sample
+                      : [
+                          {
+                            question: "Sample",
+                            answer: "Practice",
+                            documentKey: "guide",
+                            blockKey: "1",
+                            tags: ["practice"],
+                          },
+                        ],
                     folderSupported: true,
                     root: "/mock/archive",
                     speech: true,
@@ -182,6 +188,14 @@ try {
                   return "/mock/pack";
                 case "interview_folder": {
                   const r = args.request;
+                  if (r.action === "discover") return !!window.standard;
+                  if (r.action === "standard") {
+                    if (!window.standard || Object.keys(r).length !== 1)
+                      throw "Invalid standard request";
+                    folder.connected = true;
+                    folder.saveOnSelection = true;
+                    folder.label = "interviews";
+                  }
                   if (r.action === "catalog") {
                     if (window.holdCatalog)
                       await new Promise(
@@ -203,9 +217,13 @@ try {
                     folder.connected = true;
                   }
                   if (r.action === "select") {
+                    window.selections = (window.selections ?? 0) + 1;
                     if (r.token !== r.key + "-grant") throw "Invalid selection";
                     if (r.key === bad) throw "Unsupported interview format.";
                     folder.selected = r.key;
+                    folder.topic = r.tag;
+                    if (folder.saveOnSelection) folder.saved = true;
+                    folder.saveOnSelection = false;
                   }
                   if (r.action === "disconnect") {
                     delete sessionStorage.saved;
@@ -217,6 +235,7 @@ try {
                     sessionStorage.saved = JSON.stringify({
                       saved: true,
                       selected: folder.selected,
+                      topic: folder.topic,
                       keys: folder.keys,
                       label: folder.label,
                       connected: true,
@@ -373,7 +392,12 @@ try {
             },
           };
         },
-        { a, b, bad },
+        {
+          a,
+          b,
+          bad,
+          sample: JSON.parse(readFileSync("contracts/cards.json", "utf8")),
+        },
       );
       const button = (name) => page.getByRole("button", { name, exact: true });
       const shot = async (name) => {
@@ -437,11 +461,70 @@ try {
       // First launch without models. Connect while browsing Sample.
       await page.evaluate(() => {
         sessionStorage.first = "yes";
+        sessionStorage.fullSample = "yes";
       });
       await page.reload();
-      await button("All Q&A").click();
       const topic = button("Company, role or topic");
       const find = page.getByLabel("Find topic");
+      const standard = button("Use ~/MicroTrainer/interviews");
+      await page.evaluate(() => (window.standard = true));
+      await topic.click();
+      await standard.waitFor();
+      assert(
+        await standard.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return (
+            r.top >= 0 &&
+            r.bottom <= innerHeight &&
+            el.contains(
+              document.elementFromPoint(r.left + r.width / 2, r.bottom - 1),
+            )
+          );
+        }),
+      );
+      await shot("standard");
+      await page.evaluate(() => delete sessionStorage.fullSample);
+      await standard.click();
+      await find.fill("2026-03-03");
+      await page.getByTestId("available-topic").click();
+      await topic.filter({ hasText: "Example" }).waitFor();
+      assert.equal(await page.evaluate(() => window.folder.saved), true);
+      await page.evaluate(() => {
+        const saved = JSON.parse(sessionStorage.saved);
+        saved.topic = "role:test";
+        sessionStorage.saved = JSON.stringify(saved);
+      });
+      await page.reload();
+      await topic.filter({ hasText: "Test" }).waitFor();
+      await page.evaluate(() => {
+        const saved = JSON.parse(sessionStorage.saved);
+        saved.topic = "topic:removed";
+        sessionStorage.saved = JSON.stringify(saved);
+      });
+      await page.reload();
+      await topic.filter({ hasText: "Example" }).waitFor();
+      assert.equal(await page.evaluate(() => window.granted), null);
+      await source();
+      await button("Disconnect").click();
+      await done();
+      await page.reload();
+      await page.evaluate(() => (window.standard = true));
+      await topic.click();
+      await page.evaluate(() => (window.folder.keys = []));
+      await standard.click();
+      await page.getByText(/No preparations found/).waitFor();
+      await page.keyboard.press("Escape");
+      await page.evaluate((key) => window.folder.keys.push(key), a);
+      await topic.click();
+      await page.getByTestId("available-topic").first().waitFor();
+      await page.keyboard.press("Escape");
+      await page.reload();
+      await page
+        .getByTestId("source-summary")
+        .filter({ hasText: "Sample library" })
+        .waitFor();
+      assert.equal(await page.evaluate(() => sessionStorage.saved), undefined);
+      await button("All Q&A").click();
       await topic.click();
       await shot("connect");
       await page.keyboard.press("ArrowUp");
@@ -473,22 +556,17 @@ try {
       await available.first().waitFor();
       assert.equal(await available.count(), 1);
       await find.fill("foo");
-      for (const kind of ["Company", "Role", "Topic"]) {
-        const row = page.getByRole("button", {
-          name: "Foo · Interview · " + "2026-03-01 · Test · " + kind,
-          exact: true,
-        });
-        assert.match(await row.innerText(), new RegExp(kind));
-      }
+      assert.equal(await available.count(), 1);
+      assert.match(await available.innerText(), /2026-03-01/);
       await find.fill("test");
       assert.equal(await available.count(), 3);
       await find.fill("cache");
       assert.equal(await available.count(), 3);
       await page.keyboard.press("Escape");
       assert(await topic.evaluate((el) => el === document.activeElement));
-      const extra = "2026-03-04-example-" + "platform".repeat(12);
+      const extra = "2026-03-03-example-" + "platform".repeat(12);
       await page.evaluate((key) => {
-        window.folder.keys.unshift(key);
+        window.folder.keys.unshift(key, "2026-03-04-no-tags");
         window.holdCatalog = true;
       }, extra);
       await topic.click();
@@ -496,7 +574,8 @@ try {
       await page.keyboard.press("ArrowDown");
       await page.evaluate(() => window.releaseCatalog());
       await available.nth(1).waitFor();
-      assert.equal(await available.count(), 3);
+      assert.equal(await available.count(), 2);
+      assert.match(await available.nth(1).innerText(), /practice/);
       assert.equal(await find.inputValue(), "example");
       assert.match(
         await page.locator(":focus").getAttribute("aria-label"),
@@ -582,6 +661,8 @@ try {
         .waitFor();
       await expectNoRefresh();
       await topic.click();
+      await find.fill("no tags");
+      assert.match(await available.innerText(), /No tags/);
       await find.fill("role:test");
       await available.filter({ hasText: "2026-03-01" }).click();
       await page.getByText("Unsupported interview format.").waitFor();
@@ -600,6 +681,11 @@ try {
       await source();
       await pick("Library source", "Interview folder");
       await shot("first");
+      await page.evaluate(() => (window.standard = true));
+      await button("Find interviews").click();
+      await standard.waitFor();
+      await page.keyboard.press("Escape");
+      await source();
       const connect = button("Choose interview folder");
       await connect.click();
       await connect.waitFor();
@@ -607,14 +693,27 @@ try {
       await connect.click();
       await done();
       await expectNoRefresh();
+      for (const view of ["Live", "All Q&A"]) {
+        await button(view).click();
+        await button("Select interview").click();
+        await page.locator("dialog input:focus").waitFor();
+        await page.keyboard.press("Escape");
+        await page.locator(".pick.tag:focus").waitFor();
+      }
+      await button("Live").click();
       await source();
-      await button("Interview").focus();
+      assert.equal(await button("Interview").count(), 0);
+      await page.getByText(/3 interviews available/).waitFor();
+      await button("Find interviews").click();
+      await find.fill("cache");
+      await shot("picker");
+      await page.keyboard.press("ArrowDown");
       await page.keyboard.press("Enter");
-      await page.keyboard.press("Escape");
-      await button("Interview").click();
-      await page.getByRole("dialog").getByRole("button", { name: a }).focus();
-      await page.keyboard.press("Enter");
-      await page.getByText(/2 cards/).waitFor();
+      await topic.filter({ hasText: "Example" }).waitFor();
+      await source();
+      assert.equal(await button("Reload").count(), 0);
+      assert.equal(await button("Find interviews").count(), 0);
+      assert(!(await page.locator("#interview").innerText()).includes(a));
       await shot("selected");
       await page.getByRole("switch", { name: "Reopen on launch" }).click();
       await done();
@@ -631,11 +730,18 @@ try {
         await page.locator(".pick.tag:focus").waitFor();
         assert.equal(await button(view).getAttribute("aria-pressed"), "true");
       }
-      await pick(
-        "Company, role or topic",
-        "Cache · Interview · 2026-03-03 · Test",
-      );
+      await topic.click();
+      assert.equal(await page.getByTestId("active-topic").count(), 2);
+      await shot("topics");
+      await page
+        .getByRole("button", { name: /^Cache · Interview · 2026-03-03 · Test/ })
+        .click();
       assert.equal(await page.evaluate(() => localStorage.topic), undefined);
+      await page.evaluate(() => (window.changed = true));
+      await topic.click();
+      await page.getByText(/Interview metadata changed/).waitFor();
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => (window.changed = false));
       await source();
       await expectNoRefresh();
       await button("Reload").click();
@@ -671,9 +777,9 @@ try {
         delete sessionStorage.holdRestore;
         window.releaseRestore();
       });
-      await topic.filter({ hasText: "Example" }).waitFor();
+      await topic.filter({ hasText: "Cache" }).waitFor();
       assert.equal(await page.getByText(a, { exact: true }).count(), 0);
-      assert.match(await tag.innerText(), /Example/);
+      assert.match(await tag.innerText(), /Cache/);
       assert(await toggle.isDisabled());
       const notice = button("Live suggestions details");
       await notice.waitFor();
@@ -718,12 +824,12 @@ try {
       await page.evaluate(() => (window.single = false));
       await refocus();
       await checkTiming(false);
-      await source();
-      await pick("Interview", bad);
+      await button("All Q&A").click();
+      await pick("Company, role or topic", /Interview · 2026-03-01/);
       await page.getByText("Unsupported interview format.").waitFor();
-      assert.equal(await button("Interview").innerText(), a);
-      await pick("Interview", b);
-      await done();
+      assert.match(await topic.innerText(), /Cache/);
+      await library.getByText("Question example 0").waitFor();
+      await pick("Company, role or topic", /Interview · 2026-03-02/);
       assert.match(await tag.innerText(), /Second/);
       await button("All Q&A").click();
       await page.getByText("Question second 0").waitFor();

@@ -26,6 +26,8 @@ pub struct Grant {
     root: PathBuf,
     identity: (u64, u64),
     pub selected: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
 }
 
 #[cfg(unix)]
@@ -295,6 +297,10 @@ impl Grant {
         }
         // Native dialogs may use /tmp or /var aliases on macOS.
         let root = path.canonicalize().map_err(|_| UNAVAILABLE)?;
+        Self::pinned(root)
+    }
+    #[cfg(unix)]
+    fn pinned(root: PathBuf) -> Result<Self> {
         let identity = scoped::Directory::open(&root)?.identity()?;
         Ok(Self {
             indexing: Some(uuid::Uuid::new_v4().to_string()),
@@ -302,6 +308,7 @@ impl Grant {
             json_index: true,
             identity,
             selected: None,
+            topic: None,
         })
     }
     #[cfg(unix)]
@@ -345,6 +352,17 @@ impl Grant {
     }
     #[cfg(not(unix))]
     pub fn cards(&self) -> Result<Vec<Card>> {
+        Err(UNAVAILABLE)
+    }
+
+    #[cfg(unix)]
+    pub fn standard(home: &Path) -> Result<Self> {
+        let base = crate::home::base(home).map_err(|_| UNAVAILABLE)?;
+        // Unlike a custom chooser, never resolve links before pinning this path.
+        Self::pinned(base.join("interviews"))
+    }
+    #[cfg(not(unix))]
+    pub fn standard(_: &Path) -> Result<Self> {
         Err(UNAVAILABLE)
     }
 
