@@ -10,6 +10,7 @@ export type LunaKey = {
 export type KeyAction = "save" | "remove" | "file" | "runtime";
 
 export function Selection({
+  knowledge,
   credential,
   preferred,
   busy,
@@ -18,6 +19,7 @@ export function Selection({
   retry,
   update,
 }: {
+  knowledge: { loaded: boolean; token?: string; controls: React.ReactNode };
   credential: LunaKey;
   preferred: boolean;
   busy: boolean;
@@ -116,9 +118,11 @@ export function Selection({
         <>
           <div className="with-help">
             <p className="scope">
-              OpenAI receives typed and final Call questions plus up to 10 Q&A
-              pairs. Charges apply. OpenAI may retain data. Answers may be
-              wrong.
+              OpenAI receives typed and final Call questions plus{" "}
+              {knowledge.token
+                ? "up to 10 sources including up to 4 pack facts."
+                : "up to 10 Q&A pairs."}{" "}
+              Charges apply. OpenAI may retain data. Answers may be wrong.
             </p>
             <Help
               label="AI-assisted answers"
@@ -311,6 +315,7 @@ export function Selection({
           </div>
         </details>
       )}
+      {(pane || knowledge.loaded) && knowledge.controls}
     </>
   );
 }

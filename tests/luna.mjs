@@ -851,8 +851,141 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
     )),
   );
   await toggle.click();
+  await configured.click();
+  const knowledge = page.locator("#knowledge");
+  const expand = () => knowledge.locator("summary").click();
+  const allow = button("Allow for this topic");
+  const disable = button("Turn sharing off");
+  const replacePack = button("Replace pack…");
+  await expand();
+  await button("Knowledge Pack details").focus();
+  await page
+    .getByRole("tooltip")
+    .getByText(/memory/)
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => (window.packResult = "Lantern".padEnd(120, "X")));
+  await button("Attach JSON…").click();
+  await allow.waitFor();
+  assert(
+    await knowledge
+      .locator("bdi")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  );
+  await shot("knowledge-long");
+  await allow.click();
+  await disable.waitFor();
+  for (const result of ["cancel", "bad"]) {
+    await page.evaluate((value) => (window.packResult = value), result);
+    await replacePack.click();
+    await disable.waitFor();
+    assert.match(await knowledge.innerText(), /LanternX/);
+  }
+  await knowledge.getByRole("alert").waitFor();
+  await shot("knowledge-error");
+  await page.evaluate(() => (window.packResult = "Lantern Library"));
+  await replacePack.click();
+  await allow.waitFor();
+  await shot("knowledge-loaded");
+  await allow.click();
+  await disable.waitFor();
+  await shot("knowledge-enabled");
+  await done();
+  await mode.filter({ hasText: /Pack on/ }).waitFor();
+  await button("Company, role or topic").click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Cache/ })
+    .first()
+    .click();
+  await mode.filter({ hasText: /Pack off/ }).waitFor();
+  await page.waitForFunction(() => window.granted === null);
+  await shot("knowledge-topic");
+  await mode.click();
+  await expand();
+  await allow.click();
+  await disable.click();
+  await allow.click();
+  await plain.click();
+  await knowledge.getByText("Loaded · Off").waitFor();
+  await button("Remove pack").waitFor();
+  await assisted.click();
+  if (!(await allow.isVisible())) await expand();
+  await allow.click();
+  await done();
+  await page.getByText(/including up to 4 pack facts/).waitFor();
+  await shot("knowledge-ready");
+  await toggle.click();
+  await button("Stop").waitFor();
+  const started = await page.evaluate(() => window.starts.at(-1));
+  assert.equal(started.knowledge, "mock-permission");
+  assert.equal(started.tag, "topic:cache");
+  assert.deepEqual(started.luna, await page.evaluate(() => window.granted));
+  await update(
+    turn("pack", "No match", [], {
+      status: "Generated",
+      claims: [
+        {
+          sentence: "I set expiry limits. Our team tested cache invalidation.",
+          sources: [1, 2],
+        },
+      ],
+      sources: {
+        1: { question: one.question, answer: one.answer },
+        2: {
+          background: true,
+          answer: "The team tested cache invalidation after writes.",
+        },
+      },
+    }),
+  );
+  await citation.click();
+  await source.getByText(/Background fact/).waitFor();
+  assert(
+    await toggle.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(
+        document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2),
+      );
+    }),
+  );
+  await shot("knowledge-source");
+  await toggle.click();
+  await mode.filter({ hasText: /Pack on/ }).click();
+  await expand();
+  await button("Remove pack").click();
+  await button("Attach JSON…").waitFor();
+  assert(
+    !(await page.evaluate(() =>
+      JSON.stringify(localStorage).includes("Lantern"),
+    )),
+  );
+  await done();
+  await configured.waitFor();
+  await toggle.click();
+  await button("Stop").waitFor();
+  assert(!("knowledge" in (await page.evaluate(() => window.starts.at(-1)))));
+  await toggle.click();
   await configured.waitFor();
   await page.getByTestId("input-summary").click();
   await pick("Audio input", "Listen to the call");
+  await done();
+  await configured.click();
+  await expand();
+  await button("Attach JSON…").click();
+  await allow.click();
+  await done();
+  await mode.filter({ hasText: /Pack on/ }).waitFor();
+  assert.equal(await disclosure.count(), 0);
+  await shot("knowledge-call");
+  await guide.focus();
+  assert.match(await hint.innerText(), /4 pack facts/);
+  await page.keyboard.press("Escape");
+  await mode.click();
+  await plain.click();
+  await expand();
+  await button("Remove pack").click();
+  await knowledge.waitFor({ state: "detached" });
+  await assisted.click();
   await done();
 }

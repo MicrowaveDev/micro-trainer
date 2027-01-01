@@ -118,6 +118,13 @@ impl Hub {
                 None => Ok(Value::Null),
             };
         }
+        #[cfg(early_live)]
+        let previous = state
+            .library
+            .clone()
+            .filter(|_| self.knowledge.authorized());
+        #[cfg(not(early_live))]
+        let previous: Option<Library> = None;
         state.generation += 1;
         if !state.active
             && !matches!(
@@ -138,6 +145,8 @@ impl Hub {
                 state.stale = false;
                 state.library = None;
                 state.revision.clear();
+                #[cfg(early_live)]
+                self.knowledge.revoke();
                 return Ok(Value::Null);
             }
             Action::Open => {
@@ -210,7 +219,16 @@ impl Hub {
         }
         let grant = state.grant.as_ref().unwrap();
         state.stale = result.is_err() && state.library.is_some();
-        state.revision = uuid::Uuid::new_v4().to_string();
+        // Start refreshes. Preserve an active grant only for an identical read.
+        if !matches!(request, Action::Refresh | Action::Remember { .. })
+            || state.stale
+            || state.revision.is_empty()
+            || !matches!((&previous,&state.library),(Some(a),Some(b)) if a.cards==b.cards)
+        {
+            state.revision = uuid::Uuid::new_v4().to_string();
+            #[cfg(early_live)]
+            self.knowledge.revoke();
+        }
         Ok(
             json!({"label":grant.label(),"catalog":grant.catalog().ok(),"selected":grant.selected,
             "saved":state.saved,"error":result.err(),"stale":state.stale,
@@ -309,6 +327,27 @@ mod tests {
         assert!(change(&mut hub, missing).is_err());
         let valid = selection(&hub, key, "different");
         change(&mut hub, valid).unwrap();
+        #[cfg(early_live)]
+        {
+            let scope = crate::session::Grant {
+                provider: "folder".into(),
+                mode: "typed".into(),
+                revision: hub.folder.revision.clone(),
+                tag: "different".into(),
+            };
+            let token = crate::knowledge::allow_example(&mut hub, scope.clone());
+            change(&mut hub, Action::Refresh).unwrap();
+            assert_eq!(hub.folder.revision, scope.revision);
+            assert!(hub
+                .knowledge
+                .snapshot(Some(&token), Some(&scope))
+                .unwrap()
+                .is_some());
+            fs::write(&md, "### 1. Secret\nRevised answer").unwrap();
+            change(&mut hub, Action::Refresh).unwrap();
+            assert_ne!(hub.folder.revision, scope.revision);
+            assert!(hub.knowledge.snapshot(Some(&token), Some(&scope)).is_err());
+        }
         let revision = hub.folder.revision.clone();
         let pick = selection(&hub, key, "different");
         fs::remove_file(&meta).unwrap();

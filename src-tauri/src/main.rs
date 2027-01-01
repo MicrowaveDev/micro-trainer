@@ -21,6 +21,8 @@ mod suggestions;
 use models::*;
 #[cfg(early_live)]
 mod key_file;
+#[cfg(early_live)]
+mod knowledge;
 mod language;
 #[cfg(any(early_live, test))]
 mod luna;
@@ -225,6 +227,8 @@ fn commit_library(
         hub.memora_id = id.clone();
         hub.search_enabled = search;
     } else {
+        #[cfg(early_live)]
+        hub.knowledge.revoke();
         hub.imported = Some(lib);
         hub.import_id = id.clone();
     }
@@ -376,6 +380,8 @@ fn main() {
             init,
             open_models,
             connection::interview_folder,
+            #[cfg(early_live)]
+            knowledge::knowledge,
             #[cfg(early_live)]
             key_file::luna_file,
             #[cfg(early_live)]

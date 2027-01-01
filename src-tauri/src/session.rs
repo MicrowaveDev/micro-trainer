@@ -30,13 +30,13 @@ enum Timing {
     AfterSpeech,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Grant {
-    revision: String,
-    tag: String,
-    mode: String,
-    provider: String,
+pub struct Grant {
+    pub revision: String,
+    pub tag: String,
+    pub mode: String,
+    pub provider: String,
 }
 
 #[derive(Clone, Deserialize, Default)]
@@ -47,6 +47,10 @@ pub struct Options {
     pub root: PathBuf,
     pub language: String,
     luna: Option<Grant>,
+    knowledge: Option<String>,
+    #[cfg(early_live)]
+    #[serde(skip)]
+    facts: Option<Arc<Vec<crate::knowledge::Fact>>>,
     #[cfg(early_live)]
     #[serde(skip)]
     selector: Option<Arc<crate::luna::Selector>>,
@@ -101,6 +105,8 @@ pub fn fixture() -> Library {
 }
 #[derive(Default)]
 pub struct Hub {
+    #[cfg(early_live)]
+    pub knowledge: crate::knowledge::Knowledge,
     #[cfg(early_live)]
     pub keys: crate::key_file::Credentials,
     pub folder: crate::connection::Connection,
@@ -302,6 +308,16 @@ impl Hub {
         }
         if opts.luna.is_some() && !opts.authorized(cfg!(early_live), &lib.cards) {
             return Err("Review the interview, topic and AI-assisted permission.".into());
+        }
+        #[cfg(not(early_live))]
+        if opts.knowledge.is_some() {
+            return Err("Knowledge unsupported".into());
+        }
+        #[cfg(early_live)]
+        {
+            opts.facts = self
+                .knowledge
+                .snapshot(opts.knowledge.as_deref(), opts.luna.as_ref())?;
         }
         let partials = opts.partials(cfg!(early_live), &lib.cards)?;
         #[cfg(early_live)]
@@ -590,6 +606,7 @@ impl Job {
                 self.tx.clone(),
                 dry,
                 self.opts.key_source.clone(),
+                self.opts.facts.take(),
             )));
         }
         if self.opts.mode == "typed" {
@@ -918,6 +935,10 @@ impl Job {
             s["elapsedMs"] = json!(duration);
             if repair.is_some() {
                 s["repair"] = json!("Running");
+            }
+            if self.opts.knowledge.is_some() {
+                // Completed sessions cannot retain cited pack excerpts after removal.
+                s["turns"] = json!([]);
             }
             s["status"] = json!(status);
             s["recognition"] = json!(recognition);

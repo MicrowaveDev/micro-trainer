@@ -2,7 +2,10 @@ import React, { useLayoutEffect, useRef, useState } from "react";
 
 export type Draft = {
   claims: { sentence: string; sources: number[] }[];
-  sources: Record<number, { question: string; answer: string }>;
+  sources: Record<
+    number,
+    { question?: string; answer: string; background?: boolean }
+  >;
 };
 
 export function DraftAnswer({
@@ -63,7 +66,11 @@ export function DraftAnswer({
                 <button ref={close} onClick={() => inspect(undefined)}>
                   Close source {open.id}
                 </button>
-                <strong>{draft.sources[open.id].question}</strong>
+                <strong>
+                  {draft.sources[open.id].background
+                    ? "Knowledge Pack · Background fact"
+                    : draft.sources[open.id].question}
+                </strong>
                 {draft.sources[open.id].answer}
               </aside>
             )}
