@@ -36,3 +36,29 @@ node contracts/check-knowledge-pack.cjs contracts/knowledge-pack.example.json
 ```
 
 Replace the example path with your file. The checker exits nonzero on invalid encoding, JSON, schema or duplicate IDs.
+
+## Interview v1
+
+Use one [UTF-8 JSON object](interviews/2024-02-29-demo.json) per preparation,
+at most 1 MiB. No extra or repeated keys. The required integer version is 1.
+The permanent document id matches the filename without .json and consists of
+a calendar date YYYY-MM-DD, a hyphen and a slug. Use preparation date, or
+document a review date privately when unknown. Slugs are 1–160 ASCII letters,
+digits, underscores or hyphens starting with a letter or digit. Company, role
+and language are required slugs or explicit null when unknown (use en, ru,
+or mul for mixed content). Keep the bank in a separate folder.
+
+Keep 1–1024 ordered questions. Each has a permanent slug id unique within
+the document (never renumber on reorder), question text, answer text or
+explicit null, and tags (0–5 distinct topic slugs, excluding company, role
+and interview prefixes followed by a hyphen or underscore, case insensitive).
+At most 512 distinct topics. Text is nonblank, trimmed, without NUL. Only
+answered items may include optional senior and example text. For an ordinary
+or Simple answer use answer. Do not embed private notes, research, prompts
+for the interviewer, provenance or approvals. These stay in original sources.
+
+Map ids to document_key and block_key. Preserve text and variant fields.
+Prepend known company: and role: tags then interview:id to each card's topics.
+Language is for authoring/search. Pending questions remain searchable in the
+CLI but produce no cards or discovery topics. A completely pending document
+cannot be selected. See [rejected objects](interviews/invalid.json).

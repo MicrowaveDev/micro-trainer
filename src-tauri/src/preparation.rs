@@ -1,9 +1,12 @@
+#[path = "preparation_json.rs"]
+mod json;
 use crate::Card;
+pub use json::parse_json;
 use serde::{Deserialize, Deserializer};
 use std::collections::BTreeMap;
 
 pub const FORMAT: &str =
-    "Unsupported interview format. Check numbered ### questions, answers and matching metadata.";
+    "Unsupported interview format. Check interview JSON or Markdown with matching metadata.";
 type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Deserialize)]

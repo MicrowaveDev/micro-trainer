@@ -21,6 +21,8 @@ type Result<T> = std::result::Result<T, &'static str>;
 pub struct Grant {
     #[serde(default)]
     pub indexing: Option<String>,
+    #[serde(default)]
+    json_index: bool,
     root: PathBuf,
     identity: (u64, u64),
     pub selected: Option<String>,
@@ -57,7 +59,8 @@ pub(crate) mod scoped {
             let m = self.0.metadata().map_err(|_| UNAVAILABLE)?;
             Ok((m.dev(), m.ino()))
         }
-        pub fn list(&self) -> Result<Vec<String>> {
+        pub fn list(&self, json_index: bool) -> Result<Vec<String>> {
+            let mut keys = std::collections::BTreeSet::new();
             let mut files = std::collections::BTreeSet::new();
             for (i, item) in Dir::read_from(&self.0)
                 .map_err(|_| UNAVAILABLE)?
@@ -70,6 +73,14 @@ pub(crate) mod scoped {
                 let Ok(name) = item.file_name().to_str() else {
                     continue;
                 };
+                // Reserve even malformed or linked JSON. Never fall through
+                // to Markdown when a replacement fails validation.
+                if let Some(stem) = name.strip_suffix(".json").filter(|s| dated(s)) {
+                    if json_index {
+                        keys.insert(stem.to_owned());
+                    }
+                    continue;
+                }
                 if ![".md", ".memora.json"]
                     .iter()
                     .any(|ext| name.strip_suffix(ext).is_some_and(dated))
@@ -88,17 +99,18 @@ pub(crate) mod scoped {
                     files.insert(name.to_owned());
                 }
             }
-            let keys: Vec<_> = files
-                .iter()
-                .rev()
-                .filter_map(|s| s.strip_suffix(".md"))
-                .filter(|s| files.contains(&format!("{s}.memora.json")))
-                .map(str::to_owned)
-                .collect();
+            keys.extend(
+                files
+                    .iter()
+                    .rev()
+                    .filter_map(|s| s.strip_suffix(".md"))
+                    .filter(|s| files.contains(&format!("{s}.memora.json")))
+                    .map(str::to_owned),
+            );
             if keys.len() > 256 {
                 return Err(LIMIT);
             }
-            Ok(keys)
+            Ok(keys.into_iter().rev().collect())
         }
         pub fn read(&self, name: &str) -> Result<Option<String>> {
             self.read_budget(name, &mut (1024 * 1024))
@@ -128,13 +140,36 @@ pub(crate) mod scoped {
             *budget -= size;
             bounded(file, size).map(Some)
         }
+        pub fn json(&self, stem: &str, budget: &mut u64) -> Result<Option<String>> {
+            self.read_budget(&format!("{stem}.json"), budget)
+        }
         pub fn entry(
             &self,
             stem: &str,
             grant: &str,
             budget: &mut u64,
-        ) -> Result<(Entry, String, Option<String>)> {
+            json_index: bool,
+        ) -> Result<(Entry, Source)> {
             use sha2::{Digest, Sha256};
+            if json_index {
+                if let Some(raw) = self.json(stem, budget)? {
+                    let (tags, cards) = crate::preparation::parse_json(stem, &raw)?;
+                    let token = format!(
+                        "{:x}",
+                        Sha256::digest(
+                            serde_json::to_vec(&(grant, stem, raw)).map_err(|_| FORMAT)?
+                        )
+                    );
+                    return Ok((
+                        Entry {
+                            key: stem.into(),
+                            tags,
+                            token,
+                        },
+                        Source::Json(cards),
+                    ));
+                }
+            }
             let meta = self
                 .read_budget(&format!("{stem}.memora.json"), budget)?
                 .ok_or(UNAVAILABLE)?;
@@ -152,11 +187,16 @@ pub(crate) mod scoped {
                     tags,
                     token,
                 },
-                meta,
-                extra,
+                Source::Markdown(meta, extra),
             ))
         }
     }
+}
+
+#[cfg(unix)]
+pub(crate) enum Source {
+    Json(Vec<Card>),
+    Markdown(String, Option<String>),
 }
 
 fn bounded(file: fs::File, limit: u64) -> Result<String> {
@@ -187,14 +227,14 @@ impl Grant {
     pub fn catalog(&self) -> Result<Catalog> {
         let grant = self.indexing.as_deref().ok_or(UNAVAILABLE)?;
         let dir = self.open()?;
-        let keys = dir.list()?;
+        let keys = dir.list(self.json_index)?;
         let mut budget = 16 * 1024 * 1024;
         let mut remaining = 1024 * 1024;
         let mut rows = 4096;
         let mut catalog = Catalog::default();
         for key in keys {
-            match dir.entry(&key, grant, &mut budget) {
-                Ok((entry, _, _)) => {
+            match dir.entry(&key, grant, &mut budget, self.json_index) {
+                Ok((entry, _)) => {
                     let size = serde_json::to_vec(&entry).map_err(|_| FORMAT)?.len() + 1;
                     if size > remaining || entry.tags.len() > rows {
                         catalog.limited = true;
@@ -227,12 +267,17 @@ impl Grant {
             .filter(|s| dated(s))
             .ok_or(UNAVAILABLE)?;
         let dir = self.open()?;
-        let (entry, meta, extra) = dir.entry(stem, grant, &mut (2 * 1024 * 1024))?;
+        let (entry, source) = dir.entry(stem, grant, &mut (2 * 1024 * 1024), self.json_index)?;
         if token != entry.token || (!tag.is_empty() && !entry.tags.iter().any(|t| t == tag)) {
             return Err("Interview changed. Reload in Settings or choose another preparation.");
         }
-        let md = dir.read(&format!("{stem}.md"))?.ok_or(UNAVAILABLE)?;
-        parse(stem, &md, &meta, extra.as_deref())
+        match source {
+            Source::Json(cards) => Ok(cards),
+            Source::Markdown(meta, extra) => {
+                let md = dir.read(&format!("{stem}.md"))?.ok_or(UNAVAILABLE)?;
+                parse(stem, &md, &meta, extra.as_deref())
+            }
+        }
     }
     #[cfg(not(unix))]
     pub fn select(&self, _: &str, _: &str) -> Result<Vec<Card>> {
@@ -254,6 +299,7 @@ impl Grant {
         Ok(Self {
             indexing: Some(uuid::Uuid::new_v4().to_string()),
             root,
+            json_index: true,
             identity,
             selected: None,
         })
@@ -268,7 +314,7 @@ impl Grant {
     }
     #[cfg(unix)]
     pub fn list(&self) -> Result<Vec<String>> {
-        self.open()?.list()
+        self.open()?.list(self.json_index)
     }
     #[cfg(unix)]
     pub fn cards(&self) -> Result<Vec<Card>> {
@@ -278,6 +324,11 @@ impl Grant {
             .filter(|s| dated(s))
             .ok_or(UNAVAILABLE)?;
         let dir = self.open()?;
+        if self.json_index {
+            if let Some(raw) = dir.json(stem, &mut (1024 * 1024))? {
+                return crate::preparation::parse_json(stem, &raw).map(|p| p.1);
+            }
+        }
         let read = |suffix: &str| dir.read(&format!("{stem}.{suffix}"));
         let meta = read("memora.json")?.ok_or(UNAVAILABLE)?;
         let extra = read("trainer.json")?;
@@ -394,6 +445,49 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
     const STEM: &str = "2026-01-02-practice";
+    #[test]
+    fn json_precedence_refresh_and_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        let file = data.join(format!("{STEM}.json"));
+        let raw = include_str!("../../contracts/interviews/2024-02-29-demo.json")
+            .replace("2024-02-29-demo", STEM);
+        fs::write(&file, &raw).unwrap();
+        let mut grant = Grant::new(data.into()).unwrap();
+        grant.selected = Some(STEM.into());
+        grant.json_index = false;
+        assert!(grant.list().unwrap().is_empty());
+        assert!(grant.cards().is_err());
+        grant.json_index = true;
+        fs::write(data.join(format!("{STEM}.md")), "### 1. Why?\nOld").unwrap();
+        fs::write(
+            data.join(format!("{STEM}.memora.json")),
+            r#"{"role":"test","topics":{"Why?":[]}}"#,
+        )
+        .unwrap();
+        assert_eq!(grant.list().unwrap(), [STEM]);
+        let token = grant.catalog().unwrap().entries.pop().unwrap().token;
+        assert_eq!(
+            grant.select(&token, "queues").unwrap()[0].answer,
+            "Absorb bursts."
+        );
+        fs::write(&file, raw.replace("Absorb bursts.", "Changed")).unwrap();
+        assert!(grant.select(&token, "queues").is_err());
+        assert_eq!(grant.cards().unwrap()[0].answer, "Changed");
+        for bad in ["{".to_owned(), " ".repeat(1024 * 1024 + 1)] {
+            fs::write(&file, bad).unwrap();
+            assert!(grant.cards().is_err());
+            assert_eq!(grant.catalog().unwrap().skipped, 1);
+        }
+        let other = data.join("other");
+        fs::rename(&file, &other).unwrap();
+        fs::write(&other, raw).unwrap();
+        symlink(&other, &file).unwrap();
+        assert!(grant.cards().is_err());
+        fs::remove_file(&file).unwrap();
+        fs::hard_link(&other, &file).unwrap();
+        assert!(grant.cards().is_err());
+    }
     #[test]
     fn recording_aliases_and_unsafe_preferences() {
         let dir = tempfile::tempdir().unwrap();

@@ -2416,11 +2416,11 @@ function App() {
                         <>
                           <div className="with-help">
                             <small>
-                              Only the selected interview is opened.
+                              Scan dated JSON and metadata locally.
                             </small>
                             <Help
                               label="Interview folder"
-                              text="Micro Trainer indexes dated metadata locally to list interviews and topics. It reads Markdown only for your selection."
+                              text="To list topics, Micro Trainer reads dated JSON files in full and checks Markdown metadata. Only selected Markdown opens."
                             />
                           </div>
                           <button
@@ -2461,8 +2461,8 @@ function App() {
                           </small>
                           {!entries.length && !folder.error && (
                             <small>
-                              Look for YYYY-MM-DD-name.md with a matching
-                              .memora.json file.
+                              Use YYYY-MM-DD-name.json or .md with matching
+                              .memora.json metadata.
                             </small>
                           )}
                           <div className="with-help">
@@ -2475,7 +2475,7 @@ function App() {
                             />
                             <Help
                               label="Reopen on launch"
-                              text="Saves folder access, path, identity and interview selection locally. Launch refreshes metadata and reloads the selection even after a source change."
+                              text="Saves folder access, path, identity and interview selection locally. Launch scans JSON and metadata and reloads the selection even after a source change."
                             />
                           </div>
                         </>
@@ -2920,7 +2920,7 @@ function App() {
                 {info?.folderSupported && !folder?.label && (
                   <>
                     <small>
-                      Index metadata locally. Only selected Markdown opens.
+                      Scan dated JSON and metadata locally.
                     </small>
                     <button
                       type="button"
