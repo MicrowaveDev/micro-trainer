@@ -57,3 +57,14 @@ node contracts/check-knowledge-pack.cjs "$pack"
 ```
 
 Expect a nonzero exit and `Duplicate ID at evidence[1]`. Index 1 means the second entry. Different text still requires distinct IDs. Restore `lantern-revision`, save and rerun the command. The original success message confirms the repair.
+
+## Attach and remove the pack offline
+
+This optional walkthrough uses a fresh [desktop build](../README.md) on Apple silicon with `whisper` or `whisper-cpu`. You can leave the microphone, models and OpenAI key unconfigured. On other builds the file checks above still work.
+
+1. With the sample library, choose **Try without recording**, press Enter on **What is a cache?** and check for a prepared answer. Choose **Stop**.
+2. In **Settings → Question input**, choose **Type questions**. In **Answer source**, select **Local JSON** and use **Import cards** to open [contracts/cards.json](../contracts/cards.json). This gives you a fictional interview library. Sample hides the AI-assisted controls.
+3. Open **Suggestions → AI-assisted → Knowledge Pack → Attach JSON…**. Choose the repaired `lantern.json`. On macOS press Shift–Command–G in the picker and paste the path printed earlier. Expect **Loaded · Off** and **2 facts**. The pack stays in memory. Loading it gives no permission to share.
+4. Choose **Remove pack**. Check that **Attach JSON…** returns and the pack name disappears. Choose **Local → Done → Start typing** and submit **What is a cache?** again. The imported cards still work without the pack.
+
+For actual [AI-assisted answers](../README.md#optional-ai-assisted-answers), review the [sharing rules](../README.md#experimental-knowledge-pack) first. **Allow for this topic** makes every fact eligible regardless of tags. OpenAI may receive up to four facts per eligible question, charge for processing and retain data. After quitting, attach the file and grant permission again if needed.

@@ -88,7 +88,7 @@ Generated text and citation details stay in the in-memory session snapshot. They
 
 ### Experimental Knowledge Pack
 
-On supported AI-assisted builds, choose **Settings → Suggestions → AI-assisted → Knowledge Pack → Attach JSON…**. Select one [reviewed v1 file](docs/knowledge-pack-authoring.md) up to 16 MiB. Check the name and fact count. **Loaded · Off** keeps all facts local. The app holds a frozen copy in memory. Use **Replace pack…** to read edits. Cancelling or choosing an invalid replacement keeps the previous copy and permission.
+On Apple silicon with `whisper` or `whisper-cpu`, select **Interview folder** or **Local JSON** first. Starting from Sample? [Try a fictional pack offline](docs/knowledge-pack-authoring.md#attach-and-remove-the-pack-offline). Choose **Settings → Suggestions → AI-assisted → Knowledge Pack → Attach JSON…**. Select one [reviewed v1 file](docs/knowledge-pack-authoring.md) up to 16 MiB. Check the name and fact count. **Loaded · Off** keeps all facts local. The app holds a frozen copy in memory. Use **Replace pack…** to read edits. Cancelling or choosing an invalid replacement keeps the previous copy and permission.
 
 Review the displayed library, topic and input. **Allow for this topic** lets OpenAI receive up to four facts per eligible question after Start. Every fact is eligible regardless of tags. Charges and retention may apply. Check **Pack on** before Start. This permission survives Stop for the same scope. Changing the library, its cards, topic, input, AI mode or pack clears it. **Turn sharing off** keeps the copy. **Remove pack** or quitting discards it. Reattach and allow again after relaunch. No pack path or permission is saved.
 
