@@ -1,9 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useReview, ReviewResult, type Review } from "./review";
 import { DraftAnswer, type Draft } from "./draft";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { Selection, type KeyAction, type LunaKey } from "./selection";
-import { useKnowledge } from "./knowledge";
+import { useKnowledge, type Pack } from "./knowledge";
 import { useSuggestions } from "./suggestions";
 import { useSpeech } from "./speech";
 import "./style.css";
@@ -94,6 +95,7 @@ type Turn = {
   endMs: number;
 };
 type Snapshot = {
+  review?: Review;
   recognition?: { status: string; cause?: string };
   repair?: string;
   liveId?: string | null;
@@ -139,6 +141,7 @@ function defaultTag(folder?: Interview | null) {
   );
 }
 type Init = {
+  knowledge?: Pack;
   folderSupported?: boolean;
   folder?: Interview;
   earlyAvailable?: boolean;
@@ -192,6 +195,7 @@ function App() {
   const library = useRef<HTMLDivElement>(null);
   const anchor = useRef<{ row: HTMLElement; top: number } | null>(null);
   const explicitTopic = useRef(false);
+  const review = useReview();
   const [refreshing, refresh] = useState(false);
   const [sessionGpt, setSessionGpt] = useState(false);
   const [gpt, enableGpt] = useState(false),
@@ -745,7 +749,10 @@ function App() {
   useEffect(() => {
     invoke<Init>("init")
       .then((v) => {
-        const { folder: restored, ...init } = v;
+        const { folder: restored, knowledge: savedPack, ...init } = v;
+        knowledge.restore(savedPack);
+        const approved = !v.demo && restored && savedPack?.permission;
+        if (approved) explicitTopic.current = true;
         setInfo(init);
         if (v.probe) {
           (v.provider === "import" ? setImported : setRemote)({
@@ -774,9 +781,13 @@ function App() {
         set((c) => ({
           ...c,
           root,
-          mode: v.demo ? "demo" : "device",
+          mode: v.demo ? "demo" : approved ? approved.mode : "device",
           provider: restored ? "folder" : "fixture",
-          tag: restored ? defaultTag(restored) : restoredTag(v.cards),
+          tag: approved
+            ? approved.tag
+            : restored
+              ? defaultTag(restored)
+              : restoredTag(v.cards),
         }));
         if (restored) {
           setFolder(restored);
@@ -1167,6 +1178,11 @@ function App() {
       const sessionId = await invoke<string>("start", {
         options: {
           ...cfg,
+          review:
+            review.enabled &&
+            !trial &&
+            ["typed", "device"].includes(mode) &&
+            ["import", "folder"].includes(cfg.provider),
           libraryId: loadedSource?.id,
           ...(localFolder
             ? { revision: reviewed?.revision, stale: approvedStale }
@@ -1227,6 +1243,7 @@ function App() {
           document.querySelector<HTMLInputElement>(".ask input")?.select(),
         );
     } catch (e) {
+      knowledge.failedStart(String(e));
       if (String(e).startsWith("Search setup changed."))
         suggestions.invalidate(String(e));
       report(e);
@@ -1332,7 +1349,7 @@ function App() {
   );
   const selectedTopic = currentTopic?.label;
   const knowledge = useKnowledge(
-    accepted && lunaEnabled
+    accepted && (lunaEnabled || checkingLuna)
       ? {
           provider: cfg.provider,
           mode: cfg.mode,
@@ -1350,6 +1367,9 @@ function App() {
       .join(" · "),
     busy,
     wait,
+    !!(localFolder && folder?.saved),
+    checkingLuna,
+    fail,
   );
   const matches = React.useMemo(
     () =>
@@ -1365,7 +1385,12 @@ function App() {
   );
   // Only a recording checkpoint supplies a path. Failed starts stay in setup.
   const failedRecording = s.status === "Failed" && !!s.path;
-  if (failedRecording || ["Saved", "Partial"].includes(s.status)) {
+  const typedReview = s.status === "Idle" && !!s.review;
+  if (
+    typedReview ||
+    failedRecording ||
+    ["Saved", "Partial"].includes(s.status)
+  ) {
     const partial = s.status === "Partial" || failedRecording;
     const repairing = !partial && s.repair === "Running";
     const transcript = !partial && s.recognition?.status === "Partial";
@@ -1383,15 +1408,19 @@ function App() {
             <Icon name={partial ? "warning" : "check"} />
           </div>
           <h1 role="status">
-            {failedRecording
-              ? "Recording failed"
-              : partial
-                ? "Recording incomplete"
-                : "Recording saved"}
+            {typedReview
+              ? "Typing session ended"
+              : failedRecording
+                ? "Recording failed"
+                : partial
+                  ? "Recording incomplete"
+                  : "Recording saved"}
           </h1>
-          <p className="duration">
-            Session time · <span>{elapsed(s.elapsedMs)}</span>
-          </p>
+          {!typedReview && (
+            <p className="duration">
+              Session time · <span>{elapsed(s.elapsedMs)}</span>
+            </p>
+          )}
           {(partial || s.error) && (
             <p role="alert">
               {s.error ||
@@ -1440,6 +1469,7 @@ function App() {
               </details>
             </>
           )}
+          {s.review && <ReviewResult review={s.review} />}
           {error && <p role="alert">{error}</p>}
         </section>
         {repairing ? (
@@ -2114,8 +2144,9 @@ function App() {
           </p>
           <p>
             <b>Storage.</b> Your chosen folder may sync recordings and
-            transcripts. Demo and replay save their own tracks. Text mode
-            records nothing.
+            transcripts. Demo and replay save their own tracks. Typing captures
+            no audio. Optional session reviews save questions, answers and drafts
+            locally until you delete them.
           </p>
           <p>
             <b>Memora search</b> sends questions to your connected server and
@@ -2126,7 +2157,8 @@ function App() {
             <b>GPT</b> sends eligible questions to OpenAI. AI-assisted answers
             can be selected or drafted. This also sends up to ten question and
             answer pairs when enabled in Settings. Separately approved Knowledge
-            Pack facts can replace up to four pairs. Charges and data retention
+            Pack facts can replace up to four pairs. Folder approval includes
+            new and edited facts. Charges and data retention
             may apply.
           </p>
           <p>Accept once on this device. Withdraw in Settings.</p>
@@ -2168,7 +2200,11 @@ function App() {
           ) : !recording ? (
             <b role="status">{s.status}…</b>
           ) : typed ? (
-            <b>Text only · No recording</b>
+            <b>
+              {review.enabled && localLibrary
+                ? "Text only · Review on"
+                : "Text only · No recording"}
+            </b>
           ) : (
             <>
               <time aria-label="Recording">● {elapsed(s.elapsedMs)}</time>
@@ -2323,6 +2359,7 @@ function App() {
                       </details>
                     </>
                   )}
+                  {review.controls}
                 </Section>
                 <Section {...groupProps} name="library" status={librarySummary}>
                   <Picker
@@ -2598,20 +2635,25 @@ function App() {
                     cfg.provider !== "import" &&
                     libraryStatus}
                 </Section>
-                {(showSelection || (localSpeech && cards)) && (
+                {(showSelection ||
+                  knowledge.loaded ||
+                  (localSpeech && cards)) && (
                   <Section
                     {...groupProps}
                     name="suggestions"
                     status={
-                      showSelection && (preferLuna || !localSpeech)
-                        ? selectionStatus
-                        : manualInput
-                          ? "Manual entry"
-                          : canSuggest
-                            ? "Automatic"
-                            : "After speech"
+                      !showSelection && knowledge.loaded
+                        ? "Pack off"
+                        : showSelection && (preferLuna || !localSpeech)
+                          ? selectionStatus
+                          : manualInput
+                            ? "Manual entry"
+                            : canSuggest
+                              ? "Automatic"
+                              : "After speech"
                     }
                   >
+                    {!showSelection && knowledge.loaded && knowledge.controls}
                     {showSelection && open === "suggestions" && (
                       <Selection
                         credential={
@@ -3074,7 +3116,11 @@ function App() {
                   )}
                   {typed ? (
                     <p>
-                      {searchable ? "No recording." : "Live search is off."}
+                      {!searchable
+                        ? "Live search is off."
+                        : review.enabled && localLibrary
+                          ? "No audio · Review on"
+                          : "No recording."}
                     </p>
                   ) : cfg.mode !== "device" ? (
                     <p>{audioNotice}</p>

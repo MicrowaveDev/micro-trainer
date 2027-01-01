@@ -10,10 +10,10 @@ use tauri::{Manager, State};
 
 #[derive(Default)]
 pub struct Connection {
-    grant: Option<Grant>,
+    pub(crate) grant: Option<Grant>,
     // Keep preparation cards separate from imports and Memora.
     pub library: Option<Library>,
-    saved: bool,
+    pub(crate) saved: bool,
     pub active: bool,
     pub stale: bool,
     pub revision: String,
@@ -102,7 +102,7 @@ impl Hub {
         Ok(Value::Null)
     }
 
-    fn change_folder(
+    pub(crate) fn change_folder(
         &mut self,
         store: &Path,
         request: Action,
@@ -220,7 +220,7 @@ impl Hub {
         let grant = state.grant.as_ref().unwrap();
         state.stale = result.is_err() && state.library.is_some();
         // Start refreshes. Preserve an active grant only for an identical read.
-        if !matches!(request, Action::Refresh | Action::Remember { .. })
+        if !matches!(request, Action::Refresh)
             || state.stale
             || state.revision.is_empty()
             || !matches!((&previous,&state.library),(Some(a),Some(b)) if a.cards==b.cards)

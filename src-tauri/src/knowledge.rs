@@ -1,12 +1,22 @@
-//! One launch-only snapshot. Paths, search metadata and permission stay native.
+//! Native picker grants and immutable per-session evidence.
+use crate::folder::Grant as Folder;
 use crate::{
     session::{usable, Grant, Hub},
     Store,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::path::PathBuf;
 use std::{collections::HashSet, io::Read, path::Path, sync::Arc};
 use uuid::Uuid;
+mod directory;
+mod remember;
+const STORAGE: &str =
+    "Check app storage. Saved Knowledge sharing may resume after restart. Retry disconnecting.";
+const UNAVAILABLE: &str =
+    "Check the Knowledge folder for valid v1 JSON files without links, then reconnect.";
+const TOO_LARGE: &str =
+    "Choose a smaller Knowledge folder and reconnect (32 JSON files, 500 facts, 16 MiB total).";
 
 const LIMIT: u64 = 16 * 1024 * 1024;
 const INVALID: &str = "Choose a valid v1 knowledge pack (JSON, up to 16 MiB).";
@@ -48,17 +58,22 @@ fn read(path: &Path) -> Result<Pack> {
         )
         .map_err(|_| INVALID)?,
     );
+    let mut budget = LIMIT;
+    parse(file, &mut budget)
+}
+fn parse(file: std::fs::File, budget: &mut u64) -> Result<Pack> {
     let meta = file.metadata().map_err(|_| INVALID)?;
-    if !meta.is_file() || meta.len() > LIMIT {
+    if !meta.is_file() || meta.len() > *budget {
         return Err(INVALID);
     }
     let mut data = String::new();
-    file.take(LIMIT + 1)
+    file.take(*budget + 1)
         .read_to_string(&mut data)
         .map_err(|_| INVALID)?;
-    if data.len() as u64 > LIMIT {
+    if data.len() as u64 > *budget {
         return Err(INVALID);
     }
+    *budget -= data.len() as u64;
     let pack: Pack = serde_json::from_str(data.strip_prefix('\u{feff}').unwrap_or(&data))
         .map_err(|_| INVALID)?;
     let mut ids = HashSet::new();
@@ -82,6 +97,10 @@ fn read(path: &Path) -> Result<Pack> {
 #[derive(Default)]
 pub struct Knowledge {
     generation: u64,
+    store: Option<PathBuf>,
+    folder: Option<Folder>,
+    unreadable: bool,
+    withdrawal_failed: bool,
     loaded: Option<(String, Arc<Vec<Fact>>)>,
     // Replaced atomically with the pack. A new allowance always gets a fresh token.
     permission: Option<(String, Grant)>,
@@ -92,17 +111,29 @@ impl Knowledge {
     }
     pub fn revoke(&mut self) {
         self.generation += 1;
-        self.permission = None;
+        if self.permission.take().is_some() {
+            if let Some(folder) = &self.folder {
+                self.withdrawal_failed = self.save(folder, None).is_err();
+            }
+        }
     }
     fn replace(&mut self, generation: u64, pack: Pack) -> Result<Value> {
         if generation != self.generation {
             return Err(CHANGED);
         }
-        self.revoke();
+        self.forget()?;
+        Ok(self.install(pack))
+    }
+    fn install(&mut self, pack: Pack) -> Value {
+        self.generation += 1;
+        self.permission = None;
         let revision = Uuid::new_v4().to_string();
-        let summary = json!({"name":pack.name,"count":pack.evidence.len(),"revision":revision});
+        let mut summary = json!({"name":pack.name,"count":pack.evidence.len(),"revision":revision});
         self.loaded = Some((revision, Arc::new(pack.evidence)));
-        Ok(summary)
+        if self.folder.is_some() || self.unreadable {
+            summary["folder"] = json!(true);
+        }
+        summary
     }
     pub fn snapshot(
         &mut self,
@@ -112,10 +143,23 @@ impl Knowledge {
         self.generation += 1;
         if let (Some((current, grant)), Some((_, facts))) = (&self.permission, &self.loaded) {
             if Some(current.as_str()) == token && Some(grant) == scope {
+                if let Some(folder) = &self.folder {
+                    match directory::scan(folder) {
+                        Ok(pack) => return Ok(Some(Arc::new(pack.evidence))),
+                        Err(reason) => {
+                            self.revoke();
+                            return Err(if self.withdrawal_failed {
+                                STORAGE
+                            } else {
+                                reason
+                            });
+                        }
+                    }
+                }
                 return Ok(Some(facts.clone()));
             }
         }
-        self.permission = None;
+        self.revoke();
         if token.is_some() {
             Err(CHANGED)
         } else {
@@ -127,7 +171,8 @@ impl Knowledge {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
-    Choose,
+    Choose {},
+    ChooseFolder {},
     Remove { revision: String },
     Allow { revision: String, scope: Grant },
     Revoke { token: String },
@@ -161,12 +206,24 @@ impl Hub {
                 {
                     return Err(CHANGED);
                 }
-                state.revoke();
+                if state.unreadable {
+                    return Err(STORAGE);
+                }
+                if let Some(folder) = &state.folder {
+                    directory::scan(folder)?;
+                    state.save(folder, remember::approval(&self.folder, &scope))?;
+                    state.withdrawal_failed = false;
+                }
+                state.generation += 1;
                 let token = Uuid::new_v4().to_string();
                 state.permission = Some((token.clone(), scope));
                 Ok(json!(token))
             }
             Request::Remove { revision } if current == Some(&revision) => {
+                if let Err(reason) = state.forget() {
+                    state.revoke();
+                    return Err(reason);
+                }
                 state.revoke();
                 state.loaded = None;
                 Ok(Value::Null)
@@ -174,6 +231,9 @@ impl Hub {
             Request::Revoke { token } => {
                 if state.permission.as_ref().is_some_and(|(t, _)| t == &token) {
                     state.revoke()
+                }
+                if state.withdrawal_failed {
+                    return Err(STORAGE);
                 }
                 Ok(Value::Null)
             }
@@ -183,7 +243,7 @@ impl Hub {
 }
 #[tauri::command]
 pub async fn knowledge(store: tauri::State<'_, Store>, request: Request) -> Result<Value> {
-    if !matches!(request, Request::Choose) {
+    if !matches!(request, Request::Choose {} | Request::ChooseFolder {}) {
         return store.lock().unwrap().manage_knowledge(request);
     }
     let generation = {
@@ -194,21 +254,38 @@ pub async fn knowledge(store: tauri::State<'_, Store>, request: Request) -> Resu
         hub.knowledge.generation += 1;
         hub.knowledge.generation
     };
-    let Some(file) = rfd::AsyncFileDialog::new()
-        .add_filter("Knowledge pack", &["json"])
-        .pick_file()
-        .await
-    else {
+    let folder = matches!(request, Request::ChooseFolder {});
+    let picker = rfd::AsyncFileDialog::new();
+    let Some(file) = (if folder {
+        picker.pick_folder().await
+    } else {
+        picker
+            .add_filter("Knowledge pack", &["json"])
+            .pick_file()
+            .await
+    }) else {
         return Ok(Value::Null);
     };
-    let pack = tauri::async_runtime::spawn_blocking(move || read(file.path()))
-        .await
-        .map_err(|_| INVALID)??;
+    let (selected, pack) = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+        if folder {
+            let mut selected = Folder::new(file.path().into()).map_err(|_| UNAVAILABLE)?;
+            selected.indexing = None;
+            let pack = directory::scan(&selected)?;
+            Ok((Some(selected), pack))
+        } else {
+            Ok((None, read(file.path())?))
+        }
+    })
+    .await
+    .map_err(|_| INVALID)??;
     let mut hub = store.lock().unwrap();
     if hub.busy() {
         return Err(CHANGED);
     }
-    hub.knowledge.replace(generation, pack)
+    match selected {
+        Some(folder) => hub.knowledge.connect(generation, folder, pack),
+        None => hub.knowledge.replace(generation, pack),
+    }
 }
 
 #[cfg(test)]
@@ -387,3 +464,6 @@ mod tests {
         assert_eq!(frozen[0].id, "lantern-trial");
     }
 }
+
+#[cfg(test)]
+mod reconnect_tests;

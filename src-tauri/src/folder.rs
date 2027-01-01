@@ -27,7 +27,7 @@ pub struct Grant {
 }
 
 #[cfg(unix)]
-mod scoped {
+pub(crate) mod scoped {
     use super::*;
     use rustix::fs::{openat, Dir, Mode, OFlags};
     use std::os::unix::fs::MetadataExt;
@@ -259,7 +259,7 @@ impl Grant {
         })
     }
     #[cfg(unix)]
-    fn open(&self) -> Result<scoped::Directory> {
+    pub(crate) fn open(&self) -> Result<scoped::Directory> {
         let dir = scoped::Directory::open(&self.root)?;
         if dir.identity()? != self.identity {
             return Err(UNAVAILABLE);
@@ -329,6 +329,18 @@ impl Grant {
             .unwrap_or("Folder")
     }
     pub fn restore(store: &Path) -> Result<Option<Self>> {
+        let Some(grant): Option<Self> = Self::read_state(store)? else {
+            return Ok(None);
+        };
+        if !grant.root.is_absolute() || grant.selected.as_ref().is_some_and(|s| !dated(s)) {
+            return Err(STORAGE);
+        }
+        Ok(Some(grant))
+    }
+    pub fn save(&self, store: &Path) -> Result<()> {
+        Self::write_state(store, self)
+    }
+    pub(crate) fn read_state<T: serde::de::DeserializeOwned>(store: &Path) -> Result<Option<T>> {
         match store.symlink_metadata() {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Ok(m) if m.is_file() => {}
@@ -354,17 +366,17 @@ impl Grant {
             }
             file
         };
-        let grant: Self = serde_json::from_str(&bounded(file, 16384)?).map_err(|_| STORAGE)?;
-        if !grant.root.is_absolute() || grant.selected.as_ref().is_some_and(|s| !dated(s)) {
-            return Err(STORAGE);
-        }
+        let grant: T = serde_json::from_str(&bounded(file, 16384)?).map_err(|_| STORAGE)?;
         Ok(Some(grant))
     }
-    pub fn save(&self, store: &Path) -> Result<()> {
+    pub(crate) fn write_state(store: &Path, value: &impl Serialize) -> Result<()> {
         let dir = store.parent().ok_or(STORAGE)?;
         fs::create_dir_all(dir).map_err(|_| STORAGE)?;
         let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|_| STORAGE)?;
-        let bytes = serde_json::to_vec(self).map_err(|_| STORAGE)?;
+        let bytes = serde_json::to_vec(value).map_err(|_| STORAGE)?;
+        if bytes.len() > 16384 {
+            return Err(STORAGE);
+        }
         file.write_all(&bytes).map_err(|_| STORAGE)?;
         file.persist(store).map_err(|_| STORAGE)?;
         Ok(())

@@ -31,3 +31,5 @@ For the Unix [offline evaluation CLI](docs/interview-eval.md), run `cargo test -
 For [contextual Live replay](experiments/context-replay/README.md), run the offline Python and native synthetic checks first. Keep debug pipe logs, model files, private recordings and evaluation results outside Git. Separate WebView display acknowledgements from actual on-screen visibility.
 
 For [Early](docs/early-live.md), test transcription and Tauri with and without Whisper. On macOS arm64 test the desktop features `whisper` and `whisper-cpu` separately. Run optional synthetic WAV and E5 tests in fresh processes with trusted local models. Check exit status after teardown. Keep recordings, packs and outputs outside Git.
+
+For [local review and remembered knowledge folders](docs/knowledge-g.md), use synthetic data and private temporary directories. Check Stop with and without review, skipped and late turns, review write failure, restart with the same and changed scope, invalid folders, withdrawal and disconnect. Never copy review logs into a knowledge folder or use saved drafts as verified facts.

@@ -49,7 +49,7 @@ Review requirements: use the full B check and project only the reviewed fact. Pr
 - Two independent builds with reversed inputs yielded identical bytes. Only the reviewed fact fields were present. Removing one source left three valid facts. Removing all grants or repeating an eligible ID caused failure without a new file. Existing copies require separate retirement after revocation. The producer currently rechecks the catalog per selected fact. Measure this cost before a bulk export.
 - **F · [authoring guide](knowledge-pack-authoring.md) verified.** Using only public contract files and a primed npm cache, the coordinator ran the guide on Node 22, rewrote both fictional facts, reproduced the duplicate-ID error and repaired it. All 12 contract checks passed. This is a technical walkthrough. Desktop connection and removal were deferred to F after E.
 
-C and F preparation made no paid calls. [Stage D results](knowledge-d.md) show improved source coverage and one unsupported title qualifier. [Stage E](knowledge-e.md#results) passed a separate synthetic safety check and implements experimental opt-in sharing. Real interview quality remains open. Stage G is deferred.
+C and F preparation made no paid calls. [Stage D results](knowledge-d.md) show improved source coverage and one unsupported title qualifier. [Stage E](knowledge-e.md#results) passed a separate synthetic safety check and implements experimental opt-in sharing. Real interview quality remains open. See [Stage G and folder reconnection](knowledge-g.md) for the next implementation and checks.
 
 ### F · Contributor walkthrough after E (#153)
 

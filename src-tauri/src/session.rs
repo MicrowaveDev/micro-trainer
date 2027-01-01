@@ -45,6 +45,9 @@ pub struct Options {
     #[serde(skip)]
     lifecycle: Arc<repair::Lifecycle>,
     pub root: PathBuf,
+    pub review: bool,
+    #[serde(skip)]
+    pub review_home: Option<PathBuf>,
     pub language: String,
     luna: Option<Grant>,
     knowledge: Option<String>,
@@ -478,6 +481,7 @@ fn wav(path: PathBuf) -> Result<Wav, String> {
 mod load;
 mod queue;
 mod repair;
+mod review;
 
 struct Decoder {
     input: queue::Input,
@@ -615,6 +619,7 @@ impl Job {
                 self.commands(None, true)?;
                 thread::sleep(Duration::from_millis(15));
             }
+            self.finish_review(id);
             self.update(|s| {
                 s["turns"] = json!([]);
                 s["status"] = json!("Idle");
@@ -648,6 +653,11 @@ impl Job {
             if self.stopped() {
                 self.update(|s| s["status"] = json!("Idle"));
                 return Ok(());
+            }
+            if self.opts.review_enabled() {
+                if let Some(early) = &mut self.early {
+                    early.review = Some(Vec::new());
+                }
             }
             if self.early.is_some() {
                 self.update(|s| s["liveId"] = Value::Null);
@@ -906,6 +916,7 @@ impl Job {
             self.reason.get_or_insert(e);
         }
         let outcome = a.finish_report(self.reason.clone());
+        self.finish_review(id);
         let repair = outcome
             .as_ref()
             .is_ok_and(repair::eligible)
@@ -1125,17 +1136,18 @@ impl Job {
                         t["luna"]=result;
                     }
                 }),
-                Command::Pending(id, rev) if live => self.update(|s| {
+                Command::Pending(id, rev) if live && !self.stopped() => self.update(|s| {
                     if let Some(t) = s["turns"]
                         .as_array_mut()
                         .unwrap()
                         .iter_mut()
                         .find(|t| t["turnId"] == id && t["revision"] == rev)
                     {
+                        t["fallback"] = json!(true);
                         t["result"] = json!("Waiting for GPT…")
                     }
                 }),
-                Command::Answer(id, rev, result) if live => self.update(|s| {
+                Command::Answer(id, rev, result) if live && !self.stopped() => self.update(|s| {
                     if let Some(t) = s["turns"]
                         .as_array_mut()
                         .unwrap()
@@ -2397,7 +2409,7 @@ mod tests {
         assert!(!hub.busy());
     }
     #[cfg(early_live)]
-    fn early_job() -> (Job, impl Fn(Option<usize>) -> crate::early::Decision) {
+    pub(super) fn early_job() -> (Job, impl Fn(Option<usize>) -> crate::early::Decision) {
         let (early, rank) = crate::early::Live::controlled();
         let (tx, rx) = mpsc::channel();
         let state = Arc::new(Mutex::new(json!({"turns":[],"sequence":0})));
