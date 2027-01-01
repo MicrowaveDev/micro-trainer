@@ -22,7 +22,7 @@ Check duplicate IDs separately, even with different text. Use a standard schema 
 | F · Contributor guide | Draft after A in parallel with B–D, finalize after E | Someone outside the project can create a pack from a fictional project, validate, connect and remove it using only public instructions. Explain costs, supported platforms and privacy. Verify the original no-pack walkthrough. |
 | G · Retrospective | E, parallel to finishing F | Optional local review of missed questions and drafts with source revisions. Test opt-out, deletion and rejection. No automatic promotion, provider calls or reuse of unreviewed output. Changes re-enter B and C. |
 
-Stop at A and B in this iteration. No new service, databases, plug-ins or mass migration. Decide the candidate allocation in D using measured displacement. Defer storage and retention choices to G. The coordinator owns this plan and the combined review.
+No new service, databases, plug-ins or mass migration. Decide the candidate allocation in D using measured displacement. Defer storage and retention choices to G. The coordinator owns this plan and the combined review.
 
 ## A and B results
 
@@ -30,9 +30,9 @@ Stop at A and B in this iteration. No new service, databases, plug-ins or mass m
 - **B verified** in a separate producer. All 26 Python tests passed, including 15 existing checks. A second review identified that requiring permission for a separate service could pressure authors to share a report. Local source approval is independent. The digest changes when metadata alone or an unapproved duplicate changes merged tags. No changes to existing synchronization. Human review still establishes who performed each action.
 - **Boundary verified** with a disposable synthetic root. A reviewed fact passed the public checker inside a manually assembled pack. A repeated ID was rejected. Revoking the local source blocked further validation. Producer review alone cannot guarantee public format compliance. No real materials were exported and no model calls were made.
 
-Next is C. Run both checks on the final output. No automatic exporter, desktop import, retrieval comparison or live session was exercised in A–B.
+A–B covered validation only. The next iteration tests actual local export.
 
-## C and F preparation · parallel iteration
+## C and F preparation · parallel iteration · #147
 
 A and B are available. Freeze v1 at af5e0a7. Both sessions use synthetic inputs for development. The coordinator owns this log and checks the boundary. Neither branch depends on the other.
 
@@ -42,3 +42,11 @@ A and B are available. Freeze v1 at af5e0a7. Both sessions use synthetic inputs 
 - **Joint gate** run both test suites, validate the producer output with the unchanged public checker and independently repeat the guide. Record limitations. Defer D, live retrieval, UI, providers and release.
 
 Review requirements: use the full B check and project only the reviewed fact. Preserve attribution and metric scope in text, without inherited tags. Build twice with reversed inputs. Use new destinations, report only positions and safe reasons, and verify partial and full revocation. Full revocation must fail without writing a pack. Run A on fresh successful outputs. Use simulated grants only in an isolated pilot. F should reuse the existing setup and example with one repair exercise.
+
+## C and F preparation results
+
+- **C · offline pilot verified.** Four English facts from three project reports passed a local full review check and the unmodified public validator. Source versions and final tags matched the working catalog. A personal evaluation role was separated from submitting individual inputs. A paired result retained its sample and inconclusive comparison. The other cases described system behavior without implying ownership. Grants were simulated in a disposable copy. Human sign-off remains pending. No source material or draft is included here.
+- Two independent builds with reversed inputs yielded identical bytes. Only the reviewed fact fields were present. Removing one source left three valid facts. Removing all grants or repeating an eligible ID caused failure without a new file. Existing copies require separate retirement after revocation. The producer currently rechecks the catalog per selected fact. Measure this cost before a bulk export.
+- **F · [authoring guide](knowledge-pack-authoring.md) verified.** Using only public contract files and a primed npm cache, the coordinator ran the guide on Node 22, rewrote both fictional facts, reproduced the duplicate-ID error and repaired it. All 12 contract checks passed. This is a technical walkthrough. Usability with an independent contributor and desktop connection and removal remain open until E.
+
+Next is D preparation. Freeze questions and expected sources before comparing rankings. No retrieval, model accuracy or desktop behavior was measured here. No paid calls.
