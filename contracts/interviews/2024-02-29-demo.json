@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "id": "2024-02-29-demo",
+  "company": null,
+  "role": "backend",
+  "language": "en",
+  "questions": [
+    {"id":"q01","question":"Why queue work?","answer":"Absorb bursts.","senior":"Bound the backlog.","example":"Limit outstanding jobs.","tags":["queues"]},
+    {"id":"q02","question":"How would you test it?","answer":null,"tags":[]}
+  ]
+}

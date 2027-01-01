@@ -1,5 +1,10 @@
 # Micro Trainer development plan
 
+[Interview JSON · #157](../contracts/README.md#interview-v1) adds local discovery,
+selection and refresh in the existing folder flow. Older grants retain their
+original scope. Verified with synthetic native tests and mocked browser IPC.
+Native picker interaction and live capture remain untested.
+
 [Knowledge Packs · #145](knowledge-plan.md) tracks optional background evidence and the A–G acceptance criteria. [Stage E · #151](knowledge-e.md) adds opt-in evidence for AI-assisted drafts and records verification limits. [Stage F · #153](knowledge-pack-authoring.md#attach-and-remove-the-pack-offline) covers offline attachment and removal. [Stage G and folder reconnection · #155](knowledge-g.md) cover optional local review and reuse of a trusted directory.
 
 [Card coverage H · #133](luna-card-coverage-h.md) completed 30 fresh triples separately from the 18-call pilot. H2 reached 19/24 with one regression and three unsupported answers. No rollout.

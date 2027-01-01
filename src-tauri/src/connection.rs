@@ -393,6 +393,51 @@ mod tests {
         }
     }
     #[test]
+    fn json_refresh_requires_review_after_edit() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("prep");
+        fs::create_dir(&data).unwrap();
+        let store = temp.path().join("saved");
+        let key = "2024-02-29-demo";
+        let file = data.join(format!("{key}.json"));
+        let raw = include_str!("../../contracts/interviews/2024-02-29-demo.json");
+        fs::write(&file, raw).unwrap();
+        let mut hub = Hub::default();
+        let change = |hub: &mut Hub, action| hub.change_folder(&store, action, None);
+        let catalog = hub
+            .change_folder(&store, Action::Choose, Some(data))
+            .unwrap();
+        assert!(!catalog.to_string().contains("Absorb bursts"));
+        let pick = selection(&hub, key, "queues");
+        change(&mut hub, pick).unwrap();
+        let old = hub.folder.library.clone().unwrap();
+        let revision = hub.folder.revision.clone();
+        #[cfg(early_live)]
+        let scope = crate::session::Grant {
+            provider: "folder".into(),
+            mode: "typed".into(),
+            revision: revision.clone(),
+            tag: "queues".into(),
+        };
+        #[cfg(early_live)]
+        let token = crate::knowledge::allow_example(&mut hub, scope.clone());
+        fs::write(&file, raw.replace("Bound the backlog.", "Changed")).unwrap();
+        assert!(hub.folder.validate(&old, false).is_err());
+        change(&mut hub, Action::Refresh).unwrap();
+        assert_ne!(revision, hub.folder.revision);
+        #[cfg(early_live)]
+        assert!(hub.knowledge.snapshot(Some(&token), Some(&scope)).is_err());
+        assert_eq!(
+            hub.folder.library.as_ref().unwrap().cards[0]
+                .senior
+                .as_deref(),
+            Some("Changed")
+        );
+        fs::write(&file, "{}").unwrap();
+        assert_eq!(change(&mut hub, Action::Refresh).unwrap()["stale"], true);
+        assert!(hub.folder.validate(&old, false).is_err());
+    }
+    #[test]
     fn local_session_is_bound_to_the_reviewed_selection() {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path().join("preparations");
