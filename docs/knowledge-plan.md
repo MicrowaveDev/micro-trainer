@@ -23,3 +23,11 @@ Check duplicate IDs separately, even with different text. Use a standard schema 
 | G · Retrospective | E, parallel to finishing F | Optional local review of missed questions and drafts with source revisions. Test opt-out, deletion and rejection. No automatic promotion, provider calls or reuse of unreviewed output. Changes re-enter B and C. |
 
 Stop at A and B in this iteration. No new service, databases, plug-ins or mass migration. Decide the candidate allocation in D using measured displacement. Defer storage and retention choices to G. The coordinator owns this plan and the combined review.
+
+## A and B results
+
+- **A verified** against desktop base 788a018. The [contract and validation guide](../contracts/README.md#knowledge-pack-v1) includes a fictional pack. All 12 Node checks passed using a separate Ajv installation, including invalid UTF-8, malformed JSON without echoing input, size limits and repeated IDs with different text. After priming the npm cache, isolated offline setup passed. A standalone example passed. Six added private or executable metadata fields were rejected independently. Original 52 cards, 30 replay cases, application code and dependency manifests are unchanged.
+- **B verified** in a separate producer. All 26 Python tests passed, including 15 existing checks. A second review identified that requiring permission for a separate service could pressure authors to share a report. Local source approval is independent. The digest changes when metadata alone or an unapproved duplicate changes merged tags. No changes to existing synchronization. Human review still establishes who performed each action.
+- **Boundary verified** with a disposable synthetic root. A reviewed fact passed the public checker inside a manually assembled pack. A repeated ID was rejected. Revoking the local source blocked further validation. Producer review alone cannot guarantee public format compliance. No real materials were exported and no model calls were made.
+
+Next is C. Run both checks on the final output. No automatic exporter, desktop import, retrieval comparison or live session was exercised in A–B.
