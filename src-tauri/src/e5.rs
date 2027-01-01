@@ -120,7 +120,10 @@ impl Index {
         Ok(v)
     }
     pub fn add(&mut self, id: usize, c: &Card) -> Result<()> {
-        let v = self.embed(format!("passage: {} {}", c.question, c.answer))?;
+        self.add_passage(id, &c.question, &c.answer)
+    }
+    pub fn add_passage(&mut self, id: usize, title: &str, text: &str) -> Result<()> {
+        let v = self.embed(format!("passage: {title} {text}"))?;
         self.docs.push((id, v));
         Ok(())
     }

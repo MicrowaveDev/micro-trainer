@@ -3,6 +3,7 @@ import { DraftAnswer, type Draft } from "./draft";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { Selection, type KeyAction, type LunaKey } from "./selection";
+import { useKnowledge } from "./knowledge";
 import { useSuggestions } from "./suggestions";
 import { useSpeech } from "./speech";
 import "./style.css";
@@ -1178,6 +1179,7 @@ function App() {
             !trial && (canSuggest || authorized) ? suggestions.path : "",
           ...(authorized
             ? {
+                ...(knowledge.token ? { knowledge: knowledge.token } : {}),
                 luna: {
                   provider: cfg.provider,
                   revision: localFolder ? reviewed?.revision : loadedSource?.id,
@@ -1325,9 +1327,30 @@ function App() {
     cards,
     catalog,
   ]);
-  const selectedTopic = menu.rows.find(
+  const currentTopic = menu.rows.find(
     (t) => t.value === menu.selectedKey(cfg.tag),
-  )?.label;
+  );
+  const selectedTopic = currentTopic?.label;
+  const knowledge = useKnowledge(
+    accepted && lunaEnabled
+      ? {
+          provider: cfg.provider,
+          mode: cfg.mode,
+          revision: (localFolder ? folder?.revision : loadedSource?.id)!,
+          tag: cfg.tag,
+        }
+      : undefined,
+    [
+      localFolder
+        ? (currentTopic?.detail ?? "Interview")
+        : "Current JSON library",
+      selectedTopic,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    busy,
+    wait,
+  );
   const matches = React.useMemo(
     () =>
       cards?.filter(
@@ -2102,7 +2125,8 @@ function App() {
           <p>
             <b>GPT</b> sends eligible questions to OpenAI. AI-assisted answers
             can be selected or drafted. This also sends up to ten question and
-            answer pairs when enabled in Settings. Charges and data retention
+            answer pairs when enabled in Settings. Separately approved Knowledge
+            Pack facts can replace up to four pairs. Charges and data retention
             may apply.
           </p>
           <p>Accept once on this device. Withdraw in Settings.</p>
@@ -2593,6 +2617,7 @@ function App() {
                         credential={
                           credential ?? { source: "none", available: false }
                         }
+                        knowledge={knowledge}
                         retry={retryKeychain}
                         preferred={preferLuna}
                         busy={busy}
@@ -3000,9 +3025,11 @@ function App() {
                           (localLibrary || cfg.provider === "fixture"
                             ? " We search your cards on this device."
                             : "") +
-                          (lunaEnabled
-                            ? " OpenAI receives each typed or final Call question and up to 10 Q&A pairs to select or draft an answer. Charges apply. OpenAI may retain data. Check answers for mistakes."
-                            : "")
+                          (knowledge.token
+                            ? " OpenAI receives each typed or final Call question and up to 10 sources including up to 4 pack facts. Charges apply. OpenAI may retain data. Check answers for mistakes."
+                            : lunaEnabled
+                              ? " OpenAI receives each typed or final Call question and up to 10 Q&A pairs to select or draft an answer. Charges apply. OpenAI may retain data. Check answers for mistakes."
+                              : "")
                         }
                       />
                     </p>
@@ -3021,14 +3048,29 @@ function App() {
                           )
                         }
                       >
-                        {selectionStatus} <Icon name="next" />
+                        {selectionStatus}
+                        {knowledge.loaded && lunaEnabled
+                          ? knowledge.token
+                            ? " · Pack on"
+                            : " · Pack off"
+                          : ""}{" "}
+                        <Icon name="next" />
                       </button>
                     )}
-                  {lunaEnabled && !recordingGuide && (
+                  {knowledge.token && !recordingGuide ? (
                     <p className="disclosure">
-                      OpenAI receives the question and up to 10 Q&A pairs and
-                      may retain data. Charges apply. Answers may be wrong.
+                      OpenAI receives each question and up to 10 sources
+                      including up to 4 pack facts. Charges apply. Data may be
+                      retained.
                     </p>
+                  ) : (
+                    lunaEnabled &&
+                    !recordingGuide && (
+                      <p className="disclosure">
+                        OpenAI receives the question and up to 10 Q&A pairs and
+                        may retain data. Charges apply. Answers may be wrong.
+                      </p>
+                    )
                   )}
                   {typed ? (
                     <p>

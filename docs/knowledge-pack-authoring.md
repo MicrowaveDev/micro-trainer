@@ -1,6 +1,6 @@
 # Write a knowledge pack from project notes
 
-Turn two fictional notes into a UTF-8 JSON file and check it locally. Packs supply background facts for drafts only. Micro Trainer does not load them yet. This exercise needs no desktop install, account, model or paid calls.
+Turn two fictional notes into a UTF-8 JSON file and check it locally. Packs supply background facts for drafts only. The [optional desktop feature](../README.md#experimental-knowledge-pack) uses the same format. This exercise needs no desktop install, account, model or paid calls.
 
 ## Start with the notes
 
@@ -37,6 +37,8 @@ Open the printed path in a text editor. Keep numeric `version` 1, the fictional 
 > Using only the Lantern notes, return one JSON object with version 1, name "Fictional Lantern Library" and an evidence array. Use IDs "lantern-trial" and "lantern-revision" in that order. Give each entry an id, a searchable title and self-contained text naming who did what. Omit contact details, unmeasured outcomes and all other fields.
 
 ## Review and check
+
+Write every qualifier needed for a claim in the text itself, including any supported version, date, actor and project. The title helps local retrieval. Only text and a request position are sent for selected facts. Tags never restrict sharing. Split material with different permissions into separate files and attach only the one approved for the active interview.
 
 Compare each action with the notes. Check every field, including the name, IDs and tags, for private details, paths, links, commands and permissions. Keep source records separate. Approval for local use gives no permission to share. The [v1 rules](../contracts/README.md#knowledge-pack-v1) cover field limits. The checker cannot verify facts, privacy or consent.
 

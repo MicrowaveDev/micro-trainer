@@ -57,3 +57,11 @@ After private capture verification, use a trusted run directory containing a pri
 ```sh
 MT_LUNA_AUTHORIZED="${RUN_DIR:?}" cargo test --locked --offline --manifest-path src-tauri/Cargo.toml luna::contract::replay::authorized_capture -- --ignored --exact --nocapture
 ```
+
+## Knowledge Pack ranking
+
+On a supported macOS arm64 build, set `MT_E5_PACK` to an already verified local E5 directory. Run this one ignored test in a fresh process. It ranks fictional sources through E5, inspects the request locally and returns a synthetic cited draft through a fake transport. It needs no credentials. Check the process exit code after teardown. This cannot measure provider answer quality.
+
+```sh
+cargo test --locked --offline --manifest-path src-tauri/Cargo.toml --features whisper-cpu luna::worker::knowledge_offline_rank -- --ignored --exact
+```

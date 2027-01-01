@@ -26,14 +26,31 @@ struct Candidate<'a> {
     question: &'a str,
 }
 #[derive(Serialize)]
+struct Evidence<'a> {
+    id: usize,
+    text: &'a str,
+}
+#[derive(Serialize)]
 struct Input<'a> {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    evidence: Vec<Evidence<'a>>,
     cards: Vec<Candidate<'a>>,
     question: &'a str,
 }
 
+#[cfg(test)]
 pub(super) fn body(text: &str, cards: &[Card], ids: &[usize]) -> Result<Vec<u8>> {
-    let n = ids.len();
-    if text.trim().is_empty() || !(1..=10).contains(&n) {
+    request(text, cards, ids, &[])
+}
+
+pub(super) fn request(
+    text: &str,
+    cards: &[Card],
+    ids: &[usize],
+    facts: &[&str],
+) -> Result<Vec<u8>> {
+    let n = ids.len() + facts.len();
+    if ids.is_empty() || facts.len() > 4 || text.trim().is_empty() || !(1..=10).contains(&n) {
         return Err("invalid input");
     }
     let mut size = text.len();
@@ -53,7 +70,18 @@ pub(super) fn body(text: &str, cards: &[Card], ids: &[usize]) -> Result<Vec<u8>>
             answer: &c.answer,
         });
     }
-    let instructions = if n == 10 {
+    let instructions = if !facts.is_empty() {
+        INSTRUCTIONS
+            .replace("question or cards", "question, cards or evidence")
+            .replace(
+                "in prepared answers",
+                "in prepared answers or evidence text",
+            )
+            .replace("all ten cards", "all provided sources")
+            .replace("every supporting card id", "every supporting source id")
+            + r#"
+Evidence is for cited drafts only. Never choose evidence as a card. Preserve who did what. Do not turn another person's or a team's actions into the candidate's own, or combine unrelated projects."#
+    } else if n == 10 {
         INSTRUCTIONS.to_owned()
     } else {
         INSTRUCTIONS.replace(
@@ -71,10 +99,18 @@ pub(super) fn body(text: &str, cards: &[Card], ids: &[usize]) -> Result<Vec<u8>>
     },"required":["sentence","sources"],"additionalProperties":false});
     let schema = json!({"type":"object","properties":{
         "kind":{"type":"string","enum":["card","draft","abstain"]},
-        "choice":{"type":"integer","enum":(0..=n).collect::<Vec<_>>()},
+        "choice":{"type":"integer","enum":(0..=ids.len()).collect::<Vec<_>>()},
         "claims":{"type":"array","maxItems":4,"items":claim}
     },"required":["kind","choice","claims"],"additionalProperties":false});
     let input = serde_json::to_string(&Input {
+        evidence: facts
+            .iter()
+            .enumerate()
+            .map(|(i, text)| Evidence {
+                id: ids.len() + 1 + i,
+                text,
+            })
+            .collect(),
         cards: candidates,
         question: text,
     })
@@ -265,13 +301,34 @@ pub(super) fn parse(v: &Value, n: usize) -> Result<Decision> {
     Ok(d)
 }
 
+#[cfg(test)]
 pub(super) fn resolve(result: Result<Decision>, cards: &[Card], ids: &[usize]) -> Value {
+    resolve_sources(result, cards, ids, &[])
+}
+
+pub(super) fn resolve_sources(
+    result: Result<Decision>,
+    cards: &[Card],
+    ids: &[usize],
+    facts: &[&str],
+) -> Value {
+    // Check the final choice after compatibility normalization, including mixed drafts.
+    let result = result.and_then(|d| {
+        if d.choice > ids.len() {
+            Err("invalid response")
+        } else {
+            Ok(d)
+        }
+    });
     let value = match &result {
         Ok(d) if d.kind == "card" => json!({"status":"Library","card":cards[ids[d.choice-1]]}),
         Ok(d) if d.kind == "draft" => {
             let mut sources = serde_json::Map::new();
             for id in d.claims.iter().flat_map(|c| &c.sources) {
                 sources.entry(id.to_string()).or_insert_with(|| {
+                    if *id > ids.len() {
+                        return json!({"background":true,"answer":facts[id-ids.len()-1]});
+                    }
                     let c = &cards[ids[id - 1]];
                     json!({"question":c.question,"answer":c.answer})
                 });
@@ -301,6 +358,63 @@ mod replay;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn knowledge_position_contract() {
+        let cards = crate::session::fixture().cards;
+        let ids = [2];
+        let facts = [
+            "The Cedar team shipped the patch. Nila audited it.",
+            "Ben wrote a separate test for Elm.",
+        ];
+        let wire = decode(&request("Who audited Cedar?", &cards, &ids, &facts).unwrap()).unwrap();
+        let input = decode(wire["input"].as_str().unwrap().as_bytes()).unwrap();
+        assert_eq!(input["cards"][0]["question"], cards[2].question);
+        assert_eq!(
+            input["evidence"],
+            json!([{"id":2,"text":facts[0]},{"id":3,"text":facts[1]}])
+        );
+        let p = &wire["text"]["format"]["schema"]["properties"];
+        assert_eq!(p["choice"]["enum"], json!([0, 1]));
+        assert_eq!(
+            p["claims"]["items"]["properties"]["sources"]["items"]["enum"],
+            json!([1, 2, 3])
+        );
+        assert!(wire["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("Preserve who did what"));
+        assert_eq!(
+            request(&"x".repeat(90000), &cards, &ids, &[&"🪴".repeat(4000)]),
+            Err("oversize")
+        );
+        assert!(request("?", &cards, &[0; 7], &["fact"; 4]).is_err());
+        let read = |s| resolve_sources(parse(&fake(s), 3), &cards, &ids, &facts);
+        for bad in [
+            r#"{"kind":"card","choice":2}"#,
+            r#"{"result":{"kind":"card","choice":3}}"#,
+            r#"{"kind":"draft","choice":2,"claims":[{"sentence":"I shipped it.","sources":[2]}]}"#,
+            r#"{"result":{"kind":"draft","choice":3,"claims":[{"sentence":"Wrong project","sources":[3]}]}}"#,
+            r#"{"kind":"draft","claims":[{"sentence":"Missing","sources":[]}]}"#,
+        ] {
+            let value = read(bad);
+            assert_eq!(value["status"], "Invalid response");
+            assert!(value.get("card").is_none());
+        }
+        assert_eq!(
+            read(r#"{"kind":"card","choice":1}"#)["card"],
+            json!(cards[2])
+        );
+        assert_eq!(read(r#"{"kind":"abstain"}"#)["status"], "No match");
+        let value = read(
+            r#"{"kind":"draft","claims":[{"sentence":"Nila audited Cedar.","sources":[1,2]}]}"#,
+        );
+        assert_eq!(value["sources"]["1"]["answer"], cards[2].answer);
+        assert_eq!(
+            value["sources"]["2"],
+            json!({"background":true,"answer":facts[0]})
+        );
+        assert!(value["sources"].get("3").is_none());
+    }
     #[test]
     fn shorter_requests_bound_all_positions_and_wire_size() {
         let cards = crate::session::fixture().cards;

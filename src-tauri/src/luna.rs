@@ -117,6 +117,22 @@ fn fake(text: &str) -> Value {
     json!({"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":text}]}]})
 }
 
+// Rank each pool independently from one query embedding. Even the last
+// fact can be eligible when all card scores are higher.
+fn positions(ranked: impl Iterator<Item = usize>, boundary: usize) -> (Vec<usize>, Vec<usize>) {
+    let (mut cards, mut facts) = (Vec::new(), Vec::new());
+    for id in ranked {
+        if id < boundary {
+            if cards.len() < 10 {
+                cards.push(id)
+            }
+        } else if facts.len() < 4 {
+            facts.push(id - boundary)
+        }
+    }
+    cards.truncate(10 - facts.len());
+    (cards, facts)
+}
 #[cfg(early_live)]
 pub use worker::*;
 #[cfg(early_live)]
@@ -124,6 +140,7 @@ mod worker {
     use super::*;
     use crate::{
         e5::{Index, Runtime},
+        knowledge::Fact,
         session::{usable, Command},
     };
     use mt_audio::StopSignal;
@@ -186,11 +203,12 @@ mod worker {
         }
     }
 
-    fn title_index(
+    fn source_index(
         path: PathBuf,
         runtime: Runtime,
         cards: &[Card],
         tag: &str,
+        facts: &[Fact],
         stop: &StopSignal,
     ) -> Option<Index> {
         let mut index = Index::load(&path, stop, &runtime).ok()?;
@@ -202,6 +220,12 @@ mod worker {
                 index.add_title(id, c).ok()?
             }
         }
+        for (i, f) in facts.iter().enumerate() {
+            if stop.requested() {
+                return None;
+            }
+            index.add_passage(cards.len() + i, &f.title, &f.text).ok()?;
+        }
         Some(index)
     }
 
@@ -209,24 +233,35 @@ mod worker {
         task: &Task,
         index: &mut Option<Index>,
         cards: &[Card],
+        facts: &[Fact],
         dry: bool,
         current: impl Fn() -> bool,
         dispatch: impl FnOnce(Vec<u8>) -> Result<Value>,
     ) -> Value {
         let mut ids = Vec::new();
+        let mut evidence = Vec::new();
         let mut api_ms = None;
         #[cfg(test)]
         let mut usage = Value::Null;
         let result = (|| {
-            ids = index
+            let ranked = index
                 .as_mut()
                 .ok_or("pack unavailable")?
-                .top(&task.text, 10)
+                .top(
+                    &task.text,
+                    if facts.is_empty() {
+                        10
+                    } else {
+                        cards.len() + facts.len()
+                    },
+                )
                 .map_err(|_| "ranking failed")?
                 .into_iter()
-                .map(|(i, _)| i)
-                .collect();
-            let bytes = body(&task.text, cards, &ids)?;
+                .map(|(i, _)| i);
+            let (primary, secondary) = positions(ranked, cards.len());
+            ids = primary;
+            evidence = secondary.iter().map(|&i| facts[i].text.as_str()).collect();
+            let bytes = request(&task.text, cards, &ids, &evidence)?;
             if !current() {
                 return Err("cancelled");
             }
@@ -256,9 +291,9 @@ mod worker {
                     "output_tokens_details":{"reasoning_tokens":u["output_tokens_details"]["reasoning_tokens"].as_u64()}
                 });
             }
-            parse(&v, ids.len())
+            parse(&v, ids.len() + evidence.len())
         })();
-        let mut v = resolve(result, cards, &ids);
+        let mut v = resolve_sources(result, cards, &ids, &evidence);
         v["selectorMs"] = json!(task.at.elapsed().as_millis());
         v["apiMs"] = json!(api_ms);
         #[cfg(test)]
@@ -268,6 +303,82 @@ mod worker {
 
         v
     }
+    #[test]
+    fn knowledge_public_example_keeps_attribution_and_excludes_metadata() {
+        let data: Value =
+            serde_json::from_str(include_str!("../../contracts/knowledge-pack.example.json"))
+                .unwrap();
+        let mut facts: Vec<Fact> = serde_json::from_value(data["evidence"].clone()).unwrap();
+        facts[0].title.push_str(" release 8.3");
+        let cards = crate::session::fixture().cards;
+        let ids = [0];
+        let texts = facts.iter().map(|f| f.text.as_str()).collect::<Vec<_>>();
+        let wire = request("Who rewrote the reminder?", &cards, &ids, &texts).unwrap();
+        let input = decode(&wire).unwrap();
+        let sent = input["input"].as_str().unwrap();
+        for local in [
+            "8.3",
+            "lantern-trial",
+            "evaluation",
+            "Fictional Lantern Library",
+        ] {
+            assert!(!sent.contains(local));
+        }
+        let draft =
+            fake(r#"{"kind":"draft","claims":[{"sentence":"Theo rewrote it.","sources":[3]}]}"#);
+        let result = resolve_sources(parse(&draft, 3), &cards, &ids, &texts);
+        assert_eq!(result["sources"]["3"]["answer"], facts[1].text);
+        assert!(result["sources"].get("2").is_none());
+    }
+
+    #[test]
+    #[ignore = "requires trusted local MT_E5_PACK in a fresh process"]
+    fn knowledge_offline_rank() {
+        let runtime = Runtime::default();
+        let cards = crate::session::fixture().cards;
+        let facts: Vec<Fact> = serde_json::from_value(json!([
+        {"id":"local-only","title":"Lantern 9.7","text":"Mira reviewed the reminder replies.","tags":["hidden-tag"]},
+        {"id":"other","title":"Repair","text":"The team repaired a bicycle."}
+        ])).unwrap();
+        let mut index = source_index(
+            std::env::var_os("MT_E5_PACK").unwrap().into(),
+            runtime.clone(),
+            &cards,
+            "",
+            &facts,
+            &Default::default(),
+        );
+        let task = Task {
+            generation: 0,
+            id: "test".into(),
+            rev: 1,
+            text: "Who reviewed the reminder replies?".into(),
+            at: Instant::now(),
+        };
+        let result = select(
+            &task,
+            &mut index,
+            &cards,
+            &facts,
+            false,
+            || true,
+            |bytes| {
+                let wire = decode(&bytes)?;
+                let input = wire["input"].as_str().unwrap();
+                for local in ["9.7", "local-only", "hidden-tag"] {
+                    assert!(!input.contains(local))
+                }
+                let data = decode(input.as_bytes())?;
+                assert_eq!(data["cards"].as_array().unwrap().len(), 8);
+                assert_eq!(data["evidence"][0], json!({"id":9,"text":facts[0].text}));
+                Ok(fake(
+                    r#"{"kind":"draft","choice":0,"claims":[{"sentence":"Mira reviewed the replies.","sources":[9]}]}"#,
+                ))
+            },
+        );
+        assert_eq!(result["sources"]["9"]["answer"], facts[0].text);
+    }
+
     impl Selector {
         #[cfg(test)]
         pub fn controlled() -> (Self, impl Fn() -> String) {
@@ -319,6 +430,7 @@ mod worker {
             tx: mpsc::Sender<Command>,
             dry: bool,
             selected: crate::key_file::Access,
+            facts: Option<Arc<Vec<Fact>>>,
         ) -> Self {
             let (wake, rx) = mpsc::sync_channel(1);
             let pending = Arc::new(std::sync::Mutex::new(None::<Task>));
@@ -328,7 +440,8 @@ mod worker {
             let worker = thread::Builder::new()
                 .name("card-selector".into())
                 .spawn(move || {
-                    let mut index = title_index(path, runtime, &cards, &tag, &stop);
+                    let facts = facts.as_deref().map(Vec::as_slice).unwrap_or_default();
+                    let mut index = source_index(path, runtime, &cards, &tag, facts, &stop);
                     #[cfg(test)]
                     let _ = tx.send(Command::LunaReady(index.is_some()));
                     while rx.recv().is_ok() {
@@ -340,9 +453,10 @@ mod worker {
                         if !current() {
                             continue;
                         }
-                        let result = select(&task, &mut index, &cards, dry, &current, |bytes| {
-                            transport(bytes, &epoch, generation, &stop, selected.clone())
-                        });
+                        let result =
+                            select(&task, &mut index, &cards, facts, dry, &current, |bytes| {
+                                transport(bytes, &epoch, generation, &stop, selected.clone())
+                            });
                         if current() {
                             let _ = tx.send(Command::Luna(task.id, task.rev, generation, result));
                         }
@@ -362,6 +476,25 @@ mod worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn knowledge_quota_displaces_tail_only() {
+        for n in 0..=6 {
+            for m in [1, 3, 6, 9, 10, 12] {
+                let cards = (0..m).rev();
+                let facts = (0..n).rev();
+                let expected = (
+                    cards.clone().take(10 - n.min(4)).collect::<Vec<_>>(),
+                    facts.clone().take(4).collect::<Vec<_>>(),
+                );
+                let secondary = facts.map(|i| m + i);
+                assert_eq!(
+                    positions(cards.clone().chain(secondary.clone()), m),
+                    expected
+                );
+                assert_eq!(positions(secondary.chain(cards), m), expected);
+            }
+        }
+    }
     #[cfg(early_live)]
     #[test]
     fn loopback_timeout_and_http_failures() {

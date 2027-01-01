@@ -72,7 +72,8 @@ try {
           window.loads = 0;
           window.refreshes = 0;
           let revision = 0;
-          const read = () => {
+          const read = (refresh = false) => {
+            const previous = JSON.stringify(folder.cards);
             if (folder.selected) {
               const company = folder.selected === a ? "example" : "second";
               folder.cards = Array.from(
@@ -105,7 +106,13 @@ try {
             folder.error = folder.stale
               ? "Unsupported interview format. Check questions."
               : null;
-            folder.revision = String(++revision);
+            if (
+              !window.granted ||
+              !refresh ||
+              folder.stale ||
+              previous !== JSON.stringify(folder.cards)
+            )
+              folder.revision = String(++revision);
             return { ...structuredClone(folder), catalog: catalog() };
           };
           window.__TAURI_INTERNALS__ = {
@@ -202,7 +209,26 @@ try {
                   if (r.action === "refresh") window.refreshes++;
                   if (window.delay && r.action === "refresh")
                     await new Promise((resolve) => (window.release = resolve));
-                  return read();
+                  return read(r.action === "refresh");
+                }
+                case "knowledge": {
+                  const r = args.request;
+                  if (r.action === "choose") {
+                    if (window.packResult === "cancel") return null;
+                    if (window.packResult === "bad") throw "Invalid pack";
+                    window.granted = null;
+                    return {
+                      name: window.packResult ?? "Lantern Library",
+                      count: 2,
+                      revision: String(++revision),
+                    };
+                  }
+                  if (r.action === "allow") {
+                    window.granted = r.scope;
+                    return "mock-permission";
+                  }
+                  window.granted = null;
+                  return null;
                 }
                 case "luna_file":
                   if (window.cancelKey) return null;
