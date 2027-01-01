@@ -180,6 +180,15 @@ Before drawing a screen, state what the person wants to accomplish, what pressin
 
 Report the tested state, action, expected and observed result, evidence and any untested platform or native interaction. Add repeatable regressions to [the UI suite](../tests/ui.mjs). Label mock IPC evidence explicitly.
 
+### Shared interview picker and compact Live
+
+- **[Choose once](interview-selector.md#flows).** Live and All Q&A use the same interview and topic so the cards reviewed before Start belong to the interview used for practice. Keep one searchable row per interview. A second selector in Settings would make it unclear which choice applies. Settings manages folder access and recovery.
+  - With a connected folder and no selection, open **Find interviews** in Settings. Check that it opens the same picker as **Select interview** on either tab. Press Escape from each tab and check focus returns to its picker button.
+  - Choose between two same-day interviews in Live, then narrow the selected interview to a topic in All Q&A. Return to Live and verify the topic. Reopen the picker to check the interview. **Find interviews** should now be absent from Settings.
+- **[Keep Live compact](automatic-knowledge.md#live-copy-refinement).** Repeated disclosures compete with Start. Keep recording scope, the effective mode and actionable errors visible. Put routine OpenAI details in ⓘ and Suggestions. Avoid a separate Knowledge Pack status or confirmation on Live.
+  - At both sizes and in both themes above, compare AI-assisted typing and call recording before Start. With help closed, check for no audio versus system audio plus microphone. Simulate a missing key and check that Local and the setup action remain visible.
+  - With AI-assisted ready, hover, focus and click ⓘ. Check that help covers typed questions in both modes and final Call questions only with transcription. Verify the limits (10 Q&A pairs or 10 sources including up to 4 facts), charges and possible retention. Press Escape and verify the help closes without changing the input or topic.
+
 ## Offline verification
 
 Run `npm run build` then `npm test` with Playwright Chromium installed or set `MT_BROWSER` to a Chrome executable. Mock IPC tests save synthetic screenshots under `.local/`. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml` for the startup argument and session tests. Use `npm run tauri -- build --features whisper --bundles app` on macOS with Rust and CMake installed. A bundle build does not verify physical devices or permissions.
@@ -207,7 +216,7 @@ Suggestions can be wrong or missing. When the recognizer receives the next stret
 | Surface | User decision | Visible evidence |
 | --- | --- | --- |
 | Live and All Q&A | Confirm the active topic, read or start | Keep filters and stale-card warnings. A permanent file identifier duplicates the picker and costs a line of reading space. |
-| Topic menu and source settings | Distinguish preparations | Show the date and role at selection time. Keep exact identifiers in Settings for troubleshooting. |
+| Topic menu and source settings | Distinguish preparations | Show the date, role and any same-day filename suffix in the picker. Settings shows the folder and available interview count. |
 | After Stop | Verify the outcome, inspect files or prepare another session | A path alone does not confirm success. An isolated plus has no stated effect. Use a status heading, session elapsed time, an explicit folder action and a labeled return to setup. Expand the selectable path only when needed. |
 
 Keep failures visible independently of folder availability. A partial archive may have gaps. After capture, **Recording failed** shows the reason, session time and any available path for inspection. Only saved and partial recordings support **Open recording folder**. Check the cause before starting again. Elapsed time is session time, not measured audio length. Avoid inferring transcript completeness or a total question count from the live display.
