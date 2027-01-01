@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "Fictional Lantern Library",
+  "evidence": [
+    {
+      "id": "lantern-trial",
+      "title": "Book return reminder trial",
+      "text": "The library team sent reminder emails to volunteers. Mira evaluated the replies and reported confusing wording to the team.",
+      "tags": ["reminders", "evaluation"]
+    },
+    {
+      "id": "lantern-revision",
+      "title": "Revised reminder wording",
+      "text": "Theo rewrote the reminder and the library team approved the new wording."
+    }
+  ]
+}

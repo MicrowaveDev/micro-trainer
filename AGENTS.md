@@ -10,6 +10,8 @@ Run the checks documented in README.md for changed components. Update this guide
 
 Use the verification commands in README.md. For UI work run npm run build before npm test. The browser test uses mocked IPC. Test Rust with each affected crate manifest plus src-tauri/Cargo.toml. Enable whisper explicitly for native replay. The isolated Memora comparison and local translation probe are separate opt-in experiments. Keep OpenAI tests offline. Never supply a real key for automated checks.
 
+For [knowledge pack contract changes](contracts/README.md#offline-validation), run the offline schema and ID checks with synthetic data.
+
 For [offline quality comparisons](docs/luna-quality-d.md), keep frozen references separate from saved assessments. Reuse semantic grades only for the same response and evidence. Report excluded cases and paired losses.
 
 For the [private Luna replay](docs/luna-replay-c.md), use only explicitly selected offline archives. Report reader compatibility separately from exact request replay and answer quality.
