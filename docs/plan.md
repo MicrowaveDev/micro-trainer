@@ -12,6 +12,8 @@
 
 [Reference audit G · #131](luna-reference-g.md) checks alternate evidence and diagnoses incomplete card selections on the frozen F responses.
 
+[Draft fidelity I · #135](luna-fidelity-i.md) repaired three unsupported drafts but lost three ready answers in the paired review. No rollout.
+
 [Stage E · #127](luna-capture-e.md) adds opt-in capture and verification for new experiment scripts.
 
 [Offline audit K · #139](luna-audit-k.md) found two historical H2 readiness disputes and four reference flags. All three variants reached 18/24 under one review.
