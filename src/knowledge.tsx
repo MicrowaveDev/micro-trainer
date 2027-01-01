@@ -3,40 +3,34 @@ import { invoke } from "@tauri-apps/api/core";
 import { Help } from "./settings";
 import { Icon } from "./controls";
 
+type Scope = { provider: string; mode: string; revision: string; tag: string };
 export type Pack = {
   name: string;
-  revision: string;
+  revision?: string;
   count: number;
   folder?: boolean;
+  scoped?: boolean;
+  policy?: "automatic" | "off" | "legacy";
   error?: string;
-  permission?: {
-    token: string;
-    revision: string;
-    tag: string;
-    mode: "device" | "typed";
-  };
+  permission?: Omit<Scope, "provider"> & { token: string };
 };
-function keyFor(revision?: string, scope?: Scope) {
+function keyFor(scope?: Scope) {
   return JSON.stringify([
-    revision,
     scope?.provider,
     scope?.revision,
     scope?.tag,
     scope?.mode,
   ]);
 }
-const withdrawal =
-  "Could not confirm withdrawal. Sharing may resume after restart. Check app storage and disconnect.";
-type Scope = { provider: string; mode: string; revision: string; tag: string };
-function manage<T>(request: object) {
-  return invoke<T>("knowledge", { request });
+type Action =
+  "adopt" | "enable" | "disable" | "chooseFolder" | "choose" | "remove";
+function manage(request: object) {
+  return invoke<Pack | null>("knowledge", { request });
 }
 export function useKnowledge(
   scope: Scope | undefined,
-  library: string,
   busy: boolean,
   wait: (on: boolean) => void,
-  remembered: boolean,
   checking: boolean,
   notify: React.Dispatch<React.SetStateAction<string>>,
 ) {
@@ -46,113 +40,102 @@ export function useKnowledge(
     token: string;
   }>();
   const [error, report] = useState("");
+  const [retryWithdrawal, setRetryWithdrawal] = useState(false);
   const row = useRef<HTMLDetailsElement>(null);
-  const key = keyFor(pack?.revision, scope);
+  const key = keyFor(scope);
+  const automatic = pack?.policy === "automatic";
+  const off = pack?.policy === "off";
+  const token =
+    !checking && permission?.key === key ? permission.token : undefined;
+  const attached = !!(pack?.folder || pack?.name);
   function restore(saved?: Pack) {
     if (!saved) return;
     const { permission, error, ...summary } = saved;
     setPack(summary);
     if (error) {
       report(error);
-      notify(error);
+      if (summary.policy !== "automatic") notify(error);
     }
     if (permission)
       setPermission({
-        key: keyFor(summary.revision, { provider: "folder", ...permission }),
+        key: keyFor({ provider: "folder", ...permission }),
         token: permission.token,
       });
   }
-  function failedStart(reason: string) {
-    if (
-      !pack?.folder ||
-      !permission ||
-      !/Knowledge|Duplicate fact IDs/.test(reason)
-    )
-      return;
-    setPermission(undefined);
-    report(reason);
-    setPack({ ...pack, count: 0 });
-  }
-  const token =
-    !checking && permission?.key === key ? permission.token : undefined;
   useLayoutEffect(() => {
     if (permission && permission.key !== key) {
       setPermission(undefined);
       void manage({ action: "revoke", token: permission.token }).catch(() => {
-        report(withdrawal);
-        if (!row.current?.open) notify(withdrawal);
+        const message =
+          "Sharing may resume after restart. Check app storage and disconnect.";
+        report(message);
+        if (!row.current?.open) notify(message);
       });
     }
   }, [permission, key]);
-  function clearNotice() {
-    if (error) notify((current) => (current === error ? "" : current));
+  async function started() {
+    if ((!automatic && !token) || (attached && !pack?.folder)) return;
+    try {
+      const current = await manage({ action: "status" });
+      if (!current) return;
+      setPack(current);
+      report(current.error || "");
+      if (current.error || current.scoped === false) setPermission(undefined);
+    } catch {
+      report("Could not check the folder. Reopen Suggestions and retry.");
+    }
   }
-  async function change(
-    action: "chooseFolder" | "choose" | "remove" | "allow" | "revoke",
-  ) {
+  async function change(action: Action) {
     if (busy) return;
     wait(true);
-    clearNotice();
-    report("");
     try {
-      if (action === "choose" || action === "chooseFolder") {
-        const next = await manage<Pack | null>({ action });
-        if (next) {
-          setPack(next);
-          setPermission(undefined);
-        }
-      } else if (action === "allow") {
-        const next = await manage<string>({
-          action,
-          revision: pack?.revision,
-          scope,
-        });
-        setPermission({ key, token: next });
-      } else {
-        await manage(
-          action === "remove"
-            ? { action, revision: pack?.revision }
-            : { action, token },
-        );
-        setPermission(undefined);
-        if (action === "remove") setPack(undefined);
-      }
+      const next = await manage(
+        action === "remove" ? { action, revision: pack?.revision } : { action },
+      );
+      if (!next) return;
+      if (error) notify((current) => (current === error ? "" : current));
+      setRetryWithdrawal(false);
+      report(next.error || "");
+      setPack(next);
+      setPermission(undefined);
     } catch (e) {
-      if (action === "revoke") {
+      if (action === "disable" || action === "remove") {
         setPermission(undefined);
-        report(withdrawal);
-      } else if (action === "remove") {
-        setPermission(undefined);
-        report(String(e));
-      } else if (action === "chooseFolder" || pack?.folder)
-        report(
-          (pack && action === "chooseFolder" ? "Current pack kept. " : "") +
-            String(e),
-        );
-      else
-        report(
-          action === "choose"
-            ? (pack ? "Current pack kept. " : "") +
-                "Choose a valid v1 JSON file up to 16 MiB."
-            : "Could not update sharing. Check your library and try again.",
-        );
+        setRetryWithdrawal(true);
+        setPack((old) => ({ name: "", count: 0, ...old, policy: "off" }));
+      }
+      report(String(e));
+      if (action === "adopt") notify(String(e));
     } finally {
       wait(false);
-      requestAnimationFrame(() => {
-        row.current?.scrollIntoView({ block: "start" });
-        row.current
-          ?.querySelector<HTMLButtonElement>(
-            ".pack-options button:not(.help-anchor button)",
-          )
-          ?.focus({ preventScroll: true });
-      });
+      if (action !== "adopt")
+        requestAnimationFrame(() => {
+          row.current?.scrollIntoView({ block: "start" });
+          row.current
+            ?.querySelector<HTMLButtonElement>(
+              ".pack-options button:not(.help-anchor button)",
+            )
+            ?.focus({ preventScroll: true });
+        });
     }
   }
   return {
     token,
+    automatic,
+    off,
     restore,
-    failedStart,
-    loaded: !!pack,
+    started,
+    async failedStart(reason: string) {
+      await started();
+      if (token && reason.includes("Knowledge settings changed")) {
+        setPermission(undefined);
+        report(reason);
+      }
+    },
+    adopt: () => {
+      if (!off) void change("adopt");
+    },
+    loaded: attached,
     controls: (
       <details
         className="models requirement"
@@ -160,7 +143,7 @@ export function useKnowledge(
         ref={row}
         onToggle={(e) => {
           if (e.currentTarget.open) {
-            clearNotice();
+            if (error) notify((current) => (current === error ? "" : current));
             e.currentTarget.scrollIntoView({ block: "start" });
           }
         }}
@@ -168,92 +151,72 @@ export function useKnowledge(
         <summary>
           Knowledge Pack
           <span role="status">
-            {token
-              ? "Enabled"
-              : pack?.count === 0
-                ? "Check folder"
-                : pack
-                  ? "Loaded · Off"
-                  : "Optional"}
+            {error
+              ? "Check setup"
+              : off
+                ? "Off"
+                : automatic
+                  ? "Automatic"
+                  : token
+                    ? "This topic"
+                    : "Off"}
           </span>
           <Icon name="down" />
         </summary>
         <div className="pack-options">
           <div className="with-help">
-            <small>Experimental · Draft sources only</small>
+            <small>
+              {attached
+                ? pack?.folder
+                  ? "Folder"
+                  : "Temporary file"
+                : "~/MicroTrainer/knowledge"}
+            </small>
             <Help
               label="Knowledge Pack"
-              text="One file stays in memory until removed or closed. A folder reconnects on launch and refreshes at Start. Use up to 32 visible v1 JSON files directly inside, 500 facts and 16 MiB total. Changing cards, topic, input or AI mode turns sharing off."
+              text="Start checks up to 32 visible v1 JSON files directly in the folder, 500 facts and 16 MiB total. A single file replaces the folder and stays in memory until removed or closed. Removing a source leaves sharing off."
             />
           </div>
-          {pack && (
-            <>
-              <bdi>
-                {pack.folder && "Folder · "}
-                {pack.name}
-                {!pack.folder && (
-                  <>
-                    {" "}
-                    · {pack.count} {pack.count === 1 ? "fact" : "facts"}
-                  </>
-                )}
-              </bdi>
-              {scope && !checking && pack.count ? (
-                <>
-                  <small>
-                    {library} ·{" "}
-                    {scope.mode === "typed" ? "Typing" : "Call and typing"}
-                  </small>
-                  <p className="scope">
-                    OpenAI may receive up to 4 facts per question after Start.{" "}
-                    {pack.folder ? (
-                      <>
-                        All current, new and edited JSON facts qualify
-                        regardless of tags.{" "}
-                        {remembered
-                          ? "Sharing resumes after restart for this interview, topic and input."
-                          : "Sharing lasts until quit. Only remembered interviews can keep approval."}
-                      </>
-                    ) : (
-                      "All facts qualify regardless of tags."
-                    )}{" "}
-                    Charges apply.
-                  </p>
-                  <button
-                    className={token ? "" : "primary"}
-                    disabled={busy}
-                    onClick={() => change(token ? "revoke" : "allow")}
-                  >
-                    {token ? "Turn sharing off" : "Allow for this topic"}
-                  </button>
-                </>
-              ) : (
-                <small>
-                  Sharing is off.{" "}
-                  {pack.count
-                    ? "AI-assisted setup is required."
-                    : "Reconnect or disconnect the folder."}
-                </small>
-              )}
-            </>
+          {attached && (
+            <bdi>
+              {pack?.name} · {pack?.count}{" "}
+              {pack?.count === 1 ? "fact" : "facts"}
+            </bdi>
           )}
           {error && <small role="alert">{error}</small>}
-          {!pack?.folder && (
+          {!retryWithdrawal && (
             <small>
-              Remember a folder to reload its v1 JSON files across launches.
-              Sharing starts off.
+              {off
+                ? "Enabling sends up to 4 facts among 10 sources to OpenAI. All current, new and edited facts qualify across interviews and topics regardless of tags."
+                : automatic
+                  ? "Used only with AI-assisted. A missing or invalid folder leaves cards available."
+                  : "Choose AI-assisted to use facts across interviews."}
             </small>
+          )}
+          {(automatic || permission || off || error) && (
+            <button
+              disabled={busy}
+              onClick={() =>
+                change(off && !retryWithdrawal ? "enable" : "disable")
+              }
+            >
+              {retryWithdrawal
+                ? "Retry turning sharing off"
+                : off
+                  ? "Use facts with AI-assisted"
+                  : "Turn sharing off"}
+            </button>
           )}
           <div className="card-import">
             <button disabled={busy} onClick={() => change("choose")}>
-              {pack ? "Replace pack…" : "Attach JSON…"}
+              {attached ? "Replace pack…" : "Attach JSON…"}
             </button>
             <button disabled={busy} onClick={() => change("chooseFolder")}>
               {pack?.folder ? "Reconnect…" : "Remember folder…"}
             </button>
-            {pack && (
+            {attached && (
               <button disabled={busy} onClick={() => change("remove")}>
-                {pack.folder ? "Disconnect folder" : "Remove pack"}
+                {pack?.folder ? "Disconnect folder" : "Remove pack"}
               </button>
             )}
           </div>

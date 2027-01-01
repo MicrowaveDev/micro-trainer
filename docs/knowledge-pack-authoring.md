@@ -38,7 +38,7 @@ Open the printed path in a text editor. Keep numeric `version` 1, the fictional 
 
 ## Review and check
 
-Write every qualifier needed for a claim in the text itself, including any supported version, date, actor and project. The title helps local retrieval. Only text and a request position are sent for selected facts. Tags never restrict sharing. Split material with different permissions into separate files and attach only the one approved for the active interview.
+Write every qualifier needed for a claim in the text itself, including any supported version, date, actor and project. The title helps local retrieval. Only text and a request position are sent for selected facts. Tags never restrict sharing. Keep anything with narrower sharing permissions outside the configured folder. A temporary file also applies across interviews until removed or closed.
 
 Compare each action with the notes. Check every field, including the name, IDs and tags, for private details, paths, links, commands and permissions. Keep source records separate. Approval for local use gives no permission to share. The [v1 rules](../contracts/README.md#knowledge-pack-v1) cover field limits. The checker cannot verify facts, privacy or consent.
 
@@ -64,7 +64,7 @@ This optional walkthrough uses a fresh [desktop build](../README.md) on Apple si
 
 1. With the sample library, choose **Try without recording**, press Enter on **What is a cache?** and check for a prepared answer. Choose **Stop**.
 2. In **Settings → Question input**, choose **Type questions**. In **Answer source**, select **Local JSON** and use **Import cards** to open [contracts/cards.json](../contracts/cards.json). This gives you a fictional interview library. Sample hides the AI-assisted controls.
-3. Open **Suggestions → AI-assisted → Knowledge Pack → Attach JSON…**. Choose the repaired `lantern.json`. On macOS press Shift–Command–G in the picker and paste the path printed earlier. Expect **Loaded · Off** and **2 facts**. The pack stays in memory. Loading it gives no permission to share.
-4. Choose **Remove pack**. Check that **Attach JSON…** returns and the pack name disappears. Choose **Local → Done → Start typing** and submit **What is a cache?** again. The imported cards still work without the pack.
+3. Open **Suggestions → AI-assisted → Knowledge Pack → Attach JSON…**. Choose the repaired `lantern.json`. On macOS press Shift–Command–G in the picker and paste the path printed earlier. Expect **Automatic** and **2 facts**. The file stays in memory. Choose Local before starting this offline exercise.
+4. Choose **Remove pack**. Check that **Attach JSON…** returns and the pack name disappears. Choose **Done → Start typing** and submit **What is a cache?** again. The imported cards still work without the pack.
 
-For actual [AI-assisted answers](../README.md#optional-ai-assisted-answers), review the [sharing rules](../README.md#experimental-knowledge-pack) first. **Allow for this topic** makes every fact eligible regardless of tags. OpenAI may receive up to four facts per eligible question, charge for processing and retain data. After quitting, a single file must be attached and authorized again. For automatic updates use a dedicated folder containing only approved packs. New and edited facts in that folder also qualify for sharing.
+For actual [AI-assisted answers](../README.md#optional-ai-assisted-answers), review the [sharing rules](../README.md#experimental-knowledge-pack) first. Choosing **AI-assisted** makes all facts eligible across interviews and topics regardless of tags, unless you previously turned sharing off. OpenAI may receive up to four facts per eligible question, charge for processing and retain data. After quitting with a temporary file, attach it again and choose **Use facts with AI-assisted**. For automatic updates use a dedicated folder containing only approved packs. New and edited facts in that folder also qualify for sharing.

@@ -821,10 +821,16 @@ try {
   await page.getByLabel("OpenAI API key").fill("mock-only");
   await button("Done").click();
   assert.match(await page.getByTestId("source-summary").innerText(), /GPT/);
-  assert.match(
+  assert.doesNotMatch(
     await page.locator(".readiness").innerText(),
+    /OpenAI|Charges/,
+  );
+  await button("Live suggestions details").click();
+  assert.match(
+    await page.getByRole("tooltip").innerText(),
     /OpenAI receives unmatched typed questions.*Charges may apply/,
   );
+  await page.keyboard.press("Escape");
   const language = button("Interview language");
   assert.equal(await language.textContent(), "Auto language");
   await choose("Interview language", "Русский");
@@ -1501,10 +1507,16 @@ try {
   await button("Done").click();
   await matrix("typed");
   assert.match(await page.getByTestId("source-summary").innerText(), /GPT/);
-  assert.match(
+  assert.doesNotMatch(
     await page.locator(".readiness").innerText(),
+    /OpenAI|Charges/,
+  );
+  await button("Live suggestions details").click();
+  assert.match(
+    await page.getByRole("tooltip").innerText(),
     /OpenAI receives typed questions.*Charges may apply/,
   );
+  await page.keyboard.press("Escape");
   assert.equal(await agreement.count(), 0);
   await reviewWithdrawal();
   async function reviewWithdrawal() {
