@@ -13,3 +13,9 @@ Base 7e69159, after [automatic knowledge](automatic-knowledge.md). The restored 
 ## Results
 
 Plan review complete · #163. Before Local → AI show the applicable scope even when the pack row is hidden. Keep explicit Off distinct from unapproved legacy Off. Limit expansion actions to supported flows, preserve scoped withdrawal and prioritize Retry on failed withdrawal. Assert no adopt or enable on click or Enter on active AI, expansion or help. Check Start payload before and after consent, scoped token loss and restart.
+
+### Verification
+
+Implementation b9b3f3a. During review we found that a blocked Local to AI transition could still grant automatic access. The supported-mode check now guards both entry points. The stale interview test verifies that neither path changes permissions. The active mode, help and reopening leave the current grant intact. Knowledge Pack offers explicit expansion from Off or This topic and preserves withdrawal and recovery.
+
+At 360×460 with restored AI-assisted and no grant, the summary dropped from eight lines to two. Automatic also uses two lines. Local shows the wider scope before a switch. The coordinator inspected the diff and representative captures. The implementer checked 20 synthetic views across two sizes and both themes. Build, all four browser scripts, formatting and diff checks passed. Chromium used mocked IPC. Native WebView, credentials and provider calls were outside this run. No installation or merge.
