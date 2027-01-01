@@ -26,4 +26,4 @@ Follow [UI review](ui.md) and [design guide](https://github.com/MicrowaveDev/app
 
 ## Results
 
-Pending independent review.
+Independent review accepted. Separate explicit mode selection (including clicking an already active legacy mode) from key save, replacement, automatic Keychain setup and credential recovery. Distinguish durable opt-out from scope reset. Test failed withdrawal, restart, invalid folder at Start with card-only fallback and clearing actual pack-derived responses at Stop. Keep the existing session review policy. No new dialog.
