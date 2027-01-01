@@ -107,7 +107,11 @@ Only the exact argument `--demo` selects demo on startup. It leaves Start demo i
 
 With AI-assisted preferred and a Keychain key saved, the app checks access once on launch, even without cards or E5. Starting in Local defers this until you choose AI-assisted. **Checking Keychain…** appears in Settings. If access fails, **Keychain key unavailable** stays visible there until you choose **Retry**, change the key or restart. You can switch to Local while waiting. A late reply preserves that choice. Stop, focus and subsequent interviews reuse the result without another prompt.
 
-Choosing **AI-assisted** includes eligible [Knowledge Pack](../README.md#experimental-knowledge-pack) facts across interviews and topics. Check **Suggestions → Knowledge Pack** for the selected folder, temporary file, opt-out and recovery. Earlier topic grants stay scoped until you choose AI-assisted again. Try switching to Local and back after turning sharing off. The opt-out should persist until you choose **Use facts with AI-assisted**. An invalid folder at Start should leave card-only answers available and show a repair action in Settings.
+Switching from **Local** to **AI-assisted** with a supported setup includes eligible [Knowledge Pack](../README.md#experimental-knowledge-pack) facts across interviews and topics unless you turned sharing off. Read the scope before switching. The **?** explains which questions and how many sources OpenAI may receive.
+
+If **AI-assisted** is already selected, check **Knowledge Pack**. **Off** means no current grant. **This topic** limits access to the approved interview, cards, topic and input. For either state, expand the row and choose **Use facts for all interviews** to allow current, new and edited facts regardless of tags. Selecting the active mode again leaves access unchanged. Resolve any setup blocker first.
+
+**Turn sharing off** withdraws scoped or automatic access. **Off by choice** survives switching modes and restarting. Choose **Use facts with AI-assisted** to restore automatic use. If saving fails, retry before quitting. An invalid folder at Start leaves card-only answers available. Expand the row to review the error and reconnect.
 
 **Question input → Save session reviews** controls [local reviews](../README.md#local-session-reviews). Check the saved or failed result after Stop separately from recording status. Check folder access with review off, too.
 

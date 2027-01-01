@@ -103,12 +103,12 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   assert.equal(await page.getByTestId("section-selection").count(), 0);
   assert.match(
     await page.locator("#suggestions .scope").innerText(),
-    /typed or final Call questions to OpenAI.*10 sources.*4 pack facts.*Charges apply.*retain data/,
+    /OpenAI may receive and retain questions and cards.*Charges apply/,
   );
   await button("AI-assisted answers details").focus();
   assert.match(
     await page.getByRole("tooltip").innerText(),
-    /select a prepared answer or draft/,
+    /typed or final Call questions.*10 sources.*select a prepared answer or draft/,
   );
   await page.keyboard.press("Escape");
   await button("Local timing details").focus();
@@ -160,12 +160,17 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
     field = page.getByLabel("OpenAI API key", { exact: true });
   assert.match(
     await pane.innerText(),
-    /OpenAI.*4 pack facts.*regardless of tags/s,
+    /OpenAI.*Current, new and edited facts qualify for all interviews and topics, regardless of tags/s,
   );
   assert.equal(await pane.locator("#suggestion-setup").count(), 1);
   await pane.getByText("Downloaded", { exact: true }).waitFor();
   await shot("luna-local");
+  assert.equal(await pane.locator("#knowledge").count(), 0);
   await assisted.press("Enter");
+  await pane.locator("#knowledge").getByText("Automatic").waitFor();
+  assert.deepEqual(await page.evaluate(() => window.knowledgeActions), [
+    "adopt",
+  ]);
   assert(!(await replace.isVisible()));
   await keyRow.click();
   await advanced.click();
@@ -334,6 +339,10 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await page.getByTestId("save-key").click();
   await replace.waitFor({ state: "hidden" });
   assert.equal(await page.evaluate(() => window.saves), 2);
+  // Only the explicit switch from Local may adopt, never saving or replacing a key.
+  assert.deepEqual(await page.evaluate(() => window.knowledgeActions), [
+    "adopt",
+  ]);
   assert(
     await page.evaluate(
       () =>
@@ -457,6 +466,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await focused(page.getByTestId("retry-key"));
   assert(!(await page.evaluate(() => window.retry)));
   await shot("luna-denied");
+  const beforeRetry = await page.evaluate(() => window.knowledgeActions);
   await page.evaluate(() => {
     sessionStorage.disconnect = "1";
   });
@@ -479,6 +489,10 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   });
   await offline.click();
   assert.equal(await plain.getAttribute("aria-pressed"), "true");
+  assert.deepEqual(
+    await page.evaluate(() => window.knowledgeActions),
+    beforeRetry,
+  );
   await assisted.click();
   await pane.getByText("Keychain", { exact: true }).waitFor();
   await done();

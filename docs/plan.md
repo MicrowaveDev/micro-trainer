@@ -1,5 +1,7 @@
 # Micro Trainer development plan
 
+[Simplify Suggestions · #163](suggestions-review.md) keeps the active AI-assisted choice unchanged on repeat selection. [Knowledge Pack](ui.md#suggestions) now offers a separate action to extend access. Build and all four browser scripts passed with synthetic IPC. Chromium checks covered supported and blocked mode changes, Start payloads, scoped grants, opt-out, failed writes, restart and keyboard and pointer help. Visual self-check at 360 × 460 and 440 × 540 in both themes confirmed the active mode, scope and expanded action fit together. Native WebView and coordinator review remain open.
+
 [Interview JSON · #157](../contracts/README.md#interview-v1) adds local discovery,
 selection and refresh in the existing folder flow. Older grants retain their
 original scope. Verified with synthetic native tests and mocked browser IPC.
