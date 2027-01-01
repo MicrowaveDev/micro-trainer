@@ -27,3 +27,13 @@ Follow [UI review](ui.md) and [design guide](https://github.com/MicrowaveDev/app
 ## Results
 
 Independent review accepted. Separate explicit mode selection (including clicking an already active legacy mode) from key save, replacement, automatic Keychain setup and credential recovery. Distinguish durable opt-out from scope reset. Test failed withdrawal, restart, invalid folder at Start with card-only fallback and clearing actual pack-derived responses at Stop. Keep the existing session review policy. No new dialog.
+
+### Live copy refinement
+
+The owner requested compact Live copy during implementation. Keep routine OpenAI source counts, costs and retention in accessible contextual help, Settings and Terms. Check typed and recording layouts in both themes. Keep actionable errors visible. The first typed preview had retained a redundant disclosure paragraph. Review also identified a stale legacy token after a failed Start and conflicting persistence text on failed opt-out. Verify both recovery paths.
+
+### Verification
+
+A–C delivered in [PR #162](https://github.com/MicrowaveDev/micro-trainer/pull/162) at b5f6ec5. The coordinator reviewed the implementation, tests and rendered examples. Automatic mode follows a deliberate AI-assisted selection. Legacy scope stays limited until then. Explicit off survives mode changes. The native session checks key and search readiness first, falls back to cards for unavailable facts and clears pack-backed turns on completion. Failed Start refreshes the UI status. Failed withdrawal warns about persistence.
+
+Build and all four browser scripts passed with mock IPC. Migration and recovery smoke checks passed in both themes at both sizes. All 12 contract checks passed. Desktop Rust runs passed with 75 default (5 ignored), 125 whisper-cpu and 125 whisper (14 ignored each). No native WebView run, live credentials, paid provider, installation or personal data. CI pending at handoff.
