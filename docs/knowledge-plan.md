@@ -31,3 +31,12 @@ Stop at A and B in this iteration. No new service, databases, plug-ins or mass m
 - **Boundary verified** with a disposable synthetic root. A reviewed fact passed the public checker inside a manually assembled pack. A repeated ID was rejected. Revoking the local source blocked further validation. Producer review alone cannot guarantee public format compliance. No real materials were exported and no model calls were made.
 
 Next is C. Run both checks on the final output. No automatic exporter, desktop import, retrieval comparison or live session was exercised in A–B.
+
+## C and F preparation · parallel iteration
+
+A and B are available. Freeze v1 at af5e0a7. Both sessions use synthetic inputs for development. The coordinator owns this log and checks the boundary. Neither branch depends on the other.
+
+- **C · producer owner** builds a small offline command using B to recheck selected facts. Project only reviewed id, title, text and optional tags. Keep the pack name private-safe. Verify stable bytes under reordering, private-field exclusion, duplicate rejection and a fresh export after revocation. Explicitly report exclusions. Never leave a stale result presented as current when nothing qualifies. Do not edit source approvals, synchronize or add services.
+- **C · coordinator** independently check three local project cases against current source versions. Preserve distinctions between evaluation and input submission, system behavior and personal work. Validate a disposable candidate with A twice, compare bytes and remove one local grant in isolation. Record any outstanding human review. Keep private records, paths, drafts and decisions out of public artifacts. Pilot simulation grants no permission to share.
+- **F preparation · guide owner** writes an English, public, self-contained walkthrough from fictional notes to a validated pack and a short optional authoring prompt. Demonstrate attribution, redaction, installation of optional tooling, failure and repair. Pass a clean walkthrough with no producer checkout, account, model or desktop install. Keep app connection and removal instructions for E.
+- **Joint gate** run both test suites, validate the producer output with the unchanged public checker and independently repeat the guide. Record limitations. Defer D, live retrieval, UI, providers and release.
