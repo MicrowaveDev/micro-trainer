@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useReview, ReviewResult, type Review } from "./review";
 import { DraftAnswer, type Draft } from "./draft";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
@@ -94,6 +95,7 @@ type Turn = {
   endMs: number;
 };
 type Snapshot = {
+  review?: Review;
   recognition?: { status: string; cause?: string };
   repair?: string;
   liveId?: string | null;
@@ -192,6 +194,7 @@ function App() {
   const library = useRef<HTMLDivElement>(null);
   const anchor = useRef<{ row: HTMLElement; top: number } | null>(null);
   const explicitTopic = useRef(false);
+  const review = useReview();
   const [refreshing, refresh] = useState(false);
   const [sessionGpt, setSessionGpt] = useState(false);
   const [gpt, enableGpt] = useState(false),
@@ -1167,6 +1170,11 @@ function App() {
       const sessionId = await invoke<string>("start", {
         options: {
           ...cfg,
+          review:
+            review.enabled &&
+            !trial &&
+            ["typed", "device"].includes(mode) &&
+            ["import", "folder"].includes(cfg.provider),
           libraryId: loadedSource?.id,
           ...(localFolder
             ? { revision: reviewed?.revision, stale: approvedStale }
@@ -1365,7 +1373,12 @@ function App() {
   );
   // Only a recording checkpoint supplies a path. Failed starts stay in setup.
   const failedRecording = s.status === "Failed" && !!s.path;
-  if (failedRecording || ["Saved", "Partial"].includes(s.status)) {
+  const typedReview = s.status === "Idle" && !!s.review;
+  if (
+    typedReview ||
+    failedRecording ||
+    ["Saved", "Partial"].includes(s.status)
+  ) {
     const partial = s.status === "Partial" || failedRecording;
     const repairing = !partial && s.repair === "Running";
     const transcript = !partial && s.recognition?.status === "Partial";
@@ -1383,15 +1396,19 @@ function App() {
             <Icon name={partial ? "warning" : "check"} />
           </div>
           <h1 role="status">
-            {failedRecording
-              ? "Recording failed"
-              : partial
-                ? "Recording incomplete"
-                : "Recording saved"}
+            {typedReview
+              ? "Typing session ended"
+              : failedRecording
+                ? "Recording failed"
+                : partial
+                  ? "Recording incomplete"
+                  : "Recording saved"}
           </h1>
-          <p className="duration">
-            Session time · <span>{elapsed(s.elapsedMs)}</span>
-          </p>
+          {!typedReview && (
+            <p className="duration">
+              Session time · <span>{elapsed(s.elapsedMs)}</span>
+            </p>
+          )}
           {(partial || s.error) && (
             <p role="alert">
               {s.error ||
@@ -1440,6 +1457,7 @@ function App() {
               </details>
             </>
           )}
+          {s.review && <ReviewResult review={s.review} />}
           {error && <p role="alert">{error}</p>}
         </section>
         {repairing ? (
@@ -2323,6 +2341,7 @@ function App() {
                       </details>
                     </>
                   )}
+                  {review.controls}
                 </Section>
                 <Section {...groupProps} name="library" status={librarySummary}>
                   <Picker

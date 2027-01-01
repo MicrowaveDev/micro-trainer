@@ -115,6 +115,9 @@ enum Pending {
 }
 
 pub struct Live {
+    // Local-only ranking publishes hits to Live. Keep other final requests
+    // private to the session until Stop, and only with review enabled.
+    pub review: Option<Vec<Value>>,
     pub prefixes: Arc<AtomicBool>,
     // At most the newest unsent final waits for capacity. Prefix snapshots
     // are disposable. A disconnected worker is a route change instead.
@@ -224,6 +227,7 @@ impl Live {
     }
     fn new(send: mpsc::SyncSender<Request>) -> Self {
         Self {
+            review: None,
             prefixes: Arc::new(AtomicBool::new(true)),
             waiting: None,
             pending: None,
@@ -342,6 +346,14 @@ impl Live {
                 || self.closed.is_some_and(|s| segment <= s))
     }
 
+    fn supersede_review(&mut self) {
+        if let Some(row) = self.review.as_mut().and_then(|rows| rows.last_mut()) {
+            if row["result"] == "Searching…" {
+                row["result"] = json!("Superseded");
+            }
+        }
+    }
+
     pub fn skip_stale(
         &mut self,
         row: &Value,
@@ -356,6 +368,7 @@ impl Live {
         if !prefix {
             self.closed = Some(segment);
         }
+        self.supersede_review();
         self.serial += 1;
         self.pending = None;
         self.waiting = None;
@@ -391,6 +404,7 @@ impl Live {
                 self.clear(state);
             }
         }
+        self.supersede_review();
         self.serial += 1;
         self.waiting = None;
         self.pending = None;
@@ -401,6 +415,24 @@ impl Live {
             self.boundary = Some(segment);
             if self.active != Some(segment) {
                 self.clear(state);
+            }
+        }
+        // Final corrections supersede earlier misses even when a held
+        // preview answers the question or the new text is no longer a request.
+        if !prefix {
+            if let Some(rows) = &mut self.review {
+                rows.retain(|old| old["turnId"] != row["turnId"]);
+                if !query
+                    && state["turns"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|old| old["turnId"] == row["turnId"] && old["luna"].is_object())
+                {
+                    let mut skipped = row.clone();
+                    skipped["result"] = json!("Skipped");
+                    rows.push(skipped);
+                }
             }
         }
         // An acknowledged preview remains Local for this segment. Keep its
@@ -441,6 +473,13 @@ impl Live {
         }
         if self.held == Some(segment) {
             return None;
+        }
+        if !prefix && query && !row["luna"].is_object() {
+            if let Some(rows) = &mut self.review {
+                let mut pending = row.clone();
+                pending["result"] = json!("Searching…");
+                rows.push(pending);
+            }
         }
         let req = Request {
             serial: self.serial,
@@ -491,6 +530,17 @@ impl Live {
                 }
             }
             return None;
+        }
+        if !req.prefix && req.query {
+            if let Some(rows) = &mut self.review {
+                if choice == Ok(None) {
+                    if let Some(row) = rows.last_mut() {
+                        row["result"] = json!("No match");
+                    }
+                } else {
+                    rows.pop();
+                }
+            }
         }
         let i = choice.ok().flatten()?;
         // Every publication is immutable, including corrections to the same turn.
@@ -564,6 +614,61 @@ mod tests {
     fn row(segment: u64, rev: u64) -> Value {
         json!({"segmentMs":segment,"revision":rev,"endMs":segment+rev*100,"text":"Could you please describe cache stores?"})
     }
+    #[test]
+    fn review_final_corrections_replace_misses_even_without_a_new_publication() {
+        let cards = fixture().cards;
+        for outcome in ["hit", "held", "miss", "neutral", "failure"] {
+            let (mut live, rank) = Live::controlled();
+            live.review = Some(vec![]);
+            let mut state = json!({"turns":[]});
+            let mut first = row(10, 1);
+            first["turnId"] = json!("same");
+            live.submit(first, true, false, &mut state);
+            live.apply(rank(None), &cards, &mut state);
+            let mut next = row(20, 2);
+            next["turnId"] = json!("same");
+            if outcome == "held" {
+                live.submit(row(20, 1), true, true, &mut state);
+                live.apply(rank(Some(0)), &cards, &mut state);
+                live.paint(
+                    &json!({"turnId":"early-2","revision":1,"index":0,"documentKey":"guide",
+                    "blockKey":"b0","visible":true,"firstLine":true,"field":"answer",
+                    "translated":false,"following":true}),
+                    &state,
+                );
+                assert!(live.is_held());
+            }
+            if outcome == "neutral" {
+                next["text"] = json!("Sounds good.");
+            }
+            live.submit(next.clone(), outcome != "neutral", false, &mut state);
+            if outcome == "failure" {
+                let Decision(req, _) = rank(None);
+                assert_eq!(
+                    live.apply(Decision(req, Err(())), &cards, &mut state),
+                    Some(next)
+                );
+            } else if outcome != "held" {
+                live.apply(rank((outcome == "hit").then_some(0)), &cards, &mut state);
+            }
+            let rows = live.review.as_ref().unwrap();
+            if matches!(outcome, "miss" | "failure") {
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0]["revision"], 2);
+                assert_eq!(
+                    rows[0]["result"],
+                    if outcome == "miss" {
+                        "No match"
+                    } else {
+                        "Searching…"
+                    }
+                );
+            } else {
+                assert!(rows.is_empty(), "{outcome}");
+            }
+        }
+    }
+
     #[test]
     fn continuous_submissions_cannot_extend_a_stalled_ranker_deadline() {
         for final_last in [false, true] {

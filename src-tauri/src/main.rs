@@ -250,13 +250,18 @@ async fn local_styles(
 }
 
 #[tauri::command]
-fn start(app: tauri::AppHandle, store: State<Store>, options: Options) -> Result<String, String> {
+fn start(
+    app: tauri::AppHandle,
+    store: State<Store>,
+    mut options: Options,
+) -> Result<String, String> {
     #[cfg(early_live)]
     let installer = app.state::<suggestions::Setup>();
     #[cfg(early_live)]
     let _guard = installer.idle()?;
-    #[cfg(not(early_live))]
-    let _ = app;
+    if options.review {
+        options.review_home = app.path().home_dir().ok();
+    }
     store.lock().unwrap().start(options)
 }
 #[tauri::command]
@@ -357,6 +362,23 @@ fn open_directory(path: &std::path::Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
+fn open_review(app: tauri::AppHandle, store: State<Store>, current: bool) -> Result<(), String> {
+    let home = app.path().home_dir().map_err(|_| "Home unavailable")?;
+    let mut path = home::base(&home)?.join("review");
+    if current {
+        let hub = store.lock().unwrap();
+        let handle = hub.active.as_ref().ok_or("Session expired")?;
+        if handle.snapshot.lock().unwrap()["review"]["status"] != "saved" {
+            return Err("Review unavailable".into());
+        }
+        path.push(&handle.id);
+    }
+    if !home::directory(&path, false)? {
+        return Err("No review folder found".into());
+    }
+    open_directory(&path)
+}
+#[tauri::command]
 fn open_models(app: tauri::AppHandle) -> Result<(), String> {
     open_directory(&home::models(&app)?)
 }
@@ -379,6 +401,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             init,
             open_models,
+            open_review,
             connection::interview_folder,
             #[cfg(early_live)]
             knowledge::knowledge,
