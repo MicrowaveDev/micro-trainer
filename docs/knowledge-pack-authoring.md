@@ -1,0 +1,57 @@
+# Write a knowledge pack from project notes
+
+Turn two fictional notes into a UTF-8 JSON file and check it locally. Packs supply background facts for drafts only. Micro Trainer does not load them yet. This exercise needs no desktop install, account, model or paid calls.
+
+## Start with the notes
+
+- **Trial.** The Lantern Library team emailed book return reminders to volunteers, including reader@example.invalid. Mira evaluated their replies and told the team which wording confused readers.
+- **Revision.** Theo rewrote the reminder. The library team approved the wording. The notes say nothing about later return rates.
+
+Use one entry per event. Give each a distinct ID and a title someone might search for, such as “Book return reminder trial”. In the trial text, keep the team as sender and Mira as evaluator. In the revision, distinguish Theo’s writing from the team’s approval. Omit the address and any claim that returns improved.
+
+## Make a working copy
+
+Use Node.js 22 and a POSIX shell such as zsh or bash. Run all commands from the repository root in the same shell. If you already have Ajv available to Node, skip the installation. For a separate installation, set `NODE_PATH` to the directory containing `ajv`.
+
+Otherwise install Ajv temporarily using the [public validator setup](../contracts/README.md#offline-validation). This requires npm and cached packages. For a first install on a connected machine, omit `--offline`.
+
+```sh
+validator_dir="$(mktemp -d)"
+npm install --offline --prefix "$validator_dir" --ignore-scripts --no-audit --no-fund ajv@6.12.6
+export NODE_PATH="$validator_dir/node_modules"
+```
+
+Copy the [finished example](../contracts/knowledge-pack.example.json) and print the working file’s location.
+
+```sh
+pack_dir="$(mktemp -d)"
+pack="$pack_dir/lantern.json"
+cp contracts/knowledge-pack.example.json "$pack"
+echo "$pack"
+```
+
+Open the printed path in a text editor. Keep numeric `version` 1, the fictional pack `name` and the two entries in `evidence`. Rewrite each `text` in your own words from the notes. Keep the example IDs for the exercise. Use optional `tags` only where supported, such as `evaluation` on the trial. Save as UTF-8.
+
+**Optional writing prompt** for the fictional notes above
+
+> Using only the Lantern notes, return one JSON object with version 1, name "Fictional Lantern Library" and an evidence array. Use IDs "lantern-trial" and "lantern-revision" in that order. Give each entry an id, a searchable title and self-contained text naming who did what. Omit contact details, unmeasured outcomes and all other fields.
+
+## Review and check
+
+Compare each action with the notes. Check every field, including the name, IDs and tags, for private details, paths, links, commands and permissions. Keep source records separate. Approval for local use gives no permission to share. The [v1 rules](../contracts/README.md#knowledge-pack-v1) cover field limits. The checker cannot verify facts, privacy or consent.
+
+```sh
+node contracts/check-knowledge-pack.cjs "$pack"
+```
+
+Expect `Knowledge pack passed schema and ID checks.`
+
+## Break and repair one ID
+
+Change only the second entry’s `id` from `lantern-revision` to `lantern-trial`. Save and run the same check.
+
+```sh
+node contracts/check-knowledge-pack.cjs "$pack"
+```
+
+Expect a nonzero exit and `Duplicate ID at evidence[1]`. Index 1 means the second entry. Different text still requires distinct IDs. Restore `lantern-revision`, save and rerun the command. The original success message confirms the repair.
