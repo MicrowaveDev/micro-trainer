@@ -6,7 +6,7 @@ Report OS, model, input mode, sessionId, sequence, elapsedMs, channel, turnId, r
 
 ## Knowledge pack v1
 
-An optional pack supplies background facts for drafts only. The [experimental desktop reader](../README.md#experimental-knowledge-pack) accepts one regular file up to 16 MiB. Keep them separate from cards and replay cases.
+An optional pack supplies background facts for drafts only. The [experimental desktop reader](../README.md#experimental-knowledge-pack) accepts a single regular file or a folder of up to 32 visible JSON files, with 16 MiB and 500 unique facts in total. Keep them separate from cards and replay cases.
 
 Use one UTF-8 JSON object following the [draft-07 schema](knowledge-pack.schema.json) and [fictional example](knowledge-pack.example.json). Only the listed fields are allowed. Strings must contain a non-whitespace character. Lengths count Unicode code points.
 

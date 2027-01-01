@@ -84,13 +84,16 @@ Live starts on **Local**. A dot marks a different unseen **Prepared** answer or 
 
 Select a numbered reference to check the original question and main answer or a background fact for that sentence. Press Escape or close the source to return. Numbers refer to this request only. Validation checks the structure and citation positions. It cannot verify factual support. Review the sources before relying on an answer.
 
-Generated text and citation details stay in the in-memory session snapshot. They are never added to All Q&A, preferences, the recording archive or displayed-card hashes. Reading a prepared card retains the existing archive behavior. Call transcripts and audio follow the normal recording policy. OpenAI may retain the submitted data.
+Generated text and citation details normally stay in session memory. Optional [session reviews](#local-session-reviews) can retain drafts and source fingerprints on disk. They are never added to All Q&A, preferences, the recording archive or displayed-card hashes. Reading a prepared card retains the existing archive behavior. Call transcripts and audio follow the normal recording policy. OpenAI may retain the submitted data.
 
 ### Experimental Knowledge Pack
 
-On Apple silicon with `whisper` or `whisper-cpu`, select **Interview folder** or **Local JSON** first. Starting from Sample? [Try a fictional pack offline](docs/knowledge-pack-authoring.md#attach-and-remove-the-pack-offline). Choose **Settings → Suggestions → AI-assisted → Knowledge Pack → Attach JSON…**. Select one [reviewed v1 file](docs/knowledge-pack-authoring.md) up to 16 MiB. Check the name and fact count. **Loaded · Off** keeps all facts local. The app holds a frozen copy in memory. Use **Replace pack…** to read edits. Cancelling or choosing an invalid replacement keeps the previous copy and permission.
+On Apple silicon with `whisper` or `whisper-cpu`, select **Interview folder** or **Local JSON** first. Starting from Sample? [Try a fictional pack offline](docs/knowledge-pack-authoring.md#attach-and-remove-the-pack-offline). Open **Settings → Suggestions → AI-assisted → Knowledge Pack**.
 
-Review the displayed library, topic and input. **Allow for this topic** lets OpenAI receive up to four facts per eligible question after Start. Every fact is eligible regardless of tags. Charges and retention may apply. Check **Pack on** before Start. This permission survives Stop for the same scope. Changing the library, its cards, topic, input, AI mode or pack clears it. **Turn sharing off** keeps the copy. **Remove pack** or quitting discards it. Reattach and allow again after relaunch. No pack path or permission is saved.
+- **Attach JSON…** loads one reviewed [v1 file](docs/knowledge-pack-authoring.md) for this launch. Replace it to pick up edits. Cancelling or choosing an invalid replacement keeps the old selection. Quit or remove it to discard the copy.
+- **Remember folder…** connects a dedicated folder such as `~/MicroTrainer/knowledge`. Put only approved v1 packs directly inside it. Use up to 32 visible JSON files, 16 MiB and 500 facts combined, with unique fact IDs across files. Avoid links and subdirectories. Keep reviews and other JSON elsewhere. The app reads the folder on launch and checks it again at Start. The session keeps a fixed snapshot.
+- **Allow for this topic** lets OpenAI receive up to four facts per eligible question after Start. **All current, new and edited facts in a connected folder qualify**, regardless of filenames and tags. Charges and retention may apply. Check **Pack on** before Start. Opening the app alone sends no questions.
+- To restore sharing after quitting, use **Reopen on launch** for your interview folder and allow the knowledge folder for the selected interview. The app checks the same interview, card contents, topic, input and AI mode. Local JSON imports and single-file permissions are temporary. Changing scope requires fresh permission. **Turn sharing off** retains the connection. **Disconnect folder** forgets it without deleting files.
 
 Local and All Q&A still use cards only. For AI-assisted drafts, E5 ranks facts by title and text separately from card titles. The single request keeps the top six available cards and adds up to four facts, filling unused slots with more cards. Facts can displace cards ranked 7–10. Only fact text and request positions leave the device for pack entries. Check the numbered sources. A fact can support a draft but cannot be selected as a prepared card. [Eight synthetic checks](docs/knowledge-e.md#results) passed. Real interview quality remains unverified.
 
@@ -99,6 +102,12 @@ The [offline quality comparison](docs/luna-quality-d.md) pairs historical outcom
 The [historical reader study](docs/luna-replay-c.md) covers six variants of saved Luna responses. Private replay is opt-in and separate from the typed batch.
 
 For Luna changes, start with the [offline fixtures and contributor guide](docs/luna-testing.md). The fixtures check which answer and sources the handler returns without calling a provider.
+
+### Local session reviews
+
+In **Settings → Question input**, turn on **Save session reviews** before Start. It is off by default. With Local JSON or an interview, Stop writes missed or interrupted questions and drafts to `~/MicroTrainer/review/<session-id>/suggestions.jsonl`. A session with nothing to review creates no file. Quitting unexpectedly before Stop can lose the review.
+
+Reviews may contain sensitive typed or final Call text, answers, topics, timing and source fingerprints. Drafts can repeat facts even after a pack is removed. Use **Open review folder** and delete a session directory to discard it. Turning off review affects future sessions. Removing a review leaves the original recording and library intact. Keep this directory private and check your system sync settings. Micro Trainer never promotes drafts to facts or sends these logs for analysis.
 
 ### Offline typed comparison
 
