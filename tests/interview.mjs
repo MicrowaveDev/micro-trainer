@@ -248,46 +248,69 @@ try {
                 }
                 case "knowledge": {
                   const r = args.request;
-                  if (r.action === "chooseFolder") {
-                    if (Object.keys(r).length !== 1)
-                      throw "Unexpected picker input";
-                    if (window.packResult === "cancel") return null;
-                    if (window.packResult === "bad") throw "Invalid folder";
-                    delete sessionStorage.approval;
-                    const pack = {
-                      folder: true,
-                      name: "Reviewed facts",
-                      count: 3,
-                      revision: String(++revision),
-                    };
+                  const old =
+                    window.filePack ??
+                    JSON.parse(sessionStorage.pack ?? '{"name":"","count":0}');
+                  const save = (pack) => {
                     sessionStorage.pack = JSON.stringify(pack);
                     return pack;
-                  }
-                  if (r.action === "remove" && window.failDisconnect) {
-                    window.granted = null;
-                    throw "Check app storage. Saved Knowledge sharing may resume after restart. Retry disconnecting.";
-                  }
-                  if (r.action === "remove") delete sessionStorage.pack;
-                  if (r.action === "revoke" || r.action === "remove")
+                  };
+                  if (r.action === "status")
+                    return { ...old, scoped: !!sessionStorage.approval };
+                  if (r.action === "revoke") {
                     delete sessionStorage.approval;
-                  if (r.action === "choose") {
+                    return null;
+                  }
+                  if (
+                    (r.action === "remove" || r.action === "disable") &&
+                    window.failDisconnect
+                  )
+                    throw "Check app storage. Saved Knowledge sharing may resume after restart. Retry disconnecting.";
+                  if (r.action === "chooseFolder" || r.action === "choose") {
+                    assertPicker(r);
                     if (window.packResult === "cancel") return null;
                     if (window.packResult === "bad") throw "Invalid pack";
-                    window.granted = null;
-                    return {
+                  }
+                  function assertPicker(request) {
+                    if (Object.keys(request).length !== 1)
+                      throw "Unexpected picker input";
+                  }
+                  delete sessionStorage.approval;
+                  const off = { policy: "off", name: "", count: 0 };
+                  if (r.action === "remove") {
+                    delete window.filePack;
+                    return save(off);
+                  }
+                  if (r.action === "chooseFolder") {
+                    delete window.filePack;
+                    return save({
+                      name: "Reviewed facts",
+                      folder: true,
+                      count: 3,
+                      revision: String(++revision),
+                      policy: old.policy,
+                    });
+                  }
+                  if (r.action === "choose") {
+                    save(off);
+                    return (window.filePack = {
                       name: window.packResult ?? "Lantern Library",
                       count: 2,
                       revision: String(++revision),
-                    };
+                      policy: old.policy,
+                    });
                   }
-                  if (r.action === "allow") {
-                    if (sessionStorage.pack)
-                      sessionStorage.approval = JSON.stringify(r.scope);
-                    window.granted = r.scope;
-                    return "mock-permission";
-                  }
-                  window.granted = null;
-                  return null;
+                  if (r.action === "adopt" && old.policy === "off")
+                    throw Error("Unexpected adoption");
+                  if (!["disable", "adopt", "enable"].includes(r.action))
+                    throw Error("Unknown action");
+                  const next = {
+                    ...old,
+                    policy: r.action === "disable" ? "off" : "automatic",
+                    error: undefined,
+                  };
+                  if (window.filePack) return (window.filePack = next);
+                  return save(next);
                 }
                 case "luna_file":
                   if (window.cancelKey) return null;
@@ -330,9 +353,19 @@ try {
                   };
                 }
                 case "start": {
-                  if (window.badPack && args.options.knowledge) {
+                  if (window.expired === "key" && args.options.knowledge) {
                     delete sessionStorage.approval;
-                    throw "Duplicate fact IDs. Give each fact a unique ID and reconnect.";
+                    throw "AI-assisted key unavailable. Retry or choose Local.";
+                  }
+                  if (window.expired && args.options.knowledge)
+                    throw "Knowledge settings changed. Review Suggestions.";
+                  if (window.badPack && args.options.automaticKnowledge) {
+                    sessionStorage.pack = JSON.stringify({
+                      ...JSON.parse(sessionStorage.pack),
+                      count: 0,
+                      error:
+                        "Duplicate fact IDs. Give each fact a unique ID and reconnect.",
+                    });
                   }
                   window.starts.push(args.options);
                   window.frame = {

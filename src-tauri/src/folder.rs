@@ -300,7 +300,7 @@ impl Grant {
         Self::pinned(root)
     }
     #[cfg(unix)]
-    fn pinned(root: PathBuf) -> Result<Self> {
+    pub(crate) fn pinned(root: PathBuf) -> Result<Self> {
         let identity = scoped::Directory::open(&root)?.identity()?;
         Ok(Self {
             indexing: Some(uuid::Uuid::new_v4().to_string()),

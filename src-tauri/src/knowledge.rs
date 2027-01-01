@@ -9,12 +9,14 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::{collections::HashSet, io::Read, path::Path, sync::Arc};
 use uuid::Uuid;
+mod automatic;
+use automatic::Policy;
 mod directory;
 mod remember;
 const STORAGE: &str =
     "Check app storage. Saved Knowledge sharing may resume after restart. Retry disconnecting.";
 const UNAVAILABLE: &str =
-    "Check the Knowledge folder for valid v1 JSON files without links, then reconnect.";
+    "Check the Knowledge folder for valid v1 JSON files without links. Fix it before Start or choose another folder.";
 const TOO_LARGE: &str =
     "Choose a smaller Knowledge folder and reconnect (32 JSON files, 500 facts, 16 MiB total).";
 
@@ -97,6 +99,10 @@ fn parse(file: std::fs::File, budget: &mut u64) -> Result<Pack> {
 #[derive(Default)]
 pub struct Knowledge {
     generation: u64,
+    pub standard: Option<PathBuf>,
+    policy: Policy,
+    temporary: Option<String>,
+    error: Option<&'static str>,
     store: Option<PathBuf>,
     folder: Option<Folder>,
     unreadable: bool,
@@ -121,14 +127,22 @@ impl Knowledge {
         if generation != self.generation {
             return Err(CHANGED);
         }
-        self.forget()?;
+        // A temporary replacement must never reveal the previous folder on restart.
+        if self.store.is_some() {
+            self.persist(None, Policy::Off, None)?;
+        }
+        self.folder = None;
+        self.temporary = Some(pack.name.clone());
+        self.unreadable = false;
+        self.withdrawal_failed = false;
         Ok(self.install(pack))
     }
     fn install(&mut self, pack: Pack) -> Value {
         self.generation += 1;
         self.permission = None;
         let revision = Uuid::new_v4().to_string();
-        let mut summary = json!({"name":pack.name,"count":pack.evidence.len(),"revision":revision});
+        self.error = None;
+        let mut summary = json!({"name":pack.name,"count":pack.evidence.len(),"revision":revision,"policy":self.policy});
         self.loaded = Some((revision, Arc::new(pack.evidence)));
         if self.folder.is_some() || self.unreadable {
             summary["folder"] = json!(true);
@@ -141,11 +155,17 @@ impl Knowledge {
         scope: Option<&Grant>,
     ) -> Result<Option<Arc<Vec<Fact>>>> {
         self.generation += 1;
-        if let (Some((current, grant)), Some((_, facts))) = (&self.permission, &self.loaded) {
+        if let (Some((current, grant)), Some((revision, facts))) = (&self.permission, &self.loaded)
+        {
             if Some(current.as_str()) == token && Some(grant) == scope {
                 if let Some(folder) = &self.folder {
                     match directory::scan(folder) {
-                        Ok(pack) => return Ok(Some(Arc::new(pack.evidence))),
+                        Ok(pack) => {
+                            let fresh = Arc::new(pack.evidence);
+                            self.loaded = Some((revision.clone(), fresh.clone()));
+                            self.error = None;
+                            return Ok(Some(fresh));
+                        }
                         Err(reason) => {
                             self.revoke();
                             return Err(if self.withdrawal_failed {
@@ -171,21 +191,42 @@ impl Knowledge {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
+    Adopt {},
+    Enable {},
+    Disable {},
+    Status {},
     Choose {},
     ChooseFolder {},
-    Remove { revision: String },
-    Allow { revision: String, scope: Grant },
-    Revoke { token: String },
+    Remove {
+        revision: String,
+    },
+    #[cfg(test)] // Create old grants only in upgrade fixtures.
+    Allow {
+        revision: String,
+        scope: Grant,
+    },
+    Revoke {
+        token: String,
+    },
 }
 impl Hub {
-    fn manage_knowledge(&mut self, request: Request) -> Result<Value> {
+    pub(crate) fn manage_knowledge(&mut self, request: Request) -> Result<Value> {
+        if matches!(request, Request::Status {}) {
+            return Ok(self.knowledge.status());
+        }
         if self.busy() {
             return Err(CHANGED);
         }
         let state = &mut self.knowledge;
         let current = state.loaded.as_ref().map(|(id, _)| id);
         match request {
-            Request::Allow { revision, scope } if current == Some(&revision) => {
+            Request::Adopt {} if state.policy == Policy::Off => Ok(state.status()),
+            Request::Adopt {} | Request::Enable {} => state.enable(),
+            Request::Disable {} => state.disable(false),
+            #[cfg(test)]
+            Request::Allow { revision, scope }
+                if current == Some(&revision) && state.policy == Policy::Legacy =>
+            {
                 let lib = match scope.provider.as_str() {
                     "folder"
                         if self.folder.active
@@ -219,15 +260,7 @@ impl Hub {
                 state.permission = Some((token.clone(), scope));
                 Ok(json!(token))
             }
-            Request::Remove { revision } if current == Some(&revision) => {
-                if let Err(reason) = state.forget() {
-                    state.revoke();
-                    return Err(reason);
-                }
-                state.revoke();
-                state.loaded = None;
-                Ok(Value::Null)
-            }
+            Request::Remove { revision } if current == Some(&revision) => state.disable(true),
             Request::Revoke { token } => {
                 if state.permission.as_ref().is_some_and(|(t, _)| t == &token) {
                     state.revoke()
@@ -385,8 +418,10 @@ mod tests {
             import_id: "library".into(),
             ..Default::default()
         };
+        let dir = tempfile::tempdir().unwrap();
+        hub.restore_knowledge(Some(dir.path().join("saved.json")));
         let pack = hub.knowledge.replace(0, example()).unwrap();
-        assert_eq!(pack.as_object().unwrap().len(), 3);
+        assert_eq!(pack.as_object().unwrap().len(), 4);
         let revision = pack["revision"].as_str().unwrap().to_owned();
         let scope = Grant {
             revision: "library".into(),

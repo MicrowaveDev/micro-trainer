@@ -214,10 +214,16 @@ try {
       await button("Done").click();
       const scope = await page.locator(".readiness").innerText();
       assert.match(scope, /demo audio only.*mic is off/);
+      assert.doesNotMatch(
+        await page.locator(".readiness").innerText(),
+        /OpenAI|Charges/,
+      );
+      await button("Live suggestions details").click();
       assert.match(
-        scope,
+        await page.getByRole("tooltip").innerText(),
         /OpenAI receives typed questions.*Charges may apply.*Scripted prompts stay local/,
       );
+      await page.keyboard.press("Escape");
       assert.doesNotMatch(scope, /Call|Q&A pairs/);
       await shot("demo-direct");
       await button("Start demo").click();

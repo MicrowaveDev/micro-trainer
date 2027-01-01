@@ -63,15 +63,22 @@ fn init(app: tauri::AppHandle, store: State<Store>) -> Value {
         .unwrap_or_else(
             |_| json!({"error":"Cannot reopen interview folder. Disconnect or choose a folder."}),
         );
+    let home = app.path().home_dir().ok().filter(|p| p.is_absolute());
     #[cfg(early_live)]
-    let knowledge = store.lock().unwrap().restore_knowledge(
-        connection::location(&app)
-            .ok()
-            .map(|p| p.with_file_name("knowledge-folder.json")),
-    );
+    let knowledge = {
+        let mut hub = store.lock().unwrap();
+        hub.knowledge.standard = home
+            .as_deref()
+            .and_then(|p| home::base(p).ok())
+            .map(|p| p.join("knowledge"));
+        hub.restore_knowledge(
+            connection::location(&app)
+                .ok()
+                .map(|p| p.with_file_name("knowledge-folder.json")),
+        )
+    };
     #[cfg(not(early_live))]
     let knowledge = Value::Null;
-    let home = app.path().home_dir().ok().filter(|p| p.is_absolute());
     let root = home
         .as_deref()
         .and_then(|p| home::base(p).ok())

@@ -1203,6 +1203,7 @@ function App() {
             !trial && (canSuggest || authorized) ? suggestions.path : "",
           ...(authorized
             ? {
+                ...(knowledge.automatic ? { automaticKnowledge: true } : {}),
                 ...(knowledge.token ? { knowledge: knowledge.token } : {}),
                 luna: {
                   provider: cfg.provider,
@@ -1227,6 +1228,7 @@ function App() {
           key: useKey ? apiKey : "",
         },
       });
+      if (authorized) await knowledge.started();
       pendingArchive.current = textOnly ? null : { sessionId, root: cfg.root };
       setSessionGpt(useKey && !direct);
       enableGpt(false);
@@ -1251,7 +1253,7 @@ function App() {
           document.querySelector<HTMLInputElement>(".ask input")?.select(),
         );
     } catch (e) {
-      knowledge.failedStart(String(e));
+      if (authorized) await knowledge.failedStart(String(e));
       if (String(e).startsWith("Search setup changed."))
         suggestions.invalidate(String(e));
       report(e);
@@ -1367,17 +1369,8 @@ function App() {
           tag: cfg.tag,
         }
       : undefined,
-    [
-      localFolder
-        ? (currentTopic?.detail ?? "Interview")
-        : "Current JSON library",
-      selectedTopic,
-    ]
-      .filter(Boolean)
-      .join(" · "),
     busy,
     wait,
-    !!(localFolder && folder?.saved),
     checkingLuna,
     fail,
   );
@@ -1983,6 +1976,42 @@ function App() {
     !needsSetup &&
     !speech.checking &&
     !checkingLuna;
+  const liveHelp = (
+    <Help
+      key={String(lunaEnabled)}
+      label="Live suggestions"
+      text={
+        (recordingGuide
+          ? "Questions come from the call or your keyboard. Allow system audio and microphone access if prompted. "
+          : "") +
+        (localLibrary || cfg.provider === "fixture"
+          ? "We search your cards on this device. "
+          : "") +
+        (lunaEnabled
+          ? "OpenAI receives each " +
+            (typed || noSpeech
+              ? "typed question"
+              : "typed or final Call question") +
+            (knowledge.automatic || knowledge.token
+              ? " and up to 10 sources including up to 4 pack facts."
+              : " and up to 10 Q&A pairs to select or draft an answer.") +
+            " Charges apply. OpenAI may retain data. Check answers for mistakes."
+          : gpt
+            ? "OpenAI receives " +
+              (direct ? "" : "unmatched ") +
+              (typed || noSpeech || cfg.mode === "demo"
+                ? "typed questions"
+                : cfg.mode === "replay"
+                  ? "replayed Call and typed questions"
+                  : "Call and typed questions") +
+              ". Charges may apply." +
+              (cfg.mode === "demo" && direct
+                ? " Scripted prompts stay local."
+                : "")
+            : "")
+      }
+    />
+  );
   const startButton = (
     <button
       className={"primary" + (active ? " stop" : "")}
@@ -2188,10 +2217,11 @@ function App() {
           </p>
           <p>
             <b>GPT</b> sends eligible questions to OpenAI. AI-assisted answers
-            can be selected or drafted. This also sends up to ten question and
-            answer pairs when enabled in Settings. Separately approved Knowledge
-            Pack facts can replace up to four pairs. Folder approval includes
-            new and edited facts. Charges and data retention may apply.
+            can be selected or drafted. Choosing AI-assisted sends typed or
+            final Call questions and up to ten sources, including up to four
+            Knowledge Pack facts unless disabled. Current, new and edited facts
+            qualify across interviews and topics regardless of tags. Charges and
+            data retention may apply.
           </p>
           <p>Accept once on this device. Withdraw in Settings.</p>
         </section>
@@ -2661,7 +2691,7 @@ function App() {
                     name="suggestions"
                     status={
                       !showSelection && knowledge.loaded
-                        ? "Pack off"
+                        ? "Local"
                         : showSelection && (preferLuna || !localSpeech)
                           ? selectionStatus
                           : manualInput
@@ -2682,7 +2712,10 @@ function App() {
                         preferred={preferLuna}
                         busy={busy}
                         blocker={blocker}
-                        choose={chooseSelection}
+                        choose={(mode) => {
+                          chooseSelection(mode);
+                          if (mode === "assisted") knowledge.adopt();
+                        }}
                         update={updateKey}
                       />
                     )}
@@ -2693,6 +2726,10 @@ function App() {
                         preferLuna,
                       )}
 
+                    {showSelection &&
+                      open === "suggestions" &&
+                      (preferLuna || knowledge.loaded) &&
+                      knowledge.controls}
                     {showSelection &&
                       !preferLuna &&
                       (typed || (localSpeech && manualInput)) && (
@@ -3071,43 +3108,38 @@ function App() {
                   </button>
                 )}
                 <div className="readiness">
-                  <h2>
-                    {needsSetup
-                      ? "Finish setup"
-                      : !typed && speech.checking
-                        ? "Checking speech files…"
-                        : typed && !searchable
-                          ? "Browse All Q&A"
-                          : typed
-                            ? "Type questions"
-                            : cfg.mode === "demo"
-                              ? "Scripted demo"
-                              : noSpeech
-                                ? "Transcription is off"
-                                : checkingLuna
-                                  ? "Checking setup…"
-                                  : recordingGuide
-                                    ? "Start recording"
-                                    : "Ready to start"}
-                  </h2>
+                  <div
+                    className={
+                      !recordingGuide && (lunaEnabled || gpt)
+                        ? "recording-guide"
+                        : undefined
+                    }
+                  >
+                    <h2>
+                      {needsSetup
+                        ? "Finish setup"
+                        : !typed && speech.checking
+                          ? "Checking speech files…"
+                          : typed && !searchable
+                            ? "Browse All Q&A"
+                            : typed
+                              ? "Type questions"
+                              : cfg.mode === "demo"
+                                ? "Scripted demo"
+                                : noSpeech
+                                  ? "Transcription is off"
+                                  : checkingLuna
+                                    ? "Checking setup…"
+                                    : recordingGuide
+                                      ? "Start recording"
+                                      : "Ready to start"}
+                    </h2>
+                    {!recordingGuide && (lunaEnabled || gpt) && liveHelp}
+                  </div>
                   {recordingGuide && (
                     <p className="recording-guide">
                       Get suggestions as you listen or type.
-                      <Help
-                        key={String(lunaEnabled)}
-                        label="Live suggestions"
-                        text={
-                          "Questions come from the call or your keyboard. Allow system audio and microphone access if prompted." +
-                          (localLibrary || cfg.provider === "fixture"
-                            ? " We search your cards on this device."
-                            : "") +
-                          (knowledge.token
-                            ? " OpenAI receives each typed or final Call question and up to 10 sources including up to 4 pack facts. Charges apply. OpenAI may retain data. Check answers for mistakes."
-                            : lunaEnabled
-                              ? " OpenAI receives each typed or final Call question and up to 10 Q&A pairs to select or draft an answer. Charges apply. OpenAI may retain data. Check answers for mistakes."
-                              : "")
-                        }
-                      />
+                      {liveHelp}
                     </p>
                   )}
                   {showSelection &&
@@ -3125,29 +3157,9 @@ function App() {
                         }
                       >
                         {selectionStatus}
-                        {knowledge.loaded && lunaEnabled
-                          ? knowledge.token
-                            ? " · Pack on"
-                            : " · Pack off"
-                          : ""}{" "}
                         <Icon name="next" />
                       </button>
                     )}
-                  {knowledge.token && !recordingGuide ? (
-                    <p className="disclosure">
-                      OpenAI receives each question and up to 10 sources
-                      including up to 4 pack facts. Charges apply. Data may be
-                      retained.
-                    </p>
-                  ) : (
-                    lunaEnabled &&
-                    !recordingGuide && (
-                      <p className="disclosure">
-                        OpenAI receives the question and up to 10 Q&A pairs and
-                        may retain data. Charges apply. Answers may be wrong.
-                      </p>
-                    )
-                  )}
                   {typed ? (
                     <p>
                       {!searchable
@@ -3165,20 +3177,6 @@ function App() {
                     <p>
                       Memora receives questions and may receive the company tag.
                       External embeddings may apply.
-                    </p>
-                  )}
-                  {gpt && (
-                    <p>
-                      OpenAI receives {direct ? "" : "unmatched "}
-                      {typed || noSpeech || cfg.mode === "demo"
-                        ? "typed questions"
-                        : cfg.mode === "replay"
-                          ? "replayed Call and typed questions"
-                          : "Call and typed questions"}
-                      . Charges may apply.
-                      {cfg.mode === "demo" &&
-                        direct &&
-                        " Scripted prompts stay local."}
                     </p>
                   )}
                   <button

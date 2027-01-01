@@ -19,7 +19,12 @@ export function Selection({
   retry,
   update,
 }: {
-  knowledge: { loaded: boolean; token?: string; controls: React.ReactNode };
+  knowledge: {
+    loaded: boolean;
+    token?: string;
+    automatic: boolean;
+    off: boolean;
+  };
   credential: LunaKey;
   preferred: boolean;
   busy: boolean;
@@ -107,6 +112,7 @@ export function Selection({
         </button>
         <button
           data-testid="mode-assisted"
+          aria-describedby="ai-disclosure fact-disclosure"
           disabled={busy}
           aria-pressed={pane}
           onClick={() => select(true)}
@@ -114,27 +120,40 @@ export function Selection({
           AI-assisted
         </button>
       </div>
+      <div className="with-help">
+        <p className="scope" id="ai-disclosure">
+          AI-assisted sends typed or final Call questions to OpenAI with up to
+          10{" "}
+          {knowledge.off
+            ? "Q&A pairs."
+            : "sources including up to 4 pack facts."}{" "}
+          Charges apply. OpenAI may retain data.
+        </p>
+        <Help
+          label="AI-assisted answers"
+          text="Local matches cards on this device. OpenAI can select a prepared answer or draft one with references. Answers may be wrong. Start checks your knowledge folder. Each session keeps a fixed copy."
+        />
+      </div>
+      <small id="fact-disclosure">
+        {knowledge.off ? (
+          "Fact sharing is off."
+        ) : (
+          <>
+            {pane &&
+              !knowledge.automatic &&
+              (knowledge.token
+                ? "Only this topic is approved. Select AI-assisted again for all interviews. "
+                : "Facts are off. Select AI-assisted again to use them. ")}
+            All current, new and edited facts{" "}
+            {knowledge.loaded
+              ? "from your source"
+              : "in ~/MicroTrainer/knowledge"}{" "}
+            qualify across topics and interviews, regardless of tags.
+          </>
+        )}
+      </small>
+      {pane && blocker && <small role="status">Local only · {blocker}</small>}
       {pane && (
-        <>
-          <div className="with-help">
-            <p className="scope">
-              OpenAI receives typed and final Call questions plus{" "}
-              {knowledge.token
-                ? "up to 10 sources including up to 4 pack facts."
-                : "up to 10 Q&A pairs."}{" "}
-              Charges apply. OpenAI may retain data. Answers may be wrong.
-            </p>
-            <Help
-              label="AI-assisted answers"
-              text="On-device search finds relevant cards in this topic. OpenAI can select a prepared answer or draft one with references."
-            />
-          </div>
-          {blocker && <small role="status">Local only · {blocker}</small>}
-        </>
-      )}
-      {!pane ? (
-        <p>Match questions to cards on this device.</p>
-      ) : (
         <details
           className="models requirement"
           name="prerequisite"
@@ -315,7 +334,6 @@ export function Selection({
           </div>
         </details>
       )}
-      {(pane || knowledge.loaded) && knowledge.controls}
     </>
   );
 }

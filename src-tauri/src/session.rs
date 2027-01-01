@@ -51,6 +51,9 @@ pub struct Options {
     pub language: String,
     luna: Option<Grant>,
     knowledge: Option<String>,
+    automatic_knowledge: bool,
+    #[serde(skip)]
+    used_knowledge: bool,
     #[cfg(early_live)]
     #[serde(skip)]
     facts: Option<Arc<Vec<crate::knowledge::Fact>>>,
@@ -164,6 +167,26 @@ pub(crate) fn usable(card: &Card, tag: &str) -> bool {
     !card.answer.trim().is_empty() && (tag.is_empty() || card.tags.iter().any(|t| t == tag))
 }
 impl Options {
+    #[cfg(early_live)]
+    fn attach_knowledge(
+        &mut self,
+        knowledge: &mut crate::knowledge::Knowledge,
+    ) -> Result<(), String> {
+        self.facts = knowledge.session_facts(
+            self.automatic_knowledge,
+            self.knowledge.as_deref(),
+            self.luna.as_ref(),
+        )?;
+        // Selector::launch takes the Arc before recording finalization.
+        self.used_knowledge = self.facts.is_some();
+        Ok(())
+    }
+
+    fn clear_knowledge(&self, state: &mut Value) {
+        if self.used_knowledge {
+            state["turns"] = json!([]);
+        }
+    }
     fn authorized(&self, supported: bool, cards: &[Card]) -> bool {
         let Some(g) = &self.luna else { return false };
         let revision = match self.provider.as_str() {
@@ -313,19 +336,12 @@ impl Hub {
             return Err("Review the interview, topic and AI-assisted permission.".into());
         }
         #[cfg(not(early_live))]
-        if opts.knowledge.is_some() {
+        if opts.knowledge.is_some() || opts.automatic_knowledge {
             return Err("Knowledge unsupported".into());
-        }
-        #[cfg(early_live)]
-        {
-            opts.facts = self
-                .knowledge
-                .snapshot(opts.knowledge.as_deref(), opts.luna.as_ref())?;
         }
         let partials = opts.partials(cfg!(early_live), &lib.cards)?;
         #[cfg(early_live)]
-        let opts = {
-            let mut opts = opts;
+        {
             if opts.luna.is_some() {
                 opts.key_source = self
                     .keys
@@ -335,8 +351,7 @@ impl Hub {
             if let Some(previous) = &self.active {
                 opts.runtime = previous.runtime.clone()
             }
-            opts
-        };
+        }
         #[cfg(early_live)]
         if opts.managed_pack {
             crate::suggestions::selected(&opts.early_pack)
@@ -345,6 +360,8 @@ impl Hub {
         if opts.mode != "typed" {
             crate::home::records(&opts.root, true)?;
         }
+        #[cfg(early_live)]
+        opts.attach_knowledge(&mut self.knowledge)?;
         self.folder.generation += 1;
         if opts.stale {
             self.folder.revision.clear();
@@ -387,6 +404,7 @@ impl Hub {
             };
             if let Err(e) = job.run(&sid, partials) {
                 job.update(|s| {
+                    job.opts.clear_knowledge(s);
                     s["status"] = json!("Failed");
                     s["error"] = json!(e);
                 });
@@ -947,10 +965,7 @@ impl Job {
             if repair.is_some() {
                 s["repair"] = json!("Running");
             }
-            if self.opts.knowledge.is_some() {
-                // Completed sessions cannot retain cited pack excerpts after removal.
-                s["turns"] = json!([]);
-            }
+            self.opts.clear_knowledge(&mut s);
             s["status"] = json!(status);
             s["recognition"] = json!(recognition);
             s["error"] =
@@ -1906,6 +1921,78 @@ mod tests {
         drop(lease);
         assert!(hub.start(replay).unwrap_err().contains("absolute"));
     }
+    #[cfg(early_live)]
+    #[test]
+    fn automatic_knowledge_start_fallback_and_stop_cleanup() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().canonicalize().unwrap();
+        let folder = root.join("knowledge");
+        std::fs::create_dir(&folder).unwrap();
+        let file = folder.join("pack.json");
+        std::fs::write(
+            &file,
+            include_str!("../../contracts/knowledge-pack.example.json"),
+        )
+        .unwrap();
+        let mut hub = Hub {
+            imported: Some(fixture()),
+            import_id: "v1".into(),
+            keys: crate::key_file::Credentials::batch(false),
+            ..Default::default()
+        };
+        hub.knowledge.standard = Some(folder);
+        hub.restore_knowledge(Some(root.join("saved.json")));
+        hub.manage_knowledge(crate::knowledge::Request::Adopt {})
+            .unwrap();
+        let mut opts = Options {
+            provider: "import".into(),
+            library_id: "v1".into(),
+            mode: "typed".into(),
+            early_pack: root.clone(),
+            automatic_knowledge: true,
+            luna: Some(Grant {
+                provider: "import".into(),
+                revision: "v1".into(),
+                tag: String::new(),
+                mode: "typed".into(),
+            }),
+            ..Default::default()
+        };
+        opts.attach_knowledge(&mut hub.knowledge).unwrap();
+        let facts = opts.facts.take().unwrap();
+        let draft = json!({"turns":[{"luna":{"status":"Generated","sources":{"1":{"background":true,"answer":facts[0].text}}}}]});
+        let mut completed = draft.clone();
+        opts.clear_knowledge(&mut completed);
+        assert_eq!(completed["turns"], json!([]));
+        assert!(opts.knowledge.is_none());
+        let mut stale = opts.clone();
+        stale.luna.as_mut().unwrap().revision = "expired".into();
+        assert!(hub.start(stale).is_err());
+        hub.start(opts.clone()).unwrap();
+        wait(&hub, "Typing");
+        hub.active.as_ref().unwrap().snapshot.lock().unwrap()["turns"] = draft["turns"].clone();
+        hub.stop();
+        assert_eq!(wait(&hub, "Idle")["turns"], json!([]));
+        while hub.busy() {
+            thread::sleep(Duration::from_millis(5));
+        }
+        std::fs::write(file, "{").unwrap();
+        hub.start(opts.clone()).unwrap();
+        wait(&hub, "Typing");
+        let status = hub
+            .manage_knowledge(crate::knowledge::Request::Status {})
+            .unwrap();
+        assert_eq!(status["count"], 0);
+        assert!(status["error"].is_string());
+        hub.stop();
+        wait(&hub, "Idle");
+        opts.attach_knowledge(&mut hub.knowledge).unwrap();
+        assert!(opts.facts.is_none());
+        let mut cards = json!({"turns":[{"cards":["prepared"]}]});
+        opts.clear_knowledge(&mut cards);
+        assert_eq!(cards["turns"][0]["cards"][0], "prepared");
+    }
+
     #[test]
     fn typed_is_memory_only() {
         let d = tempfile::tempdir().unwrap();

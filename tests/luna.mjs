@@ -103,7 +103,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   assert.equal(await page.getByTestId("section-selection").count(), 0);
   assert.match(
     await page.locator("#suggestions .scope").innerText(),
-    /OpenAI receives typed and final Call questions plus up to 10 Q&A pairs.*Charges apply.*retain data.*wrong/,
+    /typed or final Call questions to OpenAI.*10 sources.*4 pack facts.*Charges apply.*retain data/,
   );
   await button("AI-assisted answers details").focus();
   assert.match(
@@ -158,7 +158,10 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
     plain = page.getByTestId("mode-local"),
     assisted = page.getByTestId("mode-assisted"),
     field = page.getByLabel("OpenAI API key", { exact: true });
-  assert.doesNotMatch(await pane.innerText(), /OpenAI|Keychain/);
+  assert.match(
+    await pane.innerText(),
+    /OpenAI.*4 pack facts.*regardless of tags/s,
+  );
   assert.equal(await pane.locator("#suggestion-setup").count(), 1);
   await pane.getByText("Downloaded", { exact: true }).waitFor();
   await shot("luna-local");
@@ -856,7 +859,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await configured.click();
   const knowledge = page.locator("#knowledge");
   const expand = () => knowledge.locator("summary").click();
-  const allow = button("Allow for this topic");
+  const enable = button("Use facts with AI-assisted");
   const disable = button("Turn sharing off");
   const replacePack = button("Replace pack…");
   await expand();
@@ -868,14 +871,13 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await page.keyboard.press("Escape");
   await page.evaluate(() => (window.packResult = "Lantern".padEnd(120, "X")));
   await button("Attach JSON…").click();
-  await allow.waitFor();
+  await disable.waitFor();
   assert(
     await knowledge
       .locator("bdi")
       .evaluate((el) => el.scrollWidth <= el.clientWidth),
   );
   await shot("knowledge-long");
-  await allow.click();
   await disable.waitFor();
   for (const result of ["cancel", "bad"]) {
     await page.evaluate((value) => (window.packResult = value), result);
@@ -887,20 +889,19 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await shot("knowledge-error");
   await page.evaluate(() => (window.packResult = "Lantern Library"));
   await replacePack.click();
-  await allow.waitFor();
+  await disable.waitFor();
   await shot("knowledge-loaded");
-  await allow.click();
   await disable.waitFor();
   await shot("knowledge-enabled");
   await done();
-  await mode.filter({ hasText: /Pack on/ }).waitFor();
+  await configured.waitFor();
   const reselect = async () => {
     const selections = await page.evaluate(() => window.selections);
     await button("Company, role or topic").click();
     await page.locator("dialog[open] [aria-pressed=true]").click();
-    await mode.filter({ hasText: /Pack on/ }).waitFor();
+    await configured.waitFor();
     assert.equal(await page.evaluate(() => window.selections), selections);
-    assert(await page.evaluate(() => !!window.granted));
+    assert.doesNotMatch(await mode.innerText(), /Pack/);
   };
   await reselect();
   await button("Company, role or topic").click();
@@ -909,30 +910,41 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
     .getByRole("button", { name: /^Cache/ })
     .first()
     .click();
-  await mode.filter({ hasText: /Pack off/ }).waitFor();
-  await page.waitForFunction(() => window.granted === null);
+  await configured.waitFor();
+  assert.doesNotMatch(await mode.innerText(), /Pack/);
   await shot("knowledge-topic");
   await mode.click();
   await expand();
-  await allow.click();
   await disable.click();
-  await allow.click();
+  await enable.click();
   await plain.click();
-  await knowledge.getByText("Loaded · Off").waitFor();
+  await knowledge.getByText("Automatic").waitFor();
   await button("Remove pack").waitFor();
   await assisted.click();
-  if (!(await allow.isVisible())) await expand();
-  await allow.click();
+  if (!(await disable.isVisible())) await expand();
   await done();
-  await page.getByText(/including up to 4 pack facts/).waitFor();
-  await shot("knowledge-ready");
+  await configured.waitFor();
+  assert.doesNotMatch(
+    await page.locator(".readiness").innerText(),
+    /OpenAI|Pack|Charges|facts/,
+  );
+  await shot("automatic-typed");
+  await guide.click();
+  assert.match(
+    await hint.innerText(),
+    /OpenAI receives each typed question.*10 sources.*4 pack facts.*Charges apply.*retain data/,
+  );
+  await shot("automatic-typed-help");
+  await page.keyboard.press("Escape");
+  assert.equal(await hint.count(), 0);
   await reselect();
   await toggle.click();
   await button("Stop").waitFor();
   const started = await page.evaluate(() => window.starts.at(-1));
-  assert.equal(started.knowledge, "mock-permission");
+  assert.equal(started.automaticKnowledge, true);
+  assert.equal(started.knowledge, undefined);
   assert.equal(started.tag, "topic:cache");
-  assert.deepEqual(started.luna, await page.evaluate(() => window.granted));
+  assert.equal(started.luna.tag, started.tag);
   await update(
     turn("pack", "No match", [], {
       status: "Generated",
@@ -963,7 +975,7 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   );
   await shot("knowledge-source");
   await toggle.click();
-  await mode.filter({ hasText: /Pack on/ }).click();
+  await configured.click();
   await expand();
   await button("Remove pack").click();
   await button("Attach JSON…").waitFor();
@@ -985,12 +997,12 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   await configured.click();
   await expand();
   await button("Attach JSON…").click();
-  await allow.click();
+  await enable.click();
   await done();
-  await mode.filter({ hasText: /Pack on/ }).waitFor();
+  await configured.waitFor();
   assert.equal(await disclosure.count(), 0);
   await shot("knowledge-call");
-  await guide.focus();
+  await guide.click();
   assert.match(await hint.innerText(), /4 pack facts/);
   await page.keyboard.press("Escape");
   await mode.click();

@@ -5,7 +5,9 @@ use sha2::{Digest, Sha256};
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Saved {
-    pub folder: Folder,
+    pub folder: Option<Folder>,
+    #[serde(default)]
+    pub policy: Policy,
     pub approval: Option<Approval>,
 }
 
@@ -44,29 +46,30 @@ pub(super) fn approval(source: &crate::connection::Connection, scope: &Grant) ->
 
 impl Knowledge {
     pub(super) fn save(&self, folder: &Folder, approval: Option<Approval>) -> Result<()> {
+        self.persist(Some(folder), self.policy, approval)
+    }
+    pub(super) fn persist(
+        &self,
+        folder: Option<&Folder>,
+        policy: Policy,
+        approval: Option<Approval>,
+    ) -> Result<()> {
         Folder::write_state(
             self.store.as_deref().ok_or(STORAGE)?,
             &Saved {
-                folder: folder.clone(),
+                folder: folder.cloned(),
+                policy,
                 approval,
             },
         )
         .map_err(|_| STORAGE)
-    }
-    pub(super) fn forget(&mut self) -> Result<()> {
-        if self.folder.is_some() || self.unreadable {
-            Folder::forget(self.store.as_deref().ok_or(STORAGE)?).map_err(|_| STORAGE)?;
-        }
-        self.folder = None;
-        self.unreadable = false;
-        self.withdrawal_failed = false;
-        Ok(())
     }
     pub(super) fn connect(&mut self, generation: u64, folder: Folder, pack: Pack) -> Result<Value> {
         if self.generation != generation {
             return Err(CHANGED);
         }
         self.save(&folder, None)?;
+        self.temporary = None;
         self.folder = Some(folder);
         self.unreadable = false;
         self.withdrawal_failed = false;
@@ -88,16 +91,33 @@ impl Hub {
             Ok(Some(saved)) => saved,
             Err(_) => {
                 state.unreadable = true;
-                let mut summary = state.install(empty("Saved folder"));
-                summary["error"] = json!(STORAGE);
-                return summary;
+                state.install(empty("Saved folder"));
+                state.error = Some(STORAGE);
+                return state.status();
             }
         };
-        let result = directory::scan(&saved.folder);
+        state.policy = saved.policy;
+        state.folder = saved.folder;
+        if state.policy != Policy::Legacy {
+            if state.policy == Policy::Automatic {
+                state.refresh();
+            } else if let Some(folder) = &state.folder {
+                state.install(empty(folder.label()));
+            }
+            return state.status();
+        }
+        let Some(folder) = &state.folder else {
+            state.unreadable = true;
+            state.install(empty("Saved folder"));
+            state.error = Some(STORAGE);
+            return state.status();
+        };
+        let result = directory::scan(folder);
         let error = result.as_ref().err().copied();
-        let pack = result.unwrap_or_else(|_| empty(saved.folder.label()));
-        state.folder = Some(saved.folder);
+        let pack = result.unwrap_or_else(|_| empty(folder.label()));
+
         let mut summary = state.install(pack);
+        state.error = error;
         summary["error"] = json!(error);
         if let Some(old) = saved.approval {
             let scope = Grant {
@@ -112,13 +132,14 @@ impl Hub {
                 state.permission = Some((token, scope));
             } else if state.save(state.folder.as_ref().unwrap(), None).is_err() {
                 state.withdrawal_failed = true;
+                state.error = Some(STORAGE);
                 summary["error"] = json!(STORAGE);
             }
         }
         summary
     }
 }
-fn empty(name: &str) -> Pack {
+pub(super) fn empty(name: &str) -> Pack {
     Pack {
         version: 1.,
         name: name.into(),
