@@ -74,6 +74,7 @@ try {
             limited: false,
           });
           window.starts = [];
+          window.knowledgeActions = [];
           window.loads = 0;
           window.refreshes = 0;
           let revision = 0;
@@ -248,6 +249,12 @@ try {
                 }
                 case "knowledge": {
                   const r = args.request;
+                  window.knowledgeActions.push(r.action);
+                  if (
+                    window.failGrant &&
+                    ["enable", "adopt"].includes(r.action)
+                  )
+                    throw "Check app storage and retry.";
                   const old =
                     window.filePack ??
                     JSON.parse(sessionStorage.pack ?? '{"name":"","count":0}');
@@ -787,6 +794,18 @@ try {
         await page.getByTestId("selection-mode").innerText(),
         /Local only · Reload interview/,
       );
+      // A stale interview blocks both routes to a wider grant.
+      await page.getByTestId("selection-mode").click();
+      await page.getByTestId("mode-local").click();
+      await page.getByTestId("mode-assisted").click();
+      await page
+        .locator("#suggestions")
+        .getByText(/Local only · Reload interview/)
+        .waitFor();
+      await page.locator("#knowledge summary").click();
+      assert.equal(await button("Use facts for all interviews").count(), 0);
+      assert.deepEqual(await page.evaluate(() => window.knowledgeActions), []);
+      await done();
       await source();
       assert(!(await page.getByLabel("Use previous cards once").isChecked()));
       await page.getByLabel("Use previous cards once").check();
@@ -1081,6 +1100,7 @@ try {
       await button("Settings").click();
       await page.getByTestId("section-suggestions").click();
       await page.locator("#knowledge summary").click();
+      assert.equal(await button("Use facts for all interviews").count(), 0);
       await button("Reconnect…").click();
       assert.equal(await button("Allow for this topic").count(), 0);
       await button("Disconnect folder").click();

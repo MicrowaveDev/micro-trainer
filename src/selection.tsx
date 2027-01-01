@@ -41,6 +41,9 @@ export function Selection({
   const input = useRef<HTMLInputElement>(null);
   const modes = useRef<HTMLDivElement>(null);
   const { source, available } = credential;
+  const includesFacts =
+    !knowledge.off &&
+    ((!pane && !blocker) || knowledge.automatic || !!knowledge.token);
   const editing = edit || source === "none";
   function reset() {
     report("");
@@ -49,7 +52,8 @@ export function Selection({
     if (input.current) input.current.value = "";
   }
   function select(ai: boolean) {
-    if (pane !== ai) reset();
+    if (pane === ai) return;
+    reset();
     show(ai);
     choose(ai ? "assisted" : "local");
   }
@@ -112,7 +116,7 @@ export function Selection({
         </button>
         <button
           data-testid="mode-assisted"
-          aria-describedby="ai-disclosure fact-disclosure"
+          aria-describedby="ai-disclosure"
           disabled={busy}
           aria-pressed={pane}
           onClick={() => select(true)}
@@ -122,36 +126,19 @@ export function Selection({
       </div>
       <div className="with-help">
         <p className="scope" id="ai-disclosure">
-          AI-assisted sends typed or final Call questions to OpenAI with up to
-          10{" "}
-          {knowledge.off
-            ? "Q&A pairs."
-            : "sources including up to 4 pack facts."}{" "}
-          Charges apply. OpenAI may retain data.
+          {!pane && "With AI-assisted, "}OpenAI may receive and retain{" "}
+          {includesFacts ? "questions, cards and facts" : "questions and cards"}
+          . Charges apply.{" "}
+          {!pane &&
+            includesFacts &&
+            "Current, new and edited facts qualify for all interviews and topics, regardless of tags."}
+          {!pane && knowledge.off && "Facts are off."}
         </p>
         <Help
           label="AI-assisted answers"
-          text="Local matches cards on this device. OpenAI can select a prepared answer or draft one with references. Answers may be wrong. Start checks your knowledge folder. Each session keeps a fixed copy."
+          text={`Local matches cards on this device. OpenAI may receive typed or final Call questions and up to 10 sources${includesFacts ? ", including up to 4 pack facts" : ""}. It can select a prepared answer or draft one with references. Answers may be wrong.${includesFacts && !knowledge.loaded ? " Default folder: ~/MicroTrainer/knowledge." : ""}`}
         />
       </div>
-      <small id="fact-disclosure">
-        {knowledge.off ? (
-          "Fact sharing is off."
-        ) : (
-          <>
-            {pane &&
-              !knowledge.automatic &&
-              (knowledge.token
-                ? "Only this topic is approved. Select AI-assisted again for all interviews. "
-                : "Facts are off. Select AI-assisted again to use them. ")}
-            All current, new and edited facts{" "}
-            {knowledge.loaded
-              ? "from your source"
-              : "in ~/MicroTrainer/knowledge"}{" "}
-            qualify across topics and interviews, regardless of tags.
-          </>
-        )}
-      </small>
       {pane && blocker && <small role="status">Local only · {blocker}</small>}
       {pane && (
         <details

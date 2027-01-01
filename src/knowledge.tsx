@@ -32,6 +32,7 @@ export function useKnowledge(
   busy: boolean,
   wait: (on: boolean) => void,
   checking: boolean,
+  canShare: boolean,
   notify: React.Dispatch<React.SetStateAction<string>>,
 ) {
   const [pack, setPack] = useState<Pack>();
@@ -48,6 +49,7 @@ export function useKnowledge(
   const token =
     !checking && permission?.key === key ? permission.token : undefined;
   const attached = !!(pack?.folder || pack?.name);
+  const broaden = canShare && !automatic && !retryWithdrawal;
   function restore(saved?: Pack) {
     if (!saved) return;
     const { permission, error, ...summary } = saved;
@@ -105,10 +107,10 @@ export function useKnowledge(
         setPack((old) => ({ name: "", count: 0, ...old, policy: "off" }));
       }
       report(String(e));
-      if (action === "adopt") notify(String(e));
+      if (action === "adopt" && !row.current?.open) notify(String(e));
     } finally {
       wait(false);
-      if (action !== "adopt")
+      if (action !== "adopt" || row.current?.open)
         requestAnimationFrame(() => {
           row.current?.scrollIntoView({ block: "start" });
           row.current
@@ -144,22 +146,21 @@ export function useKnowledge(
         onToggle={(e) => {
           if (e.currentTarget.open) {
             if (error) notify((current) => (current === error ? "" : current));
-            e.currentTarget.scrollIntoView({ block: "start" });
+            e.currentTarget.scrollIntoView({ block: "nearest" });
           }
         }}
       >
         <summary>
           Knowledge Pack
           <span role="status">
-            {error
-              ? "Check setup"
-              : off
-                ? "Off"
-                : automatic
-                  ? "Automatic"
-                  : token
-                    ? "This topic"
-                    : "Off"}
+            {automatic
+              ? "Automatic"
+              : token
+                ? "This topic"
+                : off
+                  ? "Off by choice"
+                  : "Off"}
+            {error && (retryWithdrawal ? " · Retry" : " · Check setup")}
           </span>
           <Icon name="down" />
         </summary>
@@ -174,7 +175,7 @@ export function useKnowledge(
             </small>
             <Help
               label="Knowledge Pack"
-              text="Start checks up to 32 visible v1 JSON files directly in the folder, 500 facts and 16 MiB total. A single file replaces the folder and stays in memory until removed or closed. Removing a source leaves sharing off."
+              text="Start checks up to 32 visible v1 JSON files directly in the folder, 500 facts and 16 MiB total. Facts stay fixed during a session. A single file replaces the folder and stays in memory until removed or closed. Removing a source leaves sharing off."
             />
           </div>
           {attached && (
@@ -184,27 +185,31 @@ export function useKnowledge(
             </bdi>
           )}
           {error && <small role="alert">{error}</small>}
-          {!retryWithdrawal && (
-            <small>
-              {off
-                ? "Enabling sends up to 4 facts among 10 sources to OpenAI. All current, new and edited facts qualify across interviews and topics regardless of tags."
-                : automatic
-                  ? "Used only with AI-assisted. A missing or invalid folder leaves cards available."
-                  : "Choose AI-assisted to use facts across interviews."}
+          {token && (
+            <small>Only this interview, topic and input are approved.</small>
+          )}
+          {(broaden || (automatic && canShare)) && (
+            <small id="pack-scope">
+              OpenAI may receive current, new and edited facts across all
+              interviews and topics, regardless of tags.
             </small>
           )}
-          {(automatic || permission || off || error) && (
+          {broaden && (
             <button
               disabled={busy}
-              onClick={() =>
-                change(off && !retryWithdrawal ? "enable" : "disable")
-              }
+              aria-describedby="ai-disclosure pack-scope"
+              onClick={() => change(off ? "enable" : "adopt")}
             >
+              {off
+                ? "Use facts with AI-assisted"
+                : "Use facts for all interviews"}
+            </button>
+          )}
+          {(retryWithdrawal || automatic || permission || (!off && error)) && (
+            <button disabled={busy} onClick={() => change("disable")}>
               {retryWithdrawal
                 ? "Retry turning sharing off"
-                : off
-                  ? "Use facts with AI-assisted"
-                  : "Turn sharing off"}
+                : "Turn sharing off"}
             </button>
           )}
           <div className="card-import">

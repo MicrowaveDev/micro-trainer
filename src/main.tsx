@@ -1372,6 +1372,7 @@ function App() {
     busy,
     wait,
     checkingLuna,
+    preferLuna && lunaSupported,
     fail,
   );
   const matches = React.useMemo(
@@ -2714,7 +2715,8 @@ function App() {
                         blocker={blocker}
                         choose={(mode) => {
                           chooseSelection(mode);
-                          if (mode === "assisted") knowledge.adopt();
+                          if (mode === "assisted" && lunaSupported)
+                            knowledge.adopt();
                         }}
                         update={updateKey}
                       />
