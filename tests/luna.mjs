@@ -198,6 +198,8 @@ export async function checkLuna({ page, shot, button, toggle, pick, done }) {
   });
   await page.reload();
   await offline.click();
+  // Settings moves focus to the selected mode on the next animation frame.
+  await plain.and(page.locator(":focus")).waitFor();
   await assisted.press("Space");
   await field.waitFor();
   assert.equal(await field.getAttribute("type"), "password");
