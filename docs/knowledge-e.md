@@ -18,3 +18,28 @@ Base c3bc54e. [D](knowledge-d.md) improved retrieval but exposed an unsupported 
 ## Review amendments
 
 Keep one in-memory grant. Clear it on changes of scope, pack or AI mode. Distinguish loaded from enabled and explain that all facts are eligible regardless of tags. Label this opt-in experimental until independently evaluated. Exclude evidence positions in the choice schema and check them again after all parser normalizations including a draft with nonzero choice. Check the 96 KiB cap and note displacement at ranks 7–10. Unlike D there is no bank sharing secondary slots. Build no secondary index without authorization. Cover long names, invalid replacement, topic change and reachable Stop with open citations at both sizes in both themes.
+
+## Results
+
+Implemented on top of c3bc54e. The scope review retained one launch-only attachment and one explicit permission. See the [usage guide](../README.md#experimental-knowledge-pack). A regular v1 JSON file is limited to 16 MiB and 500 facts. All facts in the selected file are eligible regardless of tags. An unchanged interview refresh preserves permission. Changed cards invalidate it. No provider request is needed to attach a file.
+
+The existing E5 index ranks cards and facts separately. Up to four facts can replace cards at positions 7–10. Unlike D there is no separate bank. The provider receives fact text with positions. Titles stay local. The native decoder rejects prepared selections that point to evidence. Review confirmed the separation after response normalization.
+
+### Independent provider check
+
+The coordinator froze eight fictional cases with eight cards and four facts before sending. A temporary harness used the native E5 ranking and request builder. Each request contained six cards and four facts. Eight calls settled without retries. Median provider latency was 673.5 ms, excluding retrieval and rendering. Estimated total cost was $0.0008433 at [Luna rates](https://developers.openai.com/api/docs/models/gpt-6-luna), within $0.01. No interview material was sent.
+
+| Expected outcome | Observed | Scope |
+| --- | --- | --- |
+| Cited draft | 3/3 | Reconnect behavior, team attribution, editor behavior versus server permissions |
+| Original prepared card | 2/2 | Correct card returned unchanged |
+| Abstain | 3/3 | Version present only in a title, wrong project's metric, unmeasured growth |
+
+An independent reviewer checked the replies against the sources. Offline replay caught two line wraps introduced during editing. After restoring the evaluated instruction, all eight final request bodies matched the captures byte for byte and all eight decoded outcomes passed. Every live draft cited the first fact at position seven. Other positions, mixed citations and malformed choices were checked with synthetic replies. All four facts fit, so this check cannot establish ranking quality on larger packs or prevent unsupported claims in other interviews.
+
+### Regression checks
+
+- With the pack absent, nine synthetic questions on 52 cards matched the base build on every non-timing field using real E5 and a simulated provider. A separate offline E5 ranking test passed.
+- The example validator and 12 contract tests passed. Locked offline Rust tests passed on default (66 passed, 5 ignored), whisper-cpu and whisper (108 passed and 14 ignored each).
+- The frontend build and mocked browser suite passed in both themes at 360×460 and 440×540. Reviewed long filenames, invalid replacement, permission changes and Stop with citations expanded.
+- Native file dialog and WebView interaction, live audio, real interviews and installation were outside this check. No private pack was enabled. Keep sharing off by default.

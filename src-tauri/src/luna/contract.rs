@@ -80,9 +80,7 @@ pub(super) fn request(
             .replace("all ten cards", "all provided sources")
             .replace("every supporting card id", "every supporting source id")
             + r#"
-Evidence is for cited drafts only. Never choose evidence as a card.
-Preserve who did what. Do not turn another person's or a team's actions
-into the candidate's own, or combine unrelated projects."#
+Evidence is for cited drafts only. Never choose evidence as a card. Preserve who did what. Do not turn another person's or a team's actions into the candidate's own, or combine unrelated projects."#
     } else if n == 10 {
         INSTRUCTIONS.to_owned()
     } else {
